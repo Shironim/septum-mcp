@@ -201,9 +201,10 @@ export class WorkspaceManager {
         if (syncError && !(isDomainRegistration && ctx.repo.getMeta("sync_error_code") === "DOMAIN_ROOT_CONFLICT")) {
           throw new Error(`Workspace index synchronization failed: ${syncError}`);
         }
-        ctx.config = ConfigLoader.load(undefined, ctx.root);
+        const reloaded = ConfigLoader.loadFromRepository(ctx.repo);
+        reloaded.settings.db_path = ctx.config.settings.db_path;
+        ctx.config = reloaded;
         if (!isDomainRegistration) ctx.pipeline.assertDomainOwnership(ctx.config, ctx.root);
-        ctx.evaluator.getResolver().setRepository(ctx.repo);
         return work(ctx);
       }, signal);
     } finally {

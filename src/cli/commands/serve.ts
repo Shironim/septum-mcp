@@ -1,5 +1,6 @@
-import { runMCPServer } from "../../mcp/server.ts";
-
-export async function handleServeCommand(): Promise<void> {
-  await runMCPServer();
+export async function handleServeCommand(serveFn?: () => Promise<void>): Promise<void> {
+  if (!serveFn) {
+    throw new Error("MCP server runner was not injected by the composition root.");
+  }
+  await serveFn();
 }

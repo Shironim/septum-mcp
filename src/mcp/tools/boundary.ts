@@ -3,6 +3,7 @@ import { evaluateBoundary as auditBoundary } from "../../core/boundary/audit.ts"
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import { formatBoundaryAsText } from "../formatters/compact-text.ts";
+import { formatToolResponse, resolveToolWorkspaceRoot } from "./response.ts";
 import { CheckBoundarySchema, type BoundaryToolArgs, type CheckBoundaryArgs } from "../schemas.ts";
 
 export type { BoundaryToolArgs, CheckBoundaryArgs };
@@ -34,7 +35,11 @@ export async function evaluateBoundary(
   repo?: SeptumRepository,
   workspaceRoot?: string,
 ) {
-  const effectiveRoot = workspaceRoot ?? args.workspace_path ?? evaluator.getResolver().getProjectRoot();
+  const effectiveRoot = resolveToolWorkspaceRoot({
+    workspaceRoot,
+    workspacePath: args.workspace_path,
+    fallback: evaluator.getResolver().getProjectRoot(),
+  });
   const audit = await auditBoundary(
     evaluator, config, args, repo, effectiveRoot,
   );
@@ -50,14 +55,12 @@ export function renderBoundaryAudit(
   const structuredPayload = workspaceRoot
     ? { workspace_root: workspaceRoot, ...(payload as Record<string, unknown>) }
     : (payload as Record<string, unknown>);
-  const rendered = format === "json"
-    ? JSON.stringify(structuredPayload, null, kind === "evaluated" ? 2 : undefined)
-    : formatBoundaryAsText(structuredPayload as Record<string, any>);
-  const result = {
-    content: [{ type: "text" as const, text: rendered }],
-    structuredContent: structuredPayload,
-    metadata: { status: payload.status, format },
-  };
+  const result = formatToolResponse(structuredPayload, {
+    format,
+    textFormatter: formatBoundaryAsText,
+    metadata: { status: payload.status },
+    jsonIndent: kind === "evaluated" ? 2 : undefined,
+  });
   if (maxBytes === undefined) return result;
 
   const compact = format === "json"

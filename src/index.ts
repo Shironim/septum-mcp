@@ -14,5 +14,10 @@ export * from "./cli/index.ts";
 
 import { runCLI } from "./cli/index.ts";
 if (import.meta.main) {
-  runCLI(process.argv);
+  runCLI(process.argv, {
+    serve: async () => {
+      const { runMCPServer } = await import("./mcp/server.ts");
+      await runMCPServer();
+    },
+  });
 }

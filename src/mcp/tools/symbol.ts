@@ -394,13 +394,13 @@ export async function handleLocateSymbol(
         status: "NOT_INDEXED",
         found: false,
         query,
-        message: `Workspace '${root}' belum terindeks dalam Septum catalog.`,
+        message: `Workspace '${root}' is not yet indexed in the Septum catalog.`,
         suggested_action: {
           tool: "septum_map",
           params: { action: "register", name: "core", root: "src", ingest_now: true },
         },
         agent_guidance:
-          "Panggil tool 'septum_map(action: \"register\", name: \"core\", root: \"src\", ingest_now: true)' untuk mendaftarkan dan mengindeks codebase ini, atau jalankan 'septum init' di terminal workspace.",
+          "Call 'septum_map(action: \"register\", name: \"core\", root: \"src\", ingest_now: true)' to register and index this codebase, or run 'septum init' in the workspace terminal.",
       };
 
       const res = withSymbolEvidence(repo, root, { operation: "locate", requested: args.symbol_ref, diagnostics }, () => ({

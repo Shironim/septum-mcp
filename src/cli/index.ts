@@ -1,7 +1,10 @@
 import { parseArgs } from "node:util";
-import { SEPTUM_VERSION, checkRuntimeVersion, formatUpdateNotice, type RuntimeVersionMeta } from "../utils/version-check.ts";
+import { SEPTUM_VERSION, checkRuntimeVersion, formatUpdateNotice, type RuntimeVersionMeta } from "../core/runtime/version-check.ts";
 
-export async function runCLI(argv: string[]): Promise<void> {
+export async function runCLI(
+  argv: string[],
+  handlers?: { serve?: () => Promise<void> }
+): Promise<void> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -82,7 +85,7 @@ export async function runCLI(argv: string[]): Promise<void> {
 
       case "serve": {
         const { handleServeCommand } = await import("./commands/serve.ts");
-        await handleServeCommand();
+        await handleServeCommand(handlers?.serve);
         break;
       }
 

@@ -25,7 +25,7 @@ import {
 import { SeptumTelemetry, type ToolCallStage, type ToolResponse } from "../core/telemetry/telemetry.ts";
 import { SeptumError } from "../core/errors.ts";
 import { TOOL_CATALOG, parseToolRequest } from "./tool-catalog.ts";
-import { SEPTUM_VERSION, checkRuntimeVersion } from "../utils/version-check.ts";
+import { SEPTUM_VERSION, checkRuntimeVersion } from "../core/runtime/version-check.ts";
 
 function explicitWorkspaceAlias(record: Record<string, unknown>): unknown {
   return record.workspace_path ?? record.workspacePath ?? record.workspace ?? record.project_root ?? record.projectRoot;
@@ -343,6 +343,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         stage = "execution";
         reportProgress(3, "Running tool");
       };
+      const isSymbolLocate = parsed.name === "septum_symbol" && (!parsed.args.action || parsed.args.action === "locate");
       const response = parsed.name === "septum_boundary" && parsed.args.scope !== "staged" && !parsed.args.staged
         ? await runWorkspaceBoundary(manager, lease.context, parsed.args, {
           signal, onSync, onAudit, onRetry: () => reportProgress(4, "Reconciling stale index before retrying audit"),
@@ -353,7 +354,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         }, {
           signal,
           isDomainRegistration,
-          mode: isDomainRegistration || (parsed.name === "septum_slice" && lease.context.repo.getMeta("slices_dirty") === "1")
+          mode: isDomainRegistration || isSymbolLocate || (parsed.name === "septum_slice" && lease.context.repo.getMeta("slices_dirty") === "1")
             ? "write"
             : "read",
           onSync,

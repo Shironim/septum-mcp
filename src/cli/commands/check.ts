@@ -1,19 +1,39 @@
 import { evaluateBoundary } from "../../core/boundary/audit.ts";
 import { BoundaryEvaluator } from "../../core/boundary/evaluator.ts";
-import { ConfigLoader, resolveDatabasePath } from "../../core/config/loader.ts";
-import { SeptumDatabase } from "../../core/database/client.ts";
-import { SeptumRepository } from "../../core/database/repository.ts";
 import type { BoundaryViolation } from "../../types/index.ts";
 import { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
 import { auditStagedFiles } from "../../core/boundary/staged-auditor.ts";
-import { resolveWorkspaceRoot } from "../../core/resolver/path-resolver.ts";
 import { ModuleResolver } from "../../core/resolver/module-resolver.ts";
+import { withWorkspaceDb } from "./workspace-context.ts";
 
 export interface CheckCommandOptions {
   strict?: boolean;
   staged?: boolean;
   domain?: string;
   json?: boolean;
+}
+
+function printBoundaryViolations(violations: BoundaryViolation[], isStrict: boolean): void {
+  const log = isStrict ? console.error : console.warn;
+  const bullet = isStrict ? "✕" : "•";
+  log(
+    isStrict
+      ? `\n[Septum Boundary Violation] Found ${violations.length} boundary violation(s) [STRICT MODE - BLOCKED]:\n`
+      : `\n[Septum Boundary Advisory] Found ${violations.length} boundary advisory item(s) (enforcement: warn - non-blocking):\n`
+  );
+  for (const v of violations) {
+    log(`  ${bullet} [${v.rule.toUpperCase()}] at ${v.file}:${v.line}`);
+    log(`    Source Domain:  ${v.source_domain}`);
+    log(`    Target Domain:  ${v.target_domain}`);
+    log(`    Import Target:  ${v.imported_target}`);
+    log(`    Message:        ${v.message}\n`);
+  }
+  if (isStrict) {
+    console.error("[Septum Failure] Process terminated with exit code 1 due to boundary violations in strict mode.");
+    process.exitCode = 1;
+  } else {
+    console.warn("[Septum Advisory Notice] Staged changes allowed (exit code 0). To block commits on boundary violations, configure 'enforcement: \"strict\"' in septum settings or pass '--strict'.\n");
+  }
 }
 
 export async function handleCheckCommand(
@@ -30,14 +50,9 @@ export async function handleCheckCommand(
     );
   }
 
-  const workspaceRoot = resolveWorkspaceRoot(process.cwd());
-  const config = ConfigLoader.load(undefined, workspaceRoot);
-  if (options.strict) config.settings.enforcement = "strict";
-  const db = new SeptumDatabase(resolveDatabasePath(workspaceRoot, config.settings.db_path));
-  const repo = new SeptumRepository(db.raw);
-  const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(workspaceRoot, repo));
-
-  try {
+  await withWorkspaceDb({}, async ({ workspaceRoot, config, repo }) => {
+    if (options.strict) config.settings.enforcement = "strict";
+    const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(workspaceRoot, repo));
     let violations: BoundaryViolation[] = [];
 
     const totalDomains = Object.keys(config.domains).length;
@@ -104,34 +119,6 @@ export async function handleCheckCommand(
     }
 
     const isStrict = options.strict || config.settings.enforcement === "strict";
-
-    if (isStrict) {
-      console.error(`\n[Septum Boundary Violation] Found ${violations.length} boundary violation(s) [STRICT MODE - BLOCKED]:\n`);
-
-      for (const v of violations) {
-        console.error(`  ✕ [${v.rule.toUpperCase()}] at ${v.file}:${v.line}`);
-        console.error(`    Source Domain:  ${v.source_domain}`);
-        console.error(`    Target Domain:  ${v.target_domain}`);
-        console.error(`    Import Target:  ${v.imported_target}`);
-        console.error(`    Message:        ${v.message}\n`);
-      }
-
-      console.error("[Septum Failure] Process terminated with exit code 1 due to boundary violations in strict mode.");
-      process.exitCode = 1;
-    } else {
-      console.warn(`\n[Septum Boundary Advisory] Found ${violations.length} boundary advisory item(s) (enforcement: warn - non-blocking):\n`);
-
-      for (const v of violations) {
-        console.warn(`  • [${v.rule.toUpperCase()}] at ${v.file}:${v.line}`);
-        console.warn(`    Source Domain:  ${v.source_domain}`);
-        console.warn(`    Target Domain:  ${v.target_domain}`);
-        console.warn(`    Import Target:  ${v.imported_target}`);
-        console.warn(`    Message:        ${v.message}\n`);
-      }
-
-      console.warn("[Septum Advisory Notice] Staged changes allowed (exit code 0). To block commits on boundary violations, configure 'enforcement: \"strict\"' in septum settings or pass '--strict'.\n");
-    }
-  } finally {
-    db.close();
-  }
+    printBoundaryViolations(violations, isStrict);
+  });
 }

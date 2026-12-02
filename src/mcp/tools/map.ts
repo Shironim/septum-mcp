@@ -4,7 +4,7 @@ import type { SeptumRepository } from "../../core/database/repository.ts";
 import { buildNavigation, NAVIGATION_SCHEMA } from "../../core/discovery/navigation.ts";
 import { SemanticSliceExtractorRegistry } from "../../core/parser/extractors/registry.ts";
 import { getParserCapabilities } from "../../core/parser/language-capabilities.ts";
-import { getCachedRuntimeVersion, type RuntimeVersionMeta } from "../../utils/version-check.ts";
+import { getCachedRuntimeVersion, type RuntimeVersionMeta } from "../../core/runtime/version-check.ts";
 import { formatMapAsText } from "../formatters/compact-text.ts";
 import type { GetDomainCatalogArgs, MapToolArgs, RegisterDomainArgs } from "../schemas.ts";
 
