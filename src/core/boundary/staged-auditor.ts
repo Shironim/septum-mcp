@@ -40,6 +40,10 @@ export async function auditStagedFiles(
   if (files.length === 0 && deleted.length === 0) {
     return { files: [], violations: [], resolution_issues: [], background_resolution_issues_count: 0 };
   }
+  const stagedOnly = new Set([...files, ...deleted]);
+  if (![...stagedOnly].some(file => ASTParserEngine.isSourceFile(file) || isResolutionInput(file))) {
+    return { files: Array.from(stagedOnly), violations: [], resolution_issues: [], background_resolution_issues_count: 0 };
+  }
 
   const scratch = mkdtempSync(join(tmpdir(), "septum-staged-"));
   const snapshot = join(scratch, "tree");

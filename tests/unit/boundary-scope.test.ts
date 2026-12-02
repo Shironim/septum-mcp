@@ -219,4 +219,43 @@ describe("boundary scope contract", () => {
     expect(payload.status).toBe("unknown");
     expect(payload.unsupported_files).toEqual(["src/orders/unsupported.rs"]);
   });
+
+  it("reports explicit non-source staged messages in check --staged for .gitignore and manifest-only commits", () => {
+    const cli = join(import.meta.dir, "../../bin/septum.ts");
+    const diskDb = new SeptumDatabase(join(root, ".septum/septum.db"));
+    try {
+      const diskRepo = new SeptumRepository(diskDb.raw);
+      diskRepo.upsertDomain("orders", config.domains.orders!, root);
+      diskRepo.upsertDomain("billing", config.domains.billing!, root);
+    } finally {
+      diskDb.close();
+    }
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "config", "user.email", "test@example.com"], { cwd: root }).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "config", "user.name", "Test"], { cwd: root }).exitCode).toBe(0);
+    writeFileSync(join(root, "src/orders/Order.ts"), "export const total = 1;\n");
+    expect(Bun.spawnSync(["git", "add", "src"], { cwd: root }).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "commit", "-qm", "init"], { cwd: root }).exitCode).toBe(0);
+
+    // 1. Pure non-code commit (.gitignore only)
+    writeFileSync(join(root, ".gitignore"), ".septum/\n");
+    expect(Bun.spawnSync(["git", "add", ".gitignore"], { cwd: root }).exitCode).toBe(0);
+    const skipRes = Bun.spawnSync(["bun", "run", cli, "check", "--staged"], { cwd: root });
+    expect(skipRes.exitCode).toBe(0);
+    expect(skipRes.stdout.toString()).toContain("No source files staged; boundary check skipped.");
+
+    // 2. Manifest-only commit (package.json, bun.lock, .gitignore) with a pre-existing unresolved import in repo
+    writeFileSync(join(root, "src/orders/Order.ts"), "import x from 'undeclared-pkg';\nexport const total = x;\n");
+    expect(Bun.spawnSync(["git", "add", "src/orders/Order.ts"], { cwd: root }).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "commit", "-qm", "add unresolved"], { cwd: root }).exitCode).toBe(0);
+
+    writeFileSync(join(root, "package.json"), '{"name":"fixture"}\n');
+    writeFileSync(join(root, "bun.lock"), "{}\n");
+    expect(Bun.spawnSync(["git", "add", "package.json", "bun.lock", ".gitignore"], { cwd: root }).exitCode).toBe(0);
+    const manifestRes = Bun.spawnSync(["bun", "run", cli, "check", "--staged"], { cwd: root });
+    expect(manifestRes.exitCode).toBe(0);
+    const manifestStderr = manifestRes.stderr.toString();
+    expect(manifestStderr).toContain("No source files staged (config/manifest changed: bun.lock, package.json)");
+    expect(manifestStderr).toContain("src/orders/Order.ts 'undeclared-pkg' (package_not_declared)");
+  });
 });

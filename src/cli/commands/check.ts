@@ -3,6 +3,8 @@ import { BoundaryEvaluator } from "../../core/boundary/evaluator.ts";
 import type { BoundaryViolation } from "../../types/index.ts";
 import { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
 import { auditStagedFiles } from "../../core/boundary/staged-auditor.ts";
+import { ASTParserEngine } from "../../core/parser/tree-sitter.ts";
+import { isResolutionInput } from "../../core/resolver/interpretation-inputs.ts";
 import { ModuleResolver } from "../../core/resolver/module-resolver.ts";
 import { withWorkspaceDb } from "./workspace-context.ts";
 
@@ -75,9 +77,52 @@ export async function handleCheckCommand(
     if (options.staged) {
       const staged = await auditStagedFiles(evaluator, config, workspaceRoot, repo);
       violations = staged.violations;
+      const stagedSourceFiles = staged.files.filter(f => ASTParserEngine.isSourceFile(f));
+      const stagedManifestFiles = staged.files.filter(f => !ASTParserEngine.isSourceFile(f) && isResolutionInput(f));
+      const noSourceStaged = stagedSourceFiles.length === 0;
+      const isStrict = options.strict || config.settings.enforcement === "strict";
+
+      if (noSourceStaged && stagedManifestFiles.length === 0) {
+        const message = "No source files staged; boundary check skipped.";
+        if (options.json) {
+          console.log(JSON.stringify({ status: "clean", skipped: true, strict: isStrict, staged_files: staged.files, violations: [], message }, null, 2));
+        } else {
+          console.log(message);
+        }
+        return;
+      }
+
       if (staged.resolution_issues.length && violations.length === 0) {
-        console.warn(options.json ? JSON.stringify({ status: "unknown", resolution_issues: staged.resolution_issues }) : "Staged import resolution is incomplete; approval is unknown.");
-        if (options.strict || config.settings.enforcement === "strict") process.exitCode = 1;
+        const sample = staged.resolution_issues
+          .slice(0, 5)
+          .map(i => `${i.source.file} '${i.source.target}' (${i.reason})`)
+          .join("; ");
+        const message = noSourceStaged
+          ? `No source files staged (config/manifest changed: ${stagedManifestFiles.join(", ")}); ${staged.resolution_issues.length} workspace import(s) have incomplete resolution (${sample}).`
+          : `Staged import resolution is incomplete (${staged.resolution_issues.length} issue(s): ${sample}); approval is unknown.`;
+        console.warn(
+          options.json
+            ? JSON.stringify({
+                status: "unknown",
+                staged_files: staged.files,
+                staged_source_files_count: stagedSourceFiles.length,
+                staged_manifest_files: stagedManifestFiles,
+                resolution_issues: staged.resolution_issues,
+                message,
+              })
+            : message
+        );
+        if (isStrict) process.exitCode = 1;
+        return;
+      }
+
+      if (noSourceStaged && violations.length === 0) {
+        const message = `No source files staged (config/manifest checked: ${stagedManifestFiles.join(", ")}); all domain boundaries clean.`;
+        if (options.json) {
+          console.log(JSON.stringify({ status: "clean", strict: isStrict, staged_files: staged.files, staged_manifest_files: stagedManifestFiles, violations: [], message }, null, 2));
+        } else {
+          console.log(`✓ ${message}`);
+        }
         return;
       }
     } else {

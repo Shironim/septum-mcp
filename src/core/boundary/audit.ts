@@ -1,6 +1,8 @@
 import type { ImportEvidence } from "../resolver/import-evidence.ts";
 import { relative, resolve } from "node:path";
 import { auditStagedFiles } from "../boundary/staged-auditor.ts";
+import { ASTParserEngine } from "../parser/tree-sitter.ts";
+import { isResolutionInput } from "../resolver/interpretation-inputs.ts";
 import type { BoundaryEvaluator } from "../boundary/evaluator.ts";
 import { ConfigLoader } from "../config/loader.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
@@ -204,6 +206,19 @@ export async function evaluateBoundary(
         : stagedViolations;
 
       const hasViolations = filteredViolations.length > 0;
+      const stagedSourceFiles = stagedFiles.filter(f => ASTParserEngine.isSourceFile(f));
+      const stagedManifestFiles = stagedFiles.filter(f => !ASTParserEngine.isSourceFile(f) && isResolutionInput(f));
+      const noSourceStaged = stagedSourceFiles.length === 0;
+      const stagedMessage = resolutionIssues.length && !hasViolations
+        ? (noSourceStaged && stagedManifestFiles.length > 0
+            ? `No source files staged (config/manifest changed: ${stagedManifestFiles.join(", ")}); workspace import resolution is incomplete (${resolutionIssues.length} issue(s)); approval is unknown.`
+            : "Staged import resolution is incomplete; approval is unknown.")
+        : hasViolations
+        ? `${filteredViolations.length} boundary violation(s) detected across ${stagedFiles.length} staged file(s).`
+        : noSourceStaged && stagedManifestFiles.length === 0
+        ? `No source files staged (${stagedFiles.length} non-source file(s)); boundary check skipped.`
+        : `All ${stagedFiles.length} staged file(s) approved. No boundary violations detected.`;
+
       return evaluated({
         status: hasViolations ? "rejected" : resolutionIssues.length ? "unknown" : "approved",
         resolution_issues: resolutionIssues,
@@ -216,11 +231,7 @@ export async function evaluateBoundary(
         total_violations: filteredViolations.length,
         ...summarizeViolations(filteredViolations),
         violations: filteredViolations,
-        message: resolutionIssues.length && !hasViolations
-          ? "Staged import resolution is incomplete; approval is unknown."
-          : hasViolations
-          ? `${filteredViolations.length} boundary violation(s) detected across ${stagedFiles.length} staged file(s).`
-          : `All ${stagedFiles.length} staged file(s) approved. No boundary violations detected.`,
+        message: stagedMessage,
       });
     }
 
