@@ -39,12 +39,19 @@ export type SymbolKind =
 
 export type Visibility = "public" | "protected" | "private";
 
+export interface FolderLabelEntry {
+  label: string;
+  note?: string;
+  confirmed_at?: string;
+}
+
 export interface SeptumConfig {
   version: string;
   settings: {
     enforcement: EnforcementMode;
     db_path?: string;
     ignore_patterns?: string[];
+    folder_labels?: Record<string, FolderLabelEntry>;
   };
   domains: Record<string, DomainConfig>;
 }
@@ -142,7 +149,7 @@ export interface ExtractedSymbol {
 
 export interface ResolutionTarget { kind: "file" | "package"; files: string[] }
 export interface ImportResolution {
-  status: "resolved" | "external" | "unresolved" | "ambiguous" | "unsupported";
+  status: "resolved" | "external" | "asset" | "unresolved" | "ambiguous" | "unsupported";
   targets: ResolutionTarget[];
   reason: string;
   coverage: "partial" | "conditional";
@@ -205,6 +212,7 @@ export interface FileConnectionsSummary {
   imported_by?: string[];
 }
 
+/** @deprecated Legacy declaration-catalog response; scheduled for removal in v0.7.0. */
 export interface DomainCatalogResponse {
   domain: string;
   root: string;
@@ -253,6 +261,7 @@ export interface NavigationQuery {
   file_limit?: number;
   include_evidence?: boolean;
   include_capabilities?: boolean;
+  include_analysis?: boolean;
 }
 export interface NavigationEntrypoint {
   method: string;

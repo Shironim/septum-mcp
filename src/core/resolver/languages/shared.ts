@@ -72,3 +72,46 @@ export function literalString(value: unknown, reason: string): string {
   if (typeof value !== "string" || /\$\(|\$\{|[<>]/.test(value)) throw new Error(reason);
   return value;
 }
+
+export function parseJsonManifest(io: ResolutionIO, file: string): Record<string, any> {
+  const raw = io.read(file);
+  if (raw === undefined) return {};
+  const cacheKey = `json:${file}`;
+  if (io.cache?.has(cacheKey)) {
+    return io.cache.get(cacheKey) as Record<string, any>;
+  }
+  const clean = raw
+    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => (token.startsWith('"') ? token : " "))
+    .replace(/"(?:\\.|[^"\\])*"|,\s*[}\]]/g, (token) => (token.startsWith('"') ? token : token.slice(1)));
+  const parsed = JSON.parse(clean);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("malformed_manifest");
+  }
+  io.cache?.set(cacheKey, parsed);
+  return parsed as Record<string, any>;
+}
+
+export function filesAt(io: ResolutionIO, base: string, extensions: string[]): string[] {
+  io.check(base);
+  const extraCandidates: string[] = [];
+  if (base.endsWith(".js")) {
+    const stripped = base.slice(0, -3);
+    extraCandidates.push(stripped + ".ts", stripped + ".tsx", stripped + ".d.ts", path.join(stripped, "index.ts"));
+  } else if (base.endsWith(".mjs")) {
+    const stripped = base.slice(0, -4);
+    extraCandidates.push(stripped + ".mts", stripped + ".d.mts");
+  } else if (base.endsWith(".cjs")) {
+    const stripped = base.slice(0, -4);
+    extraCandidates.push(stripped + ".cts", stripped + ".d.cts");
+  } else if (base.endsWith(".jsx")) {
+    const stripped = base.slice(0, -4);
+    extraCandidates.push(stripped + ".tsx");
+  }
+  const candidates = [
+    base,
+    ...extraCandidates,
+    ...extensions.map((ext) => base + ext),
+    ...extensions.map((ext) => path.join(base, "index" + ext)),
+  ];
+  return existingFiles(io, candidates);
+}

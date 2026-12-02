@@ -1,0 +1,257 @@
+import { builtinModules } from "node:module";
+import * as path from "node:path";
+import type { ImportResolution } from "../../../types/index.ts";
+import { probeSourcePath, readSourceDirectory } from "../../resources/source-files.ts";
+import { fileResult, filesAt, parseJsonManifest, type ResolutionIO } from "./shared.ts";
+
+export const STATIC_ASSET_EXTENSIONS: ReadonlySet<string> = new Set([
+  ".css",
+  ".scss",
+  ".sass",
+  ".less",
+  ".styl",
+  ".pcss",
+  ".svg",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".avif",
+  ".ico",
+  ".bmp",
+  ".mp4",
+  ".webm",
+  ".mp3",
+  ".wav",
+  ".ogg",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".eot",
+  ".wasm",
+  ".txt",
+  ".pdf",
+  ".csv",
+  ".glsl",
+  ".vert",
+  ".frag",
+]);
+
+export function isStaticAssetTarget(target: string): boolean {
+  const clean = target.trim().replace(/[?#].*$/, "");
+  if (!clean) return false;
+  const ext = path.extname(clean).toLowerCase();
+  return STATIC_ASSET_EXTENSIONS.has(ext);
+}
+
+const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts", ".json"];
+
+export function resolveTypeScript(
+  io: ResolutionIO,
+  target: string,
+  sourceFile: string,
+  packageRoots: string[],
+): ImportResolution {
+  const probe = io.probe ?? probeSourcePath;
+  const source = path.resolve(io.root, sourceFile);
+
+  if (isStaticAssetTarget(target)) {
+    const cleanTarget = target.trim().replace(/[?#].*$/, "");
+    if (cleanTarget.startsWith(".") || path.isAbsolute(cleanTarget)) {
+      io.check(path.resolve(path.dirname(source), cleanTarget));
+    }
+    return io.finish("asset", "static_asset_import");
+  }
+
+  if (target.startsWith(".") || path.isAbsolute(target)) {
+    return fileResult(io, filesAt(io, path.resolve(path.dirname(source), target), TS_EXTENSIONS), "relative_path");
+  }
+
+  if (
+    builtinModules.includes(target) ||
+    (target.startsWith("node:") && builtinModules.includes(target.slice(5))) ||
+    target === "bun" ||
+    target.startsWith("bun:")
+  ) {
+    return io.finish("external", "runtime_builtin");
+  }
+
+  let nearestTsConfig = path.join(io.root, "tsconfig.json");
+  let nearestPkgDir = io.root;
+  let foundTsConfig = false;
+  let foundPkg = false;
+  for (let dir = path.dirname(source); dir === io.root || dir.startsWith(io.root + path.sep); dir = path.dirname(dir)) {
+    if (!foundTsConfig && probe(path.join(dir, "tsconfig.json")) !== "missing") {
+      nearestTsConfig = path.join(dir, "tsconfig.json");
+      foundTsConfig = true;
+    }
+    if (!foundPkg && probe(path.join(dir, "package.json")) !== "missing") {
+      nearestPkgDir = dir;
+      foundPkg = true;
+    }
+    if (foundTsConfig && foundPkg) break;
+    if (dir === io.root) break;
+  }
+
+  let extendsMissing = false;
+  const loadTsConfig = (configPath: string, visited = new Set<string>()): any => {
+    if (visited.has(configPath)) throw new Error("circular_tsconfig_extends");
+    visited.add(configPath);
+    const cfg = parseJsonManifest(io, configPath);
+    let options: any = {};
+    const extendsList = cfg.extends === undefined ? [] : Array.isArray(cfg.extends) ? cfg.extends : [cfg.extends];
+    for (const extRef of extendsList) {
+      if (typeof extRef !== "string") throw new Error("malformed_tsconfig_extends");
+      const base = extRef.startsWith(".") || path.isAbsolute(extRef)
+        ? path.resolve(path.dirname(configPath), extRef)
+        : path.resolve(io.root, "node_modules", extRef);
+      io.check(base);
+      let parentPath = base.endsWith(".json") ? base : base + ".json";
+      if (probe(parentPath) === "missing" && probe(base) === "directory") {
+        const pkg = parseJsonManifest(io, path.join(base, "package.json"));
+        parentPath = path.resolve(base, typeof pkg.tsconfig === "string" ? pkg.tsconfig : "tsconfig.json");
+      }
+      io.check(parentPath);
+      if (probe(parentPath) === "missing") {
+        extendsMissing = true;
+        continue;
+      }
+      options = { ...options, ...loadTsConfig(parentPath, visited) };
+    }
+    const own = cfg.compilerOptions ?? {};
+    if (typeof own !== "object" || Array.isArray(own)) throw new Error("malformed_tsconfig_options");
+    options = { ...options, ...own };
+    if (Object.hasOwn(own, "baseUrl")) {
+      if (typeof own.baseUrl !== "string") throw new Error("malformed_tsconfig_baseurl");
+      options.baseUrl = path.resolve(path.dirname(configPath), own.baseUrl);
+    }
+    if (Object.hasOwn(own, "paths")) options.pathsBase = path.dirname(configPath);
+    visited.delete(configPath);
+    return options;
+  };
+
+  const options = loadTsConfig(nearestTsConfig);
+  const aliases = options.paths ?? {};
+  if (typeof aliases !== "object" || Array.isArray(aliases)) return io.finish("unsupported", "malformed_ts_paths");
+
+  const matching = Object.keys(aliases)
+    .filter((key) => {
+      const star = key.indexOf("*");
+      return star < 0
+        ? target === key
+        : key.indexOf("*", star + 1) < 0 &&
+          target.startsWith(key.slice(0, star)) &&
+          target.endsWith(key.slice(star + 1)) &&
+          target.length >= key.length - 1;
+    })
+    .sort(
+      (a, b) =>
+        (b.includes("*") ? b.indexOf("*") : Number.MAX_SAFE_INTEGER) -
+        (a.includes("*") ? a.indexOf("*") : Number.MAX_SAFE_INTEGER),
+    );
+
+  if (matching.length) {
+    const key = matching[0]!;
+    const values = aliases[key];
+    if (!Array.isArray(values) || !values.every((v) => typeof v === "string")) {
+      return io.finish("unsupported", "malformed_ts_paths");
+    }
+    for (const value of values as string[]) {
+      const star = key.indexOf("*");
+      const matched = star < 0 ? "" : target.slice(star, target.length - (key.length - star - 1));
+      const files = filesAt(
+        io,
+        path.resolve(options.baseUrl ?? options.pathsBase ?? io.root, value.replace("*", matched)),
+        TS_EXTENSIONS,
+      );
+      if (files.length) return fileResult(io, files, "tsconfig_paths");
+    }
+  }
+
+  if (options.baseUrl && !matching.length) {
+    const baseFiles = filesAt(io, path.resolve(options.baseUrl, target), TS_EXTENSIONS);
+    if (baseFiles.length) return fileResult(io, baseFiles, "tsconfig_baseurl");
+  }
+
+  if (!options.baseUrl && !matching.length) {
+    const local = target.startsWith("@/") ? target.replace(/^@\//, "src/") : target;
+    const localFiles = filesAt(io, path.resolve(io.root, local), TS_EXTENSIONS);
+    if (localFiles.length) return fileResult(io, localFiles, "workspace_path");
+  }
+
+  const pkg = parseJsonManifest(io, path.join(io.root, "package.json"));
+  const localPkg = nearestPkgDir !== io.root ? parseJsonManifest(io, path.join(nearestPkgDir, "package.json")) : {};
+  const workspacePatterns = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? [];
+  const roots = [...packageRoots];
+
+  for (const pattern of workspacePatterns) {
+    if (typeof pattern !== "string") return io.finish("unsupported", "malformed_workspace_pattern");
+    if (pattern.endsWith("/*")) {
+      const parent = path.resolve(io.root, pattern.slice(0, -2));
+      io.check(parent);
+      if (probe(parent) !== "missing") {
+        const dirCacheKey = `ws_dirs:${parent}`;
+        let subdirs = io.cache?.get(dirCacheKey) as string[] | undefined;
+        if (!subdirs) {
+          subdirs = readSourceDirectory(parent)
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => path.relative(io.root, path.join(parent, entry.name)));
+          io.cache?.set(dirCacheKey, subdirs);
+        }
+        roots.push(...subdirs);
+      }
+    } else if (!pattern.includes("*")) {
+      roots.push(pattern);
+    } else {
+      return io.finish("unsupported", "workspace_glob_not_supported");
+    }
+  }
+
+  const workspaceFiles: string[] = [];
+  for (const directory of [...new Set(roots)]) {
+    const workspace = parseJsonManifest(io, path.resolve(io.root, directory, "package.json"));
+    if (typeof workspace.name !== "string" || !(target === workspace.name || target.startsWith(workspace.name + "/"))) {
+      continue;
+    }
+    const subpath = target.slice(workspace.name.length).replace(/^\//, "");
+    let resolvedEntry: string | undefined;
+
+    if (!subpath) {
+      const exported = typeof workspace.exports === "string" ? workspace.exports : workspace.exports?.["."];
+      if (typeof exported === "string") {
+        resolvedEntry = exported;
+      } else if (exported && typeof exported === "object") {
+        resolvedEntry = exported.import || exported.default || exported.require || exported.types;
+        if (typeof resolvedEntry !== "string") return io.finish("unsupported", "conditional_package_exports");
+      }
+    } else if (workspace.exports && typeof workspace.exports === "object") {
+      const subExport = workspace.exports["./" + subpath] ?? workspace.exports["./" + subpath + ".js"];
+      if (typeof subExport === "string") {
+        resolvedEntry = subExport;
+      } else if (subExport && typeof subExport === "object") {
+        resolvedEntry = subExport.import || subExport.default || subExport.require || subExport.types;
+      }
+    }
+
+    const entry = resolvedEntry || subpath || workspace.module || workspace.main || "index";
+    if (typeof entry !== "string") return io.finish("unsupported", "package_entry_not_literal");
+    workspaceFiles.push(...filesAt(io, path.resolve(io.root, directory, entry), TS_EXTENSIONS));
+  }
+
+  if (workspaceFiles.length) return fileResult(io, workspaceFiles, "workspace_package");
+
+  const name = target.startsWith("@") ? target.split("/").slice(0, 2).join("/") : target.split("/")[0]!;
+  const depMaps = [
+    localPkg.dependencies, localPkg.devDependencies, localPkg.peerDependencies, localPkg.optionalDependencies,
+    pkg.dependencies, pkg.devDependencies, pkg.peerDependencies, pkg.optionalDependencies,
+  ];
+  if (depMaps.some((deps) => deps && Object.hasOwn(deps, name))) {
+    return io.finish("external", "package_manifest_dependency");
+  }
+  if (extendsMissing) {
+    return io.finish("unsupported", "manifest_or_source_error: tsconfig_extends_not_found");
+  }
+  return io.finish("unresolved", "package_not_declared");
+}

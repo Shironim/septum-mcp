@@ -1,9 +1,10 @@
 import type { ImportRelationship } from "../../types/index.ts";
+import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
 
 /** Only resolved, current, fully indexed unrelated targets can leave the target warnings. */
 export function partitionResolutionWarnings(relationships: ImportRelationship[], targetFiles: string[]) {
   const targets = new Set(targetFiles);
-  const warnings = relationships.filter(edge => !["resolved", "external"].includes(edge.resolution.status) || edge.resolution.coverage === "conditional");
+  const warnings = relationships.filter(edge => !isAccountedResolutionStatus(edge.resolution.status) || edge.resolution.coverage === "conditional");
   const relevant = [];
   const workspace = [];
   for (const edge of warnings) {

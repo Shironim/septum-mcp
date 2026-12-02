@@ -8,7 +8,7 @@ import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { ImportRelationship, SymbolReference } from "../../types/index.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
-import { RESOLVER_REVISION } from "../resolver/import-resolver.ts";
+import { isAccountedResolutionStatus, RESOLVER_REVISION } from "../resolver/import-resolver.ts";
 import { assertPathContained } from "../resolver/path-resolver.ts";
 import { collectSourceSkips, readSourceFile, SOURCE_READ_REVISION } from "../resources/source-files.ts";
 import { getCachedLineOffsets } from "./source-slice-io.ts";
@@ -238,7 +238,7 @@ async function expandSymbolReferences(state: ContextWalkState, entry: QueuedNode
   for (const edge of fileRels.filter(e => !entry.typeOnlyClass && e.source.file === entry.path &&
     e.source.line >= startLine && e.source.line <= endLine)) {
     if (entry.path === state.targetFilePath) state.referencedEdges.add(edge);
-    if (edge.freshness !== "current" || (edge.resolution.status !== "resolved" && edge.resolution.status !== "external") || edge.resolution.coverage === "conditional") {
+    if (edge.freshness !== "current" || !isAccountedResolutionStatus(edge.resolution.status) || edge.resolution.coverage === "conditional") {
       addContextDiagnostic(state, "import_not_fully_resolved", entry.path, `${edge.resolution.source.target}: ${edge.resolution.reason}`);
     }
   }
