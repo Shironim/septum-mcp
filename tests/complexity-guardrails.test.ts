@@ -8,6 +8,7 @@ import { SeptumRepository } from "../src/core/database/repository.ts";
 import { ConfigLoader } from "../src/core/config/loader.ts";
 import { IngestionPipeline } from "../src/core/ingestion/pipeline.ts";
 import { BoundaryEvaluator } from "../src/core/boundary/evaluator.ts";
+import { ImportResolver } from "../src/core/resolver/import-resolver.ts";
 import { ModuleResolver } from "../src/core/resolver/module-resolver.ts";
 import { handleCheckBoundary } from "../src/mcp/tools/boundary.ts";
 import { auditStagedFiles } from "../src/core/boundary/staged-auditor.ts";
@@ -215,6 +216,135 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       expect(result.files).toEqual(["app/main.ts"]);
       expect(result.violations.length).toBeGreaterThan(0);
       expect(result.violations[0]!.target_domain).toBe("domain_b");
+    } finally {
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves each staged dependency at most once via batch-cached ImportResolver in auditStagedFiles", async () => {
+    const root = mkdtempSync(join(tmpdir(), "septum-staged-once-"));
+    const db = new SeptumDatabase(":memory:");
+    const resolveSpy = spyOn(ImportResolver.prototype, "resolve");
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+      execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
+
+      const put = (file: string, content: string) => {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), content);
+      };
+      put("package.json", '{"name":"staged-once"}\n');
+      put("shared/a.ts", "export const a = 1;\n");
+      put("shared/b.ts", "export const b = 2;\n");
+      put("app/f1.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b;\n`);
+      put("app/f2.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b;\n`);
+
+      execFileSync("git", ["add", "."], { cwd: root });
+      execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: root });
+
+      const repo = new SeptumRepository(db.raw);
+      const config = ConfigLoader.getDefaultConfig();
+      config.domains = {
+        app: { root: "app", allowed_dependencies: ["shared"], forbidden_dependencies: [], archetypes: {} },
+        shared: { root: "shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      };
+      await new IngestionPipeline(repo, root).run(config);
+
+      // Modify and stage app/f1.ts + app/f2.ts (4 total imports)
+      put("app/f1.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b + 1;\n`);
+      put("app/f2.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b + 2;\n`);
+      execFileSync("git", ["add", "app/f1.ts", "app/f2.ts"], { cwd: root });
+
+      resolveSpy.mockClear();
+      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const result = await auditStagedFiles(evaluator, config, root, repo);
+      expect(result.violations).toEqual([]);
+      // 4 dependencies total -> resolved once each (not 2x or 3x across proposal & cycle checks)
+      expect(resolveSpy.mock.calls.length).toBe(4);
+    } finally {
+      resolveSpy.mockRestore();
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("populates dependencies.resolved_target_file and uses idx_dependencies_resolved_target for scoped queries", async () => {
+    const root = mkdtempSync(join(tmpdir(), "septum-resolved-idx-"));
+    const db = new SeptumDatabase(":memory:");
+    try {
+      const put = (file: string, content: string) => {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), content);
+      };
+      put("package.json", '{"name":"resolved-idx","dependencies":{"zod":"^3.0.0"}}\n');
+      put("tsconfig.json", '{"compilerOptions":{"paths":{"@alias":["src/shared/index.ts"]}}}\n');
+      put("src/shared/index.ts", "export const secret = 42;\n");
+      put("src/app/styles.css", "body {}\n");
+      put(
+        "src/app/main.ts",
+        [
+          `import { z } from "zod";`,
+          `import "./styles.css";`,
+          `import { secret } from "@alias";`,
+          `export const val = [z, secret];`,
+        ].join("\n"),
+      );
+
+      const repo = new SeptumRepository(db.raw);
+      const config = ConfigLoader.getDefaultConfig();
+      config.domains = {
+        app: { root: "src/app", allowed_dependencies: ["shared"], forbidden_dependencies: [], archetypes: {} },
+        shared: { root: "src/shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      };
+
+      const pipeline = new IngestionPipeline(repo, root);
+      await pipeline.run(config);
+
+      // Verify EXPLAIN QUERY PLAN uses idx_dependencies_resolved_target (no SCAN dependencies)
+      const planRows = db.raw
+        .query<{ detail: string }, [string]>(
+          `EXPLAIN QUERY PLAN
+           SELECT f.path AS source_file, d.name AS source_domain, dep.line_number,
+                  dep.target_symbol_or_path AS target, dep.import_statement AS statement,
+                  dep.is_external, dep.resolved_target_file
+           FROM dependencies dep
+           JOIN files f ON dep.source_file_id = f.id
+           JOIN domains d ON f.domain_id = d.id
+           WHERE dep.resolved_target_file IN (?)`
+        )
+        .all("src/shared/index.ts");
+      const details = planRows.map((r) => r.detail).join(" | ");
+      expect(details).toContain("idx_dependencies_resolved_target");
+      expect(details).not.toContain("SCAN dependencies");
+      expect(details).not.toContain("SCAN dep");
+
+      // Verify stored resolved_target_file values
+      const rows = repo.getDependencyResolutionRows();
+      const aliasRow = rows.find((r) => r.target === "@alias");
+      const externalRow = rows.find((r) => r.target === "zod");
+      const assetRow = rows.find((r) => r.target === "./styles.css");
+      expect(aliasRow?.resolved_target_file).toBe("src/shared/index.ts");
+      expect(externalRow?.resolved_target_file).toBeNull();
+      expect(assetRow?.resolved_target_file).toBeNull();
+
+      // Verify getScopedImportRelationships finds inbound @alias -> src/shared/index.ts without full table scan
+      const fullScanSpy = spyOn(repo.dependencies, "getAllDependenciesWithDomains");
+      const scoped = repo.getScopedImportRelationships(root, {
+        sourceOrTargetPaths: new Set(["src/shared/index.ts"]),
+      });
+      expect(fullScanSpy.mock.calls.length).toBe(0);
+      expect(scoped.some((e) => e.source.file === "src/app/main.ts" && e.resolution.source.target === "@alias")).toBe(true);
+      fullScanSpy.mockRestore();
+
+      // Verify JIT single-file ingestFile also populates resolved_target_file
+      put("src/shared/helper.ts", "export const helper = 99;\n");
+      put("src/app/jit.ts", `import { helper } from "../shared/helper";\nexport const h = helper;\n`);
+      await pipeline.ingestFile(join(root, "src/app/jit.ts"), config);
+      const jitRows = repo.getDependencyResolutionRows({ filePaths: ["src/app/jit.ts"] });
+      expect(jitRows).toHaveLength(1);
+      expect(jitRows[0]!.resolved_target_file).toBe("src/shared/helper.ts");
     } finally {
       db.close();
       rmSync(root, { recursive: true, force: true });

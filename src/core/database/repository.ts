@@ -162,6 +162,14 @@ export class SeptumRepository {
     return this.domains.pruneDomainsNotIn(activeNames);
   }
 
+  public deleteDomain(name: string): { deleted: boolean; removedFiles: number } {
+    return this.domains.deleteDomain(name);
+  }
+
+  public pruneEmptyDomains(): { prunedDomains: string[] } {
+    return this.domains.pruneEmptyDomains();
+  }
+
   // --- File Methods ---
   public getFileByPath(path: string): FileRecord | null {
     return this.files.getFileByPath(path);
@@ -219,6 +227,9 @@ export class SeptumRepository {
     this.files.deleteFileByPath(path);
   }
 
+  /**
+   * @deprecated Use buildNavigation() / septum_map(action: 'catalog') + septum_symbol(action: 'locate') instead. Scheduled for removal in v0.7.0.
+   */
   public getDomainCatalog(
     domainName: string,
     archetypeFilter?: string,
@@ -268,8 +279,24 @@ export class SeptumRepository {
   }
 
   // --- Dependency & Slice Methods ---
-  public replaceFileDependencies(fileId: number, deps: ExtractedDependency[]): void {
+  public replaceFileDependencies(
+    fileId: number,
+    deps: Array<ExtractedDependency & { resolved_target_file?: string | null }>
+  ): void {
     this.dependencies.replaceFileDependencies(fileId, deps);
+  }
+
+  public getDependencyResolutionRows(options?: {
+    filePaths?: string[];
+    includeNullInternal?: boolean;
+  }) {
+    return this.dependencies.getDependencyResolutionRows(options);
+  }
+
+  public updateResolvedTargetFiles(
+    updates: ReadonlyArray<{ id: number; resolved_target_file: string | null }>
+  ): void {
+    this.dependencies.updateResolvedTargetFiles(updates);
   }
 
   public upsertVerticalSlice(

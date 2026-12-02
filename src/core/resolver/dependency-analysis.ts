@@ -19,6 +19,8 @@ export interface DependencyQueryStore {
   hasIndexedFile(path: string): boolean;
   getAllDependenciesWithDomains(sourceFile?: string): Array<IndexedDependency & { resolved_target_file?: string | null }>;
   getDependenciesForFiles(filePaths: string[]): IndexedDependency[];
+  getDependenciesBySourceOrResolvedTarget?(paths: string[]): Array<IndexedDependency & { resolved_target_file?: string | null }>;
+  getNullResolvedInternalDependencies?(): Array<IndexedDependency & { resolved_target_file?: string | null }>;
   getIndexedFilesByPaths(filePaths: string[]): Array<{ path: string; content_hash: string; domain_id: number }>;
   getAllFileSummaries(): Array<{ id: number; domain_id: number; path: string }>;
   getAllInternalDependencyTargets(): Array<{ source_file_id: number; target_symbol_or_path: string }>;
@@ -114,6 +116,7 @@ export function buildScopedImportRelationships(
 
   let dependencies: IndexedDependency[];
   if (sourceOrTargetPaths) {
+    const pathList = [...sourceOrTargetPaths];
     const targetTokens = new Set<string>();
     for (const p of sourceOrTargetPaths) {
       const clean = p.replace(/\\/g, "/");
@@ -125,17 +128,42 @@ export function buildScopedImportRelationships(
       if (parent.length >= 2) targetTokens.add(parent);
     }
     const tokenList = Array.from(targetTokens);
-    const allDeps = store.getAllDependenciesWithDomains();
-    dependencies = allDeps.filter((dep) => {
-      if (sourceOrTargetPaths.has(dep.source_file)) return true;
-      if (dep.is_external) return false;
-      if (dep.resolved_target_file != null) {
-        return sourceOrTargetPaths.has(dep.resolved_target_file);
+
+    if (store.getDependenciesBySourceOrResolvedTarget && store.getNullResolvedInternalDependencies) {
+      const merged = new Map<string, IndexedDependency>();
+      const depKey = (d: IndexedDependency) => `${d.source_file}\0${d.line_number}\0${d.target}\0${d.statement}`;
+
+      for (const dep of store.getDependenciesBySourceOrResolvedTarget(pathList)) {
+        merged.set(depKey(dep), dep);
       }
-      if (tokenList.length === 0) return false;
-      const lowerTarget = dep.target.toLowerCase();
-      return tokenList.some((tok) => lowerTarget.includes(tok));
-    });
+
+      if (tokenList.length > 0) {
+        for (const dep of store.getNullResolvedInternalDependencies()) {
+          if (sourceOrTargetPaths.has(dep.source_file)) {
+            merged.set(depKey(dep), dep);
+            continue;
+          }
+          const lowerTarget = dep.target.toLowerCase();
+          if (tokenList.some((tok) => lowerTarget.includes(tok))) {
+            merged.set(depKey(dep), dep);
+          }
+        }
+      }
+
+      dependencies = [...merged.values()];
+    } else {
+      const allDeps = store.getAllDependenciesWithDomains();
+      dependencies = allDeps.filter((dep) => {
+        if (sourceOrTargetPaths.has(dep.source_file)) return true;
+        if (dep.is_external) return false;
+        if (dep.resolved_target_file != null) {
+          return sourceOrTargetPaths.has(dep.resolved_target_file);
+        }
+        if (tokenList.length === 0) return false;
+        const lowerTarget = dep.target.toLowerCase();
+        return tokenList.some((tok) => lowerTarget.includes(tok));
+      });
+    }
   } else {
     const scopedSources = new Set<string>(sourceFiles);
     if (targetCandidateFiles && targetCandidateFiles.size > 0) {

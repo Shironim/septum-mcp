@@ -9,17 +9,27 @@ import type {
 export class DependencyRepository implements DependencyQueryStore {
   constructor(private db: Database) {}
 
-  public replaceFileDependencies(fileId: number, deps: ExtractedDependency[]): void {
+  public replaceFileDependencies(
+    fileId: number,
+    deps: Array<ExtractedDependency & { resolved_target_file?: string | null }>
+  ): void {
     this.db.query("DELETE FROM dependencies WHERE source_file_id = ?").run(fileId);
     if (deps.length === 0) return;
 
     const stmt = this.db.query(
-      `INSERT INTO dependencies (source_file_id, target_symbol_or_path, import_statement, line_number, is_external) 
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT INTO dependencies (source_file_id, target_symbol_or_path, import_statement, line_number, is_external, resolved_target_file) 
+       VALUES (?, ?, ?, ?, ?, ?)`
     );
 
     for (const dep of deps) {
-      stmt.run(fileId, dep.target, dep.statement, dep.line_number, dep.is_external ? 1 : 0);
+      stmt.run(
+        fileId,
+        dep.target,
+        dep.statement,
+        dep.line_number,
+        dep.is_external ? 1 : 0,
+        dep.resolved_target_file ?? null
+      );
     }
   }
 
@@ -240,6 +250,160 @@ export class DependencyRepository implements DependencyQueryStore {
       results.push(...rows);
     }
     return results;
+  }
+
+  public getDependencyResolutionRows(options: {
+    filePaths?: string[];
+    includeNullInternal?: boolean;
+  } = {}): Array<{
+    id: number;
+    source_file: string;
+    target: string;
+    statement: string;
+    is_external: number;
+    resolved_target_file: string | null;
+  }> {
+    const selectClause = `
+      SELECT dep.id, f.path AS source_file, dep.target_symbol_or_path AS target,
+             dep.import_statement AS statement, dep.is_external, dep.resolved_target_file
+      FROM dependencies dep
+      JOIN files f ON dep.source_file_id = f.id
+    `;
+    if (!options.filePaths) {
+      return this.db
+        .query<{
+          id: number;
+          source_file: string;
+          target: string;
+          statement: string;
+          is_external: number;
+          resolved_target_file: string | null;
+        }, []>(`${selectClause} ORDER BY dep.id ASC`)
+        .all();
+    }
+
+    const byId = new Map<
+      number,
+      {
+        id: number;
+        source_file: string;
+        target: string;
+        statement: string;
+        is_external: number;
+        resolved_target_file: string | null;
+      }
+    >();
+    for (let i = 0; i < options.filePaths.length; i += 400) {
+      const chunk = options.filePaths.slice(i, i + 400);
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = this.db
+        .query<
+          {
+            id: number;
+            source_file: string;
+            target: string;
+            statement: string;
+            is_external: number;
+            resolved_target_file: string | null;
+          },
+          string[]
+        >(`${selectClause} WHERE f.path IN (${placeholders})`)
+        .all(...chunk);
+      for (const row of rows) byId.set(row.id, row);
+    }
+
+    if (options.includeNullInternal) {
+      const nullRows = this.db
+        .query<
+          {
+            id: number;
+            source_file: string;
+            target: string;
+            statement: string;
+            is_external: number;
+            resolved_target_file: string | null;
+          },
+          []
+        >(`${selectClause} WHERE dep.resolved_target_file IS NULL`)
+        .all();
+      for (const row of nullRows) byId.set(row.id, row);
+    }
+
+    return [...byId.values()].sort((a, b) => a.id - b.id);
+  }
+
+  public updateResolvedTargetFiles(
+    updates: ReadonlyArray<{ id: number; resolved_target_file: string | null }>
+  ): void {
+    if (updates.length === 0) return;
+    const stmt = this.db.query("UPDATE dependencies SET resolved_target_file = ? WHERE id = ?");
+    for (const item of updates) {
+      stmt.run(item.resolved_target_file, item.id);
+    }
+  }
+
+  public getDependenciesBySourceOrResolvedTarget(
+    paths: string[]
+  ): Array<IndexedDependency & { resolved_target_file?: string | null }> {
+    if (paths.length === 0) return [];
+    const byId = new Map<number, IndexedDependency & { resolved_target_file?: string | null }>();
+    const selectClause = `
+      SELECT
+        dep.id,
+        f.path AS source_file,
+        d.name AS source_domain,
+        dep.line_number,
+        dep.target_symbol_or_path AS target,
+        dep.import_statement AS statement,
+        dep.is_external,
+        dep.resolved_target_file
+      FROM dependencies dep
+      JOIN files f ON dep.source_file_id = f.id
+      JOIN domains d ON f.domain_id = d.id
+    `;
+    type Row = IndexedDependency & { id: number; resolved_target_file?: string | null };
+
+    for (let i = 0; i < paths.length; i += 400) {
+      const chunk = paths.slice(i, i + 400);
+      const placeholders = chunk.map(() => "?").join(",");
+
+      for (const row of this.db.query<Row, string[]>(`${selectClause} WHERE f.path IN (${placeholders})`).all(...chunk)) {
+        const { id, ...rest } = row;
+        byId.set(id, rest);
+      }
+
+      for (const row of this.db.query<Row, string[]>(`${selectClause} WHERE dep.resolved_target_file IN (${placeholders})`).all(...chunk)) {
+        const { id, ...rest } = row;
+        byId.set(id, rest);
+      }
+    }
+
+    return [...byId.values()].sort(
+      (a, b) =>
+        a.source_domain.localeCompare(b.source_domain) ||
+        a.source_file.localeCompare(b.source_file) ||
+        a.line_number - b.line_number
+    );
+  }
+
+  public getNullResolvedInternalDependencies(): Array<IndexedDependency & { resolved_target_file?: string | null }> {
+    return this.db
+      .query<IndexedDependency & { resolved_target_file?: string | null }, []>(
+        `SELECT
+           f.path AS source_file,
+           d.name AS source_domain,
+           dep.line_number,
+           dep.target_symbol_or_path AS target,
+           dep.import_statement AS statement,
+           dep.is_external,
+           dep.resolved_target_file
+         FROM dependencies dep
+         JOIN files f ON dep.source_file_id = f.id
+         JOIN domains d ON f.domain_id = d.id
+         WHERE dep.resolved_target_file IS NULL AND dep.is_external = 0
+         ORDER BY d.name, f.path, dep.line_number`
+      )
+      .all();
   }
 
   public getIndexedFilesByPaths(filePaths: string[]): Array<{ path: string; content_hash: string; domain_id: number }> {

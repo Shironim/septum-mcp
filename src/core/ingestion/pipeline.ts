@@ -1,7 +1,7 @@
 import { scanSourceFiles, type SourceInventory } from "../resources/source-inventory.ts";
 import { rebuildSliceCatalog } from "../resolver/slice-catalog.ts";
 import { SEMANTIC_FINGERPRINT } from "../parser/semantic-revision.ts";
-import { RESOLVER_REVISION } from "../resolver/import-resolver.ts";
+import { ImportResolver, RESOLVER_REVISION } from "../resolver/import-resolver.ts";
 import { sourceObservationsCurrent } from "../resources/source-files.ts";
 import { shouldIgnoreSourcePath } from "../resources/ignore.ts";
 import { RESOURCE_LIMITS } from "../resources/limits.ts";
@@ -47,6 +47,7 @@ export interface IngestionMetrics {
   /** Indexed-file parse attempts across this sync, including recovered retries; excludes semantic extraction. */
   parser_invocations: number;
   duration_ms: number;
+  pruned_domains?: string[];
   stage_timings_ms?: {
     scan_ms: number;
     parse_ms: number;
@@ -76,6 +77,7 @@ export class IngestionPipeline {
     options: {
       verifyContent?: boolean;
       rebuild?: boolean;
+      pruneEmpty?: boolean;
       signal?: AbortSignal;
       onProgress?: (info: IngestionProgressEvent) => void;
     } = {}
@@ -141,13 +143,13 @@ export class IngestionPipeline {
     options: {
       verifyContent?: boolean;
       rebuild?: boolean;
+      pruneEmpty?: boolean;
       signal?: AbortSignal;
       onProgress?: (info: IngestionProgressEvent) => void;
     },
     work: { parserInvocations: number }
   ): Promise<IngestionMetrics> {
     const startTime = performance.now();
-    let scanMs = 0;
     let parseMs = 0;
     let commitMs = 0;
     let sliceMs = 0;
@@ -159,6 +161,7 @@ export class IngestionPipeline {
     const unsupportedFiles: string[] = [];
     const skippedFiles: SkippedSourceFile[] = [];
     const ingestedFullPaths = new Set<string>();
+    const updatedRelPaths = new Set<string>();
     let removedFiles = 0;
 
     let domainNames = Object.keys(config.domains);
@@ -189,21 +192,15 @@ export class IngestionPipeline {
       }
     }
     this.ensureParserFingerprint(options.rebuild);
-    options.onProgress?.({ phase: "scanning", status: "start", total: 0 });
-    const scanStart = performance.now();
-    const initialScan = scanSourceFiles(projectRoot, { ignorePatterns: config.settings.ignore_patterns, signal: options.signal });
-    const initialStats = new Map<string, Stats>();
-    const initialEntries: Array<{ fullPath: string; relPath: string }> = [];
-    const inventory = initialScan.files.map(fullPath => {
-      const relPath = relative(projectRoot, fullPath).replace(/\\/g, "/");
-      const stat = statSync(fullPath);
-      initialStats.set(fullPath, stat);
-      initialEntries.push({ fullPath, relPath });
-      return `${relPath}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
-    }).sort();
-    scanMs += performance.now() - scanStart;
+    const {
+      initialScan,
+      initialStats,
+      initialEntries,
+      inventory,
+      entriesByDomain,
+      scanMs,
+    } = this.scanAndPartitionWorkspace(config, projectRoot, domainNames, options);
     const totalEstimatedFiles = initialEntries.length;
-    options.onProgress?.({ phase: "scanning", status: "done", total: totalEstimatedFiles });
     const batchFilesLimit = options.rebuild && totalEstimatedFiles >= 500 ? 250 : RESOURCE_LIMITS.batchFiles;
     const batchBytesLimit = options.rebuild && totalEstimatedFiles >= 500 ? 4 * 1024 * 1024 : RESOURCE_LIMITS.batchBytes;
 
@@ -217,41 +214,6 @@ export class IngestionPipeline {
         existingFilesByDomain.set(f.domain_id, domainFiles);
       }
       domainFiles.set(f.path, f);
-    }
-
-    // Single-pass O(F * depth) longest-prefix domain partitioning for projectRoot domains
-    const prefixToDomain = new Map<string, string>();
-    for (const domainName of domainNames) {
-      const domainCfg = config.domains[domainName];
-      const wsRoot = this.resolveWorkspaceRoot(config, domainCfg.root);
-      if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot)) continue;
-      const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(/\\/g, "/");
-      prefixToDomain.set(relPrefix, domainName);
-    }
-    const entriesByDomain = new Map<string, Array<{ fullPath: string; relPath: string }>>();
-    for (const entry of initialEntries) {
-      let owner: string | undefined = prefixToDomain.get(entry.relPath);
-      if (!owner) {
-        let dir = entry.relPath;
-        while (true) {
-          const slash = dir.lastIndexOf("/");
-          if (slash === -1) {
-            owner = prefixToDomain.get("");
-            break;
-          }
-          dir = dir.slice(0, slash);
-          owner = prefixToDomain.get(dir);
-          if (owner) break;
-        }
-      }
-      if (owner) {
-        let bucket = entriesByDomain.get(owner);
-        if (!bucket) {
-          bucket = [];
-          entriesByDomain.set(owner, bucket);
-        }
-        bucket.push(entry);
-      }
     }
 
     for (const domainName of domainNames) {
@@ -472,6 +434,7 @@ export class IngestionPipeline {
         }
 
         filesUpdated++;
+        updatedRelPaths.add(relPath);
         batchBytes += sizeBytes;
         pendingUpdates.push({
           fullPath,
@@ -503,34 +466,54 @@ export class IngestionPipeline {
       });
     }
 
+    let prunedDomains: string[] = [];
+    if (options.pruneEmpty) {
+      const pruned = this.repo.pruneEmptyDomains();
+      prunedDomains = pruned.prunedDomains;
+      if (prunedDomains.length > 0) {
+        const prunedSet = new Set(prunedDomains.map((name) => name.toLowerCase()));
+        for (const key of Object.keys(config.domains)) {
+          if (prunedSet.has(key.toLowerCase())) {
+            delete config.domains[key];
+          }
+        }
+        domainNames = Object.keys(config.domains);
+        this.repo.setMeta("slices_dirty", "1");
+      }
+    }
+
     options.onProgress?.({ phase: "parsing", status: "done", processed: filesScanned, total: totalEstimatedFiles });
     options.onProgress?.({ phase: "resolving", status: "done", symbols: symbolsIndexed, dependencies: dependenciesIndexed });
 
     options.signal?.throwIfAborted();
-    const topologyInputs = ["package.json", "composer.json", "nest-cli.json", "go.mod", "artisan", "tsconfig.json"]
-      .map(file => { const target = join(projectRoot, file); return existsSync(target) ? readSourceFile(target) : ""; });
-    const semanticRevision = computeContentHash(JSON.stringify([config.domains, topologyInputs]));
-    // Membership covers newly added semantic files outside registered domains.
-    const inventoryRevision = computeContentHash(JSON.stringify(inventory));
-    const priorInputs: SourceReadFingerprint[] = JSON.parse(this.repo.getMeta("semantic_inputs") || "[]");
-    let semanticInputChanged = !sourceObservationsCurrent(projectRoot, JSON.parse(this.repo.getMeta("semantic_observations") || '{"paths":[],"directories":[]}'));
-    for (let index = 0; index < priorInputs.length && !semanticInputChanged; index++) {
-      if (index % RESOURCE_LIMITS.batchFiles === 0) { await new Promise<void>(done => setTimeout(done, 0)); options.signal?.throwIfAborted(); }
-      const input = priorInputs[index];
-      const file = resolve(projectRoot, input.path);
-      if (!existsSync(file)) { semanticInputChanged = true; break; }
-      const stat = statSync(file);
-      if (stat.size !== input.size || stat.mtimeMs !== input.mtime) { semanticInputChanged = true; break; }
-      if (!options.verifyContent) continue;
-      try { semanticInputChanged = computeContentHash(readSourceFile(file)) !== input.hash; }
-      catch (error) { if (error instanceof SourceFileLimitError) semanticInputChanged = input.hash !== "file_too_large"; else throw error; }
-      if (semanticInputChanged) break;
-    }
+    const {
+      semanticRevision,
+      inventoryRevision,
+      semanticInputChanged,
+    } = await this.computeSemanticRevisionState(projectRoot, config, inventory, options);
     const extractorRevision = SEMANTIC_FINGERPRINT;
+    const prevSemanticRevision = this.repo.getMeta("semantic_revision");
+    const prevResolverRevision = this.repo.getMeta("resolved_targets_revision");
+    const prevResolvedTargetsReady = this.repo.getMeta("resolved_targets_ready");
+
+    const needsFullTargetRefresh = Boolean(
+      options.rebuild ||
+      removedFiles > 0 ||
+      prunedDomains.length > 0 ||
+      prevSemanticRevision !== semanticRevision ||
+      semanticInputChanged ||
+      prevResolverRevision !== RESOLVER_REVISION ||
+      prevResolvedTargetsReady !== "1"
+    );
+    const updatedTargetsCount = this.refreshResolvedDependencyTargets(projectRoot, config, {
+      fullRefresh: needsFullTargetRefresh,
+      updatedPaths: updatedRelPaths,
+    });
+
     options.onProgress?.({ phase: "linking", status: "start", slices: 0 });
     const sliceStart = performance.now();
     let slicesRebuilt = false;
-    if (this.repo.getMeta("semantic_extractor_revision") !== extractorRevision || this.repo.getMeta("semantic_inventory") !== inventoryRevision || semanticInputChanged || filesUpdated > 0 || removedFiles > 0 || this.repo.getMeta("slices_dirty") === "1" || this.repo.getMeta("semantic_revision") !== semanticRevision) {
+    if (this.repo.getMeta("semantic_extractor_revision") !== extractorRevision || this.repo.getMeta("semantic_inventory") !== inventoryRevision || semanticInputChanged || filesUpdated > 0 || removedFiles > 0 || this.repo.getMeta("slices_dirty") === "1" || prevSemanticRevision !== semanticRevision) {
       await rebuildSliceCatalog(this.repo, projectRoot, {
         ignorePatterns: config.settings.ignore_patterns, signal: options.signal,
         semanticRevision, inventoryRevision, inventory: initialScan,
@@ -541,28 +524,7 @@ export class IngestionPipeline {
     options.onProgress?.({ phase: "linking", status: "done", slices: this.repo.countVerticalSlices() });
 
     skippedFiles.push(...JSON.parse(this.repo.getMeta("semantic_skipped_files") || "[]"));
-    const endScan = scanSourceFiles(projectRoot, { ignorePatterns: config.settings.ignore_patterns, signal: options.signal });
-    if (endScan.files.length !== initialStats.size || endScan.files.some(fullPath => !initialStats.has(fullPath))) {
-      throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
-    }
-    for (const fullPath of ingestedFullPaths) {
-      const initialStat = initialStats.get(fullPath);
-      if (!initialStat) continue;
-      let endStat: Stats;
-      try {
-        endStat = statSync(fullPath);
-      } catch {
-        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
-      }
-      if (
-        endStat.size !== initialStat.size ||
-        endStat.mtimeMs !== initialStat.mtimeMs ||
-        endStat.ctimeMs !== initialStat.ctimeMs ||
-        endStat.ino !== initialStat.ino
-      ) {
-        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
-      }
-    }
+    this.verifyWorkspaceStability(projectRoot, config, initialStats, ingestedFullPaths, options.signal);
     const durationMs = Math.round(performance.now() - startTime);
 
     // Identify uncovered eligible source files outside registered domains
@@ -594,7 +556,9 @@ export class IngestionPipeline {
       this.repo.setMeta("unsupported_files", nextUnsupported);
       this.repo.setMeta("skipped_files", nextSkipped);
       this.repo.setMeta("uncovered_files", nextUncovered);
-      if (prevRevision === 0 || filesUpdated > 0 || removedFiles > 0 || slicesRebuilt || diagnosticsChanged || options.rebuild) {
+      this.repo.setMeta("resolved_targets_ready", "1");
+      this.repo.setMeta("resolved_targets_revision", RESOLVER_REVISION);
+      if (prevRevision === 0 || filesUpdated > 0 || removedFiles > 0 || prunedDomains.length > 0 || updatedTargetsCount > 0 || slicesRebuilt || diagnosticsChanged || options.rebuild) {
         this.repo.bumpWorkspaceRevision();
       }
     });
@@ -610,6 +574,7 @@ export class IngestionPipeline {
       dependencies_indexed: dependenciesIndexed,
       parser_invocations: work.parserInvocations,
       duration_ms: durationMs,
+      ...(prunedDomains.length > 0 ? { pruned_domains: prunedDomains } : {}),
       stage_timings_ms: {
         scan_ms: Math.round(scanMs),
         parse_ms: Math.round(parseMs),
@@ -621,6 +586,145 @@ export class IngestionPipeline {
 
   public autoDiscoverDomains(projectRoot: string): Record<string, import("../../types/index.ts").DomainConfig> {
     return TopologyDetector.detect(projectRoot).domains;
+  }
+
+  private scanAndPartitionWorkspace(
+    config: ValidatedSeptumConfig,
+    projectRoot: string,
+    domainNames: string[],
+    options: { signal?: AbortSignal; onProgress?: (info: IngestionProgressEvent) => void }
+  ) {
+    options.onProgress?.({ phase: "scanning", status: "start", total: 0 });
+    const scanStart = performance.now();
+    const initialScan = scanSourceFiles(projectRoot, { ignorePatterns: config.settings.ignore_patterns, signal: options.signal });
+    const initialStats = new Map<string, Stats>();
+    const initialEntries: Array<{ fullPath: string; relPath: string }> = [];
+    const inventory = initialScan.files.map((fullPath) => {
+      const relPath = relative(projectRoot, fullPath).replace(/\\/g, "/");
+      const stat = statSync(fullPath);
+      initialStats.set(fullPath, stat);
+      initialEntries.push({ fullPath, relPath });
+      return `${relPath}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+    }).sort();
+    const scanMs = performance.now() - scanStart;
+    options.onProgress?.({ phase: "scanning", status: "done", total: initialEntries.length });
+
+    const prefixToDomain = new Map<string, string>();
+    for (const domainName of domainNames) {
+      const domainCfg = config.domains[domainName];
+      const wsRoot = this.resolveWorkspaceRoot(config, domainCfg.root);
+      if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot)) continue;
+      const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(/\\/g, "/");
+      prefixToDomain.set(relPrefix, domainName);
+    }
+
+    const entriesByDomain = new Map<string, Array<{ fullPath: string; relPath: string }>>();
+    for (const entry of initialEntries) {
+      let owner: string | undefined = prefixToDomain.get(entry.relPath);
+      if (!owner) {
+        let dir = entry.relPath;
+        while (true) {
+          const slash = dir.lastIndexOf("/");
+          if (slash === -1) {
+            owner = prefixToDomain.get("");
+            break;
+          }
+          dir = dir.slice(0, slash);
+          owner = prefixToDomain.get(dir);
+          if (owner) break;
+        }
+      }
+      if (owner) {
+        let bucket = entriesByDomain.get(owner);
+        if (!bucket) {
+          bucket = [];
+          entriesByDomain.set(owner, bucket);
+        }
+        bucket.push(entry);
+      }
+    }
+
+    return { initialScan, initialStats, initialEntries, inventory, entriesByDomain, scanMs };
+  }
+
+  private async computeSemanticRevisionState(
+    projectRoot: string,
+    config: ValidatedSeptumConfig,
+    inventory: string[],
+    options: { verifyContent?: boolean; signal?: AbortSignal }
+  ): Promise<{ semanticRevision: string; inventoryRevision: string; semanticInputChanged: boolean }> {
+    const topologyInputs = ["package.json", "composer.json", "nest-cli.json", "go.mod", "artisan", "tsconfig.json"]
+      .map((file) => {
+        const target = join(projectRoot, file);
+        return existsSync(target) ? readSourceFile(target) : "";
+      });
+    const semanticRevision = computeContentHash(JSON.stringify([config.domains, topologyInputs]));
+    const inventoryRevision = computeContentHash(JSON.stringify(inventory));
+    const priorInputs: SourceReadFingerprint[] = JSON.parse(this.repo.getMeta("semantic_inputs") || "[]");
+    let semanticInputChanged = !sourceObservationsCurrent(
+      projectRoot,
+      JSON.parse(this.repo.getMeta("semantic_observations") || '{"paths":[],"directories":[]}'),
+    );
+    for (let index = 0; index < priorInputs.length && !semanticInputChanged; index++) {
+      if (index % RESOURCE_LIMITS.batchFiles === 0) {
+        await new Promise<void>((done) => setTimeout(done, 0));
+        options.signal?.throwIfAborted();
+      }
+      const input = priorInputs[index];
+      const file = resolve(projectRoot, input.path);
+      if (!existsSync(file)) {
+        semanticInputChanged = true;
+        break;
+      }
+      const stat = statSync(file);
+      if (stat.size !== input.size || stat.mtimeMs !== input.mtime) {
+        semanticInputChanged = true;
+        break;
+      }
+      if (!options.verifyContent) continue;
+      try {
+        semanticInputChanged = computeContentHash(readSourceFile(file)) !== input.hash;
+      } catch (error) {
+        if (error instanceof SourceFileLimitError) {
+          semanticInputChanged = input.hash !== "file_too_large";
+        } else {
+          throw error;
+        }
+      }
+      if (semanticInputChanged) break;
+    }
+    return { semanticRevision, inventoryRevision, semanticInputChanged };
+  }
+
+  private verifyWorkspaceStability(
+    projectRoot: string,
+    config: ValidatedSeptumConfig,
+    initialStats: ReadonlyMap<string, Stats>,
+    ingestedFullPaths: ReadonlySet<string>,
+    signal?: AbortSignal
+  ): void {
+    const endScan = scanSourceFiles(projectRoot, { ignorePatterns: config.settings.ignore_patterns, signal });
+    if (endScan.files.length !== initialStats.size || endScan.files.some((fullPath) => !initialStats.has(fullPath))) {
+      throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+    }
+    for (const fullPath of ingestedFullPaths) {
+      const initialStat = initialStats.get(fullPath);
+      if (!initialStat) continue;
+      let endStat: Stats;
+      try {
+        endStat = statSync(fullPath);
+      } catch {
+        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+      }
+      if (
+        endStat.size !== initialStat.size ||
+        endStat.mtimeMs !== initialStat.mtimeMs ||
+        endStat.ctimeMs !== initialStat.ctimeMs ||
+        endStat.ino !== initialStat.ino
+      ) {
+        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+      }
+    }
   }
 
   private collectFiles(
@@ -685,6 +789,52 @@ export class IngestionPipeline {
     });
   }
 
+  private resolveSingleTargetFile(
+    resolver: ImportResolver,
+    target: string,
+    sourceFile: string,
+    statement: string
+  ): string | null {
+    const resolution = resolver.resolve(target, sourceFile, statement);
+    if (resolution.status !== "resolved" || resolution.coverage === "conditional") return null;
+    const files = [...new Set(resolution.targets.flatMap((t) => t.files))];
+    return files.length === 1 ? files[0]! : null;
+  }
+
+  private refreshResolvedDependencyTargets(
+    projectRoot: string,
+    config: ValidatedSeptumConfig,
+    options: { fullRefresh: boolean; updatedPaths: ReadonlySet<string> }
+  ): number {
+    if (!options.fullRefresh && options.updatedPaths.size === 0) return 0;
+
+    const packageRoots = Object.values(config.domains).map((domain) => domain.root);
+    const resolver = new ImportResolver(projectRoot, packageRoots, { batchCache: true });
+    const rows = this.repo.getDependencyResolutionRows(
+      options.fullRefresh ? {} : { filePaths: [...options.updatedPaths], includeNullInternal: true }
+    );
+
+    const updates: Array<{ id: number; resolved_target_file: string | null }> = [];
+    for (const row of rows) {
+      const nextResolved = this.resolveSingleTargetFile(
+        resolver,
+        row.target,
+        row.source_file,
+        row.statement
+      );
+      if ((row.resolved_target_file ?? null) !== nextResolved) {
+        updates.push({ id: row.id, resolved_target_file: nextResolved });
+      }
+    }
+
+    if (updates.length > 0) {
+      this.repo.runInTransaction(() => {
+        this.repo.updateResolvedTargetFiles(updates);
+      });
+    }
+    return updates.length;
+  }
+
   /**
    * JIT single-file ingestion: quickly verifies and updates a single file's AST,
    * symbols, and dependencies in SQLite if its mtime or content hash has changed.
@@ -698,11 +848,12 @@ export class IngestionPipeline {
     mtimeMs: number;
     sizeBytes: number;
     ast: ParsedFileAST;
+    resolvedDependencies?: Array<import("../../types/index.ts").ExtractedDependency & { resolved_target_file?: string | null }>;
   }, markSlicesDirty = true): void {
-    const { relPath, archetype, contentHash, lineCount, mtimeMs, sizeBytes, ast } = file;
+    const { relPath, archetype, contentHash, lineCount, mtimeMs, sizeBytes, ast, resolvedDependencies } = file;
     const fileId = this.repo.upsertFile(domainId, relPath, archetype, contentHash, lineCount, mtimeMs, sizeBytes);
     this.repo.replaceFileSymbols(fileId, ast.symbols);
-    this.repo.replaceFileDependencies(fileId, ast.dependencies);
+    this.repo.replaceFileDependencies(fileId, resolvedDependencies ?? ast.dependencies);
     if (markSlicesDirty) this.repo.setMeta("slices_dirty", "1");
   }
 
@@ -809,8 +960,27 @@ export class IngestionPipeline {
       throw new Error(message);
     }
 
+    const resolver = new ImportResolver(
+      projectRoot,
+      Object.values(config.domains).map((domain) => domain.root),
+      { batchCache: true }
+    );
+    const resolvedDependencies = ast.dependencies.map((dep) => ({
+      ...dep,
+      resolved_target_file: this.resolveSingleTargetFile(resolver, dep.target, relPath, dep.statement),
+    }));
+
     this.repo.runInTransaction(() => {
-      this.publishParsedFile(domainId, { relPath, archetype, contentHash: currentHash, lineCount, mtimeMs, sizeBytes, ast });
+      this.publishParsedFile(domainId, {
+        relPath,
+        archetype,
+        contentHash: currentHash,
+        lineCount,
+        mtimeMs,
+        sizeBytes,
+        ast,
+        resolvedDependencies,
+      });
       this.repo.clearVerticalSlices();
       this.updateFileDiagnostics(relPath);
       this.repo.bumpWorkspaceRevision();
