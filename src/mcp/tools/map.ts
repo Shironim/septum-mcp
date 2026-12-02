@@ -2,6 +2,7 @@ import { registerDomainPolicy } from "../../core/config/domain-registration.ts";
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import { buildNavigation, NAVIGATION_SCHEMA } from "../../core/discovery/navigation.ts";
+import { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
 import { SemanticSliceExtractorRegistry } from "../../core/parser/extractors/registry.ts";
 import { getParserCapabilities } from "../../core/parser/language-capabilities.ts";
 import { getCachedRuntimeVersion, type RuntimeVersionMeta } from "../../core/runtime/version-check.ts";
@@ -15,7 +16,8 @@ export async function handleMapTool(
   config: ValidatedSeptumConfig,
   args: MapToolArgs,
   workspaceRoot?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  pipeline?: IngestionPipeline
 ) {
   const action = args.action || "catalog";
 
@@ -23,10 +25,50 @@ export async function handleMapTool(
     case "register":
       return await handleRegisterDomain(repo, config, args, workspaceRoot, signal);
 
+    case "sync":
+      return await handleSyncMap(repo, config, args, workspaceRoot, signal, pipeline);
+
     case "catalog":
     default:
       return handleGetDomainCatalog(repo, config, args, workspaceRoot);
   }
+}
+
+export async function handleSyncMap(
+  repo: SeptumRepository,
+  config: ValidatedSeptumConfig,
+  args: Partial<MapToolArgs>,
+  workspaceRoot?: string,
+  signal?: AbortSignal,
+  pipeline?: IngestionPipeline
+) {
+  const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
+  const activePipeline = pipeline ?? new IngestionPipeline(repo, root);
+  const metrics = await activePipeline.run(config, {
+    verifyContent: args.verify_content ?? true,
+    rebuild: args.rebuild ?? false,
+    signal,
+  });
+  const revision = repo.getWorkspaceRevision();
+  const payload = {
+    schema: NAVIGATION_SCHEMA,
+    status: "synced",
+    workspace_root: root,
+    workspace_revision: revision,
+    index_status: {
+      sync_state: repo.getMeta("sync_state") ?? "complete",
+      sync_needed: repo.getMeta("slices_dirty") === "1",
+      workspace_revision: revision,
+    },
+    ingestion_metrics: metrics,
+  };
+  const format = args.format ?? "text";
+  const text = format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+  return {
+    content: [{ type: "text" as const, text }],
+    structuredContent: payload,
+    metadata: { schema: NAVIGATION_SCHEMA, status: "synced", workspace_revision: revision, format },
+  };
 }
 
 export function buildDomainCatalog(

@@ -529,11 +529,13 @@ export class IngestionPipeline {
     const extractorRevision = SEMANTIC_FINGERPRINT;
     options.onProgress?.({ phase: "linking", status: "start", slices: 0 });
     const sliceStart = performance.now();
+    let slicesRebuilt = false;
     if (this.repo.getMeta("semantic_extractor_revision") !== extractorRevision || this.repo.getMeta("semantic_inventory") !== inventoryRevision || semanticInputChanged || filesUpdated > 0 || removedFiles > 0 || this.repo.getMeta("slices_dirty") === "1" || this.repo.getMeta("semantic_revision") !== semanticRevision) {
       await rebuildSliceCatalog(this.repo, projectRoot, {
         ignorePatterns: config.settings.ignore_patterns, signal: options.signal,
         semanticRevision, inventoryRevision, inventory: initialScan,
       });
+      slicesRebuilt = true;
     }
     sliceMs += performance.now() - sliceStart;
     options.onProgress?.({ phase: "linking", status: "done", slices: this.repo.countVerticalSlices() });
@@ -572,6 +574,15 @@ export class IngestionPipeline {
       .map((entry) => entry.relPath)
       .filter((rel) => !indexedPaths.has(rel) && !unsupportedSet.has(rel) && !skippedSet.has(rel));
 
+    const nextUnsupported = JSON.stringify(unsupportedFiles);
+    const nextSkipped = JSON.stringify([...new Map(skippedFiles.map(file => [file.path, file])).values()]);
+    const nextUncovered = JSON.stringify(uncoveredFiles);
+    const prevRevision = this.repo.getWorkspaceRevision();
+    const diagnosticsChanged =
+      (this.repo.getMeta("unsupported_files") || "[]") !== nextUnsupported ||
+      (this.repo.getMeta("skipped_files") || "[]") !== nextSkipped ||
+      (this.repo.getMeta("uncovered_files") || "[]") !== nextUncovered;
+
     // Update SSOT repo_meta watermark
     this.repo.runInTransaction(() => {
       this.repo.setMeta("last_sync", new Date().toISOString());
@@ -580,9 +591,12 @@ export class IngestionPipeline {
       this.repo.setMeta("files_updated", String(filesUpdated));
       this.repo.setMeta("symbols_indexed", String(symbolsIndexed));
       this.repo.setMeta("dependencies_indexed", String(dependenciesIndexed));
-      this.repo.setMeta("unsupported_files", JSON.stringify(unsupportedFiles));
-      this.repo.setMeta("skipped_files", JSON.stringify([...new Map(skippedFiles.map(file => [file.path, file])).values()]));
-      this.repo.setMeta("uncovered_files", JSON.stringify(uncoveredFiles));
+      this.repo.setMeta("unsupported_files", nextUnsupported);
+      this.repo.setMeta("skipped_files", nextSkipped);
+      this.repo.setMeta("uncovered_files", nextUncovered);
+      if (prevRevision === 0 || filesUpdated > 0 || removedFiles > 0 || slicesRebuilt || diagnosticsChanged || options.rebuild) {
+        this.repo.bumpWorkspaceRevision();
+      }
     });
 
     this.repo.checkpoint();
@@ -715,6 +729,7 @@ export class IngestionPipeline {
       this.removeIndexedFile(path);
       this.repo.clearVerticalSlices();
       this.updateFileDiagnostics(path, reason);
+      this.repo.bumpWorkspaceRevision();
     });
   }
 
@@ -769,6 +784,7 @@ export class IngestionPipeline {
         this.repo.runInTransaction(() => {
           this.repo.upsertFile(domainId, relPath, archetype, currentHash, existingFile.line_count, mtimeMs, sizeBytes);
           this.repo.setMeta("slices_dirty", "1");
+          this.repo.bumpWorkspaceRevision();
         });
       } else if (existingFile.mtime_ms !== mtimeMs || existingFile.size_bytes !== sizeBytes) {
         this.repo.updateFileMetadataOnly(existingFile.id, mtimeMs, sizeBytes);
@@ -797,6 +813,7 @@ export class IngestionPipeline {
       this.publishParsedFile(domainId, { relPath, archetype, contentHash: currentHash, lineCount, mtimeMs, sizeBytes, ast });
       this.repo.clearVerticalSlices();
       this.updateFileDiagnostics(relPath);
+      this.repo.bumpWorkspaceRevision();
     });
 
     return true;

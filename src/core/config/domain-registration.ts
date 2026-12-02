@@ -76,6 +76,7 @@ export async function registerDomainPolicy(
     const id = repo.domains.upsertDomain(domainName, domainConfig, workspaceRoot);
     const stored = repo.domains.getDomainByName(domainName)!;
     repo.rebindFilesToDomain(stored.root_path || domainConfig.root, id);
+    repo.bumpWorkspaceRevision();
     return id;
   }, true);
 

@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
-import { isPathContained } from "../resolver/path-resolver.ts";
+import { assertPathContained, isPathContained } from "../resolver/path-resolver.ts";
 import { SymbolLocator } from "../resolver/symbol-locator.ts";
-import { indexLineOffsets } from "./source-slice-io.ts";
-import { readSourceFile } from "../resources/source-files.ts";
+import { indexLineOffsets, sliceSourceLines } from "./source-slice-io.ts";
+import { probeSourcePath, readSourceFile } from "../resources/source-files.ts";
 import type { GetSymbolArgs, SymbolReference } from "../../types/index.ts";
 
 export interface SymbolContextModeSelection {
@@ -56,6 +56,141 @@ export function selectSymbolContextMode(
     return { mode: "invalid_options", symbol };
   }
   return { mode: "source", symbol };
+}
+
+export interface ReadSourceSliceArgs {
+  symbol_ref?: SymbolReference;
+  file_path?: string;
+  start_line?: number;
+  end_line?: number;
+  source_start_line?: number;
+  source_end_line?: number;
+  source_line_limit?: number;
+  expected_content_hash?: string;
+}
+
+/** Read a bounded source slice by symbol_ref or file:start-end with content-hash validation. */
+export function readSourceSlice(
+  repo: SeptumRepository,
+  args: ReadSourceSliceArgs,
+  workspaceRoot?: string
+): Record<string, unknown> {
+  const rawPath = args.symbol_ref?.file_path || args.file_path;
+  if (!rawPath || !rawPath.trim()) {
+    throw new Error("Missing required target: provide 'symbol_ref' or 'file_path' for read_slice.");
+  }
+  const filePath = rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  const root = resolve(workspaceRoot || repo.getMeta("workspace_root") || process.cwd());
+  const fullPath = resolve(root, filePath);
+
+  if (!isPathContained(fullPath, root)) {
+    return {
+      status: "out_of_scope",
+      file_path: filePath,
+      workspace_revision: repo.getWorkspaceRevision(),
+      message: `Path '${filePath}' escapes workspace root.`,
+    };
+  }
+  try {
+    assertPathContained(fullPath, root, "Source slice");
+  } catch {
+    return {
+      status: "out_of_scope",
+      file_path: filePath,
+      workspace_revision: repo.getWorkspaceRevision(),
+      message: `Path '${filePath}' resolves outside workspace root.`,
+    };
+  }
+
+  const fileRecord = repo.getFileByPath(filePath);
+  const expectedHash = args.symbol_ref?.indexed_content_hash ?? args.expected_content_hash ?? fileRecord?.content_hash;
+  const workspaceRevision = repo.getWorkspaceRevision();
+
+  if (args.symbol_ref && fileRecord && fileRecord.content_hash !== args.symbol_ref.indexed_content_hash) {
+    return {
+      status: "stale_source",
+      code: "STALE_SOURCE",
+      file_path: filePath,
+      expected_content_hash: args.symbol_ref.indexed_content_hash,
+      indexed_content_hash: fileRecord.content_hash,
+      workspace_revision: workspaceRevision,
+      message: "Declaration reference is stale against current index; re-sync or locate the symbol again.",
+      action_required: "septum_map(action: 'sync')",
+    };
+  }
+
+  if (probeSourcePath(fullPath) !== "file") {
+    return {
+      status: "not_found",
+      file_path: filePath,
+      workspace_revision: workspaceRevision,
+      message: `Source file '${filePath}' was not found on disk.`,
+    };
+  }
+
+  let source: string;
+  try {
+    source = readSourceFile(fullPath);
+  } catch (error) {
+    return {
+      status: "unavailable",
+      file_path: filePath,
+      workspace_revision: workspaceRevision,
+      reason: error instanceof Error && error.name === "SourceFileLimitError" ? "source_exceeds_read_limit" : "source_unavailable",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  const currentHash = computeContentHash(source);
+  if (expectedHash && currentHash !== expectedHash) {
+    return {
+      status: "stale_source",
+      code: "STALE_SOURCE",
+      file_path: filePath,
+      expected_content_hash: expectedHash,
+      indexed_content_hash: fileRecord?.content_hash ?? null,
+      current_content_hash: currentHash,
+      workspace_revision: workspaceRevision,
+      message: "File content changed on disk since reference/index hash; re-sync before reading slice.",
+      action_required: "septum_map(action: 'sync')",
+    };
+  }
+
+  const offsets = indexLineOffsets(source);
+  const totalLines = offsets.lineStarts.length;
+  const startLine = args.start_line ?? args.source_start_line ?? args.symbol_ref?.start_line ?? 1;
+  const maxLines = Math.min(args.source_line_limit ?? 120, 200);
+  const requestedEnd = args.end_line ?? args.source_end_line ?? args.symbol_ref?.end_line ?? (startLine + maxLines - 1);
+  if (startLine < 1 || startLine > totalLines || requestedEnd < startLine) {
+    return {
+      status: "invalid_range",
+      file_path: filePath,
+      start_line: startLine,
+      end_line: requestedEnd,
+      total_lines: totalLines,
+      workspace_revision: workspaceRevision,
+      message: `Requested range ${startLine}-${requestedEnd} is outside file bounds (1-${totalLines}).`,
+    };
+  }
+
+  const cappedEnd = Math.min(requestedEnd, startLine + maxLines - 1, totalLines);
+  const truncated = cappedEnd < Math.min(requestedEnd, totalLines);
+  const text = sliceSourceLines(source, startLine, cappedEnd, offsets);
+
+  return {
+    status: "current",
+    file_path: filePath,
+    start_line: startLine,
+    end_line: cappedEnd,
+    total_lines: totalLines,
+    truncated,
+    ...(truncated ? { next_start_line: cappedEnd + 1 } : {}),
+    content_hash: currentHash,
+    indexed_content_hash: fileRecord?.content_hash ?? null,
+    workspace_revision: workspaceRevision,
+    ...(args.symbol_ref ? { symbol_ref: args.symbol_ref } : {}),
+    text,
+  };
 }
 
 export function inspectSourceContext(

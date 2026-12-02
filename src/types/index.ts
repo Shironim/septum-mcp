@@ -248,6 +248,7 @@ export interface NavigationQuery {
   archetype_filter?: string;
   archetype?: string;
   detail_level?: "compact" | "full";
+  dependency_granularity?: "summary" | "file";
   file_offset?: number;
   file_limit?: number;
   include_evidence?: boolean;

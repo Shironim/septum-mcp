@@ -5,6 +5,13 @@
  */
 
 export function formatMapAsText(payload: Record<string, any>): string {
+  if (payload.status === "synced") {
+    const m = payload.ingestion_metrics ?? {};
+    return [
+      `# Septum Map: sync [synced]`,
+      `Revision: ${payload.workspace_revision ?? 0} | Scanned: ${m.files_scanned ?? 0} | Updated: ${m.files_updated ?? 0} | Symbols: ${m.symbols_indexed ?? 0} | Deps: ${m.dependencies_indexed ?? 0} | Duration: ${m.duration_ms ?? 0}ms`,
+    ].join("\n");
+  }
   if (payload.status === "not_found" || payload.status === "NOT_INDEXED") {
     const lines = [`[${String(payload.status).toUpperCase()}] ${payload.message ?? "No navigation results."}`];
     if (Array.isArray(payload.available_domains) && payload.available_domains.length) {
@@ -24,7 +31,7 @@ export function formatMapAsText(payload: Record<string, any>): string {
     : "";
   const lines: string[] = [
     `# Septum Map: ${headerScope} [${payload.status}]`,
-    `Health: index=${health.index ?? "unknown"} coverage=${health.coverage ?? "unknown"} sync_needed=${Boolean(health.sync_needed)} unresolved=${health.unresolved_imports ?? 0}${incompleteSuffix}`,
+    `Health: index=${health.index ?? "unknown"} coverage=${health.coverage ?? "unknown"} sync_needed=${Boolean(health.sync_needed)} revision=${payload.workspace_revision ?? 0} unresolved=${health.unresolved_imports ?? 0}${incompleteSuffix}`,
   ];
 
   if (Array.isArray(payload.domains) && payload.domains.length) {
@@ -62,7 +69,8 @@ export function formatMapAsText(payload: Record<string, any>): string {
     lines.push("", depTitle);
     for (const dep of payload.dependencies) {
       const count = dep.count > 1 ? ` x${dep.count}` : "";
-      lines.push(`- ${dep.from} -> ${dep.to}${count}`);
+      const linesSuffix = Array.isArray(dep.lines) && dep.lines.length ? ` [L${dep.lines.join(",")}]` : "";
+      lines.push(`- ${dep.from} -> ${dep.to}${count}${linesSuffix}`);
     }
   }
 
@@ -243,6 +251,23 @@ export function formatSourceContextAsText(payload: Record<string, any>): string 
     lines.push("", `## Source${sliceNote}`, "```", sourceText, "```");
   }
   return lines.join("\n");
+}
+
+export function formatSourceSliceAsText(payload: Record<string, any>): string {
+  if (payload.status !== "current") {
+    return [
+      `# Septum Source Slice: ${payload.file_path ?? "?"} [${payload.status ?? "error"}]`,
+      payload.message ?? "Unable to read source slice.",
+    ].join("\n");
+  }
+  const truncatedNote = payload.truncated ? ` (truncated, next_start_line=${payload.next_start_line})` : "";
+  return [
+    `# Septum Source Slice: ${payload.file_path}:${payload.start_line}-${payload.end_line}/${payload.total_lines} [current]${truncatedNote}`,
+    `Hash: ${payload.content_hash} | Revision: ${payload.workspace_revision ?? 0}`,
+    "```",
+    payload.text ?? "",
+    "```",
+  ].join("\n");
 }
 
 export function formatDeepContextAsText(payload: Record<string, any>): string {

@@ -198,6 +198,7 @@ export class WorkspaceWatcher {
           ignorePatterns: config.settings.ignore_patterns,
           signal: this.abort.signal,
         });
+        this.repo.bumpWorkspaceRevision();
       } else if (sourceEvents) {
         await this.pipeline.run(config, {signal: this.abort.signal});
       }

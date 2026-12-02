@@ -7,7 +7,7 @@ import { SymbolLocator, type SymbolLocationResult } from "../../core/resolver/sy
 import { isIgnoredDirectory } from "../../core/resources/ignore.ts";
 import { retrieveContext } from "../../core/retrieval/context.ts";
 import { partitionResolutionWarnings } from "../../core/retrieval/resolution-warnings.ts";
-import { inspectSourceContext, selectSymbolContextMode } from "../../core/retrieval/source-context.ts";
+import { inspectSourceContext, readSourceSlice, selectSymbolContextMode } from "../../core/retrieval/source-context.ts";
 import { symbolWorkspace, withSymbolEvidence } from "../../core/retrieval/symbol-evidence.ts";
 import type { GetSymbolArgs, GetSymbolImpactArgs } from "../../types/index.ts";
 import {
@@ -15,6 +15,7 @@ import {
   formatImpactAsText,
   formatLocateAsText,
   formatSourceContextAsText,
+  formatSourceSliceAsText,
 } from "../formatters/compact-text.ts";
 import type { LocateSymbolArgs, SymbolToolArgs } from "../schemas.ts";
 
@@ -128,6 +129,34 @@ export async function handleSymbolTool(
         },
         workspaceRoot
       );
+    }
+
+    case "read_slice": {
+      const root = symbolWorkspace(repo, workspaceRoot || args.workspace_path);
+      const payload = readSourceSlice(
+        repo,
+        {
+          symbol_ref: args.symbol_ref,
+          file_path: args.file_path,
+          start_line: args.start_line,
+          end_line: args.end_line,
+          source_start_line: args.source_start_line,
+          source_end_line: args.source_end_line,
+          source_line_limit: args.source_line_limit,
+          expected_content_hash: args.expected_content_hash,
+        },
+        root
+      );
+      const result = {
+        content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+        structuredContent: payload,
+        metadata: {
+          status: payload.status,
+          file_path: payload.file_path,
+          workspace_revision: payload.workspace_revision,
+        },
+      };
+      return applySymbolFormat(result, format, formatSourceSliceAsText);
     }
 
     case "locate":

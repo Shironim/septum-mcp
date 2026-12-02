@@ -31,17 +31,17 @@ export const TOOL_CATALOG = [
   defineTool({
     name: "septum_map",
     schema: MapToolSchema,
-    execute: (ctx, args, signal) => handleMapTool(ctx.repo, ctx.config, args, ctx.root, signal),
+    execute: (ctx, args, signal) => handleMapTool(ctx.repo, ctx.config, args, ctx.root, signal, ctx.pipeline),
     description:
-      "Inspect workspace architecture or register domains. action='catalog' (default) returns domain topology, cross-domain import adjacency, file neighborhoods, static entrypoints, and index health. action='register' adds a bounded-context domain and optionally ingests it. Use file_filter to focus files, include_evidence=true for one file's import details, septum_symbol for declarations/source, or septum_slice for entrypoint traces. Example: {action:'catalog',domain:'mcp'}.",
+      "Inspect workspace architecture, register domains, or run incremental index sync. action='catalog' (default) returns domain topology, cross-domain import adjacency, file neighborhoods, static entrypoints, workspace_revision, and index health (set dependency_granularity='file' for file-to-file edges with import lines). action='register' adds a bounded-context domain and optionally ingests it. action='sync' runs incremental workspace re-indexing and returns updated workspace_revision. Example: {action:'catalog',domain:'mcp'}.",
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["catalog", "register"],
+          enum: ["catalog", "register", "sync"],
           default: "catalog",
-          description: "Sub-operation to execute: 'catalog' (inspect domain/macro map) or 'register' (dynamically register bounded-context domain).",
+          description: "Sub-operation to execute: 'catalog' (inspect domain/macro map), 'register' (register bounded-context domain), or 'sync' (incremental re-index).",
         },
         domain: {
           type: "string",
@@ -52,6 +52,22 @@ export const TOOL_CATALOG = [
           enum: ["compact", "full"],
           default: "compact",
           description: "Navigation extent: compact selects up to 40 files (or submodule zoom-in for large domains >25 files), full up to 100. Neither includes signatures or source; use septum_symbol for declaration inspection.",
+        },
+        dependency_granularity: {
+          type: "string",
+          enum: ["summary", "file"],
+          default: "summary",
+          description: "Edge granularity for action='catalog': 'summary' (default token-efficient domain/submodule edges) or 'file' (file-to-file edges with import line numbers and sample statements).",
+        },
+        verify_content: {
+          type: "boolean",
+          default: true,
+          description: "For action='sync': verify file hashes on disk in addition to stat metadata.",
+        },
+        rebuild: {
+          type: "boolean",
+          default: false,
+          description: "For action='sync': force full AST re-parse across indexed files.",
         },
         format: {
           type: "string",
@@ -117,9 +133,9 @@ export const TOOL_CATALOG = [
       properties: {
         action: {
           type: "string",
-          enum: ["locate", "context", "inspect", "impact"],
+          enum: ["locate", "context", "inspect", "impact", "read_slice"],
           default: "locate",
-          description: "'locate' finds declarations; 'context' (or 'inspect') retrieves declaration source along with local/import-bound supporting declarations for TypeScript within budget_bytes, or bounded source for polyglot files; 'impact' reports static caller hints. Example: {action:'context',query:'submit',file_path:'src/submit.ts'}.",
+          description: "'locate' finds declarations; 'context' (or 'inspect') retrieves declaration source along with local/import-bound supporting declarations for TypeScript within budget_bytes, or bounded source for polyglot files; 'impact' reports static caller hints; 'read_slice' reads bounded source by symbol_ref or file_path+lines with hash validation (STALE_SOURCE). Example: {action:'context',query:'submit',file_path:'src/submit.ts'}.",
         },
         query: {
           type: "string",
@@ -157,13 +173,28 @@ export const TOOL_CATALOG = [
         source_start_line: {
           type: "number",
           minimum: 1,
-          description: "First line to return within the selected symbol range.",
+          description: "First line to return within the selected symbol range (or file for read_slice).",
+        },
+        start_line: {
+          type: "integer",
+          minimum: 1,
+          description: "First line to return for action='read_slice' (defaults to symbol_ref.start_line or 1).",
+        },
+        end_line: {
+          type: "integer",
+          minimum: 1,
+          description: "Inclusive end line to return for action='read_slice' (bounded by source_line_limit).",
         },
         source_line_limit: {
           type: "number",
           minimum: 1,
           maximum: 200,
           description: "Select bounded source inspection with this line limit (capped at 200). Bounded mode uses 120 lines when omitted.",
+        },
+        expected_content_hash: {
+          type: "string",
+          minLength: 1,
+          description: "Optional SHA-256 content hash for action='read_slice'; returns status='stale_source' (STALE_SOURCE) if file changed on disk.",
         },
         context_mode: {
           type: "string", enum: ["deep", "source"],

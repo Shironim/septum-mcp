@@ -196,8 +196,12 @@ export function normalizeSymbolToolArgs(raw: unknown): unknown {
     project_root: "workspace_path",
     projectRoot: "workspace_path",
     filePath: "file_path",
+    startLine: "start_line",
+    endLine: "end_line",
     sourceStartLine: "source_start_line",
+    sourceEndLine: "source_end_line",
     sourceLineLimit: "source_line_limit",
+    expectedContentHash: "expected_content_hash",
     semanticDepth: "semantic_depth",
     maxDepth: "max_depth",
     output_format: "format",
@@ -232,7 +236,7 @@ export function normalizeSymbolToolArgs(raw: unknown): unknown {
 export const SymbolToolSchema = z.preprocess(
   normalizeSymbolToolArgs,
   z.object({
-    action: z.enum(["locate", "inspect", "impact", "context"]).optional().default("locate"),
+    action: z.enum(["locate", "inspect", "impact", "context", "read_slice"]).optional().default("locate"),
     query: z.string().optional(),
     symbol: z.string().optional(),
     domain: z.string().optional(),
@@ -242,8 +246,12 @@ export const SymbolToolSchema = z.preprocess(
     workspace_path: z.string().optional(),
     file_path: z.string().min(1).optional(),
     include_source: z.boolean().optional(),
+    start_line: z.number().int().positive().optional(),
+    end_line: z.number().int().positive().optional(),
     source_start_line: z.number().int().positive().optional(),
+    source_end_line: z.number().int().positive().optional(),
     source_line_limit: z.number().int().positive().max(200).optional(),
+    expected_content_hash: z.string().min(1).optional(),
     semantic_depth: z.number().int().min(1).max(2).optional(),
     context_mode: z.enum(["deep", "source"]).optional(),
     budget_bytes: z.number().int().min(2048).max(2 * 1024 * 1024).optional(),
@@ -251,8 +259,8 @@ export const SymbolToolSchema = z.preprocess(
     continuation: z.string().min(1).max(4096).optional(),
     format: z.enum(["json", "text"]).optional().default("text"),
   }).superRefine((args, ctx) => {
-    if (args.symbol_ref && args.action !== "locate" && args.action !== "inspect" && args.action !== "impact" && args.action !== "context") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["symbol_ref"], message: "symbol_ref is supported only for locate, inspect, impact, and context." });
+    if (args.symbol_ref && !["locate", "inspect", "impact", "context", "read_slice"].includes(args.action)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["symbol_ref"], message: "symbol_ref is supported only for locate, inspect, impact, context, and read_slice." });
     }
     if (args.action !== "context" && (args.budget_bytes !== undefined || args.continuation !== undefined || args.max_depth !== undefined)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["action"], message: "budget_bytes, max_depth, and continuation are supported only for context." });
@@ -262,6 +270,9 @@ export const SymbolToolSchema = z.preprocess(
     }
     if (args.context_mode === "deep" && (args.include_source !== undefined || args.source_start_line !== undefined || args.source_line_limit !== undefined)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["context_mode"], message: "Deep context does not accept bounded source options." });
+    }
+    if (args.action === "read_slice" && !args.symbol_ref && !args.file_path) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["file_path"], message: "read_slice requires symbol_ref or file_path." });
     }
   })
 );

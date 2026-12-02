@@ -83,6 +83,14 @@ export class SeptumRepository {
     }
   }
 
+  public getWorkspaceRevision(): number {
+    return this.meta.getIntMeta("workspace_revision", 0);
+  }
+
+  public bumpWorkspaceRevision(): number {
+    return this.meta.bumpIntMeta("workspace_revision");
+  }
+
   public getNavigationFiles(): NavigationFile[] {
     return this.db.query<NavigationFile, []>(`
       SELECT f.path, d.name AS domain, f.archetype, COUNT(s.id) AS symbol_count,
