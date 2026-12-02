@@ -1,5 +1,13 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { NavigationQuery } from "../../types/index.ts";
+import { ConfigLoader } from "../config/loader.ts";
+import { summarizeUncoveredFolders, type UncoveredFolderSummary } from "../config/folder-classification.ts";
+import type { ValidatedSeptumConfig } from "../config/schema.ts";
+import { evaluateDomainEdgePolicy, type EdgePolicyStatus } from "../boundary/policy.ts";
+import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
+import { analyzeDependencyGraph } from "../resolver/graph-analysis.ts";
 
 export const NAVIGATION_SCHEMA = "navigation/v1";
 
@@ -15,6 +23,8 @@ type NavEdge = {
   lines?: number[];
   statements?: string[];
   is_cross_domain?: boolean;
+  policy_status?: EdgePolicyStatus;
+  violation_reason?: string;
 };
 type NavUnresolved = { file: string; target: string; reason: string };
 
@@ -25,7 +35,8 @@ function aggregateImportEdges(
   files: ReturnType<SeptumRepository["getNavigationFiles"]>,
   paths: Set<string>,
   workspace: boolean,
-  fileLevel: boolean
+  fileLevel: boolean,
+  config: ValidatedSeptumConfig
 ) {
   const byPath = new Map(files.map(file => [file.path, file]));
   const degree = new Map<string, number>();
@@ -42,7 +53,7 @@ function aggregateImportEdges(
     const targets = [...new Set(edge.resolution.targets.flatMap(target => target.files))];
     if (!paths.has(source) && !targets.some(target => paths.has(target))) continue;
 
-    const isUnresolved = !["resolved", "external"].includes(edge.resolution.status);
+    const isUnresolved = !isAccountedResolutionStatus(edge.resolution.status);
     const isIncomplete = edge.freshness !== "current" ||
       isUnresolved ||
       edge.resolution.coverage === "conditional" ||
@@ -84,27 +95,32 @@ function aggregateImportEdges(
             prior.statements.push(stmt);
           }
         }
+      } else if (fileLevel) {
+        const policy = fromDomain && toDomain
+          ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
+          : { policy_status: "unconfigured" as const };
+        edges.set(key, {
+          from,
+          to,
+          from_file: source,
+          to_file: target,
+          ...(fromDomain ? { from_domain: fromDomain } : {}),
+          ...(toDomain ? { to_domain: toDomain } : {}),
+          is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+          policy_status: policy.policy_status,
+          ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+          relation: "imports",
+          count: 1,
+          lines: [edge.source.line],
+          statements: edge.source.statement.trim() ? [edge.source.statement.trim()] : [],
+        });
       } else {
-        edges.set(key, fileLevel
-          ? {
-              from,
-              to,
-              from_file: source,
-              to_file: target,
-              ...(fromDomain ? { from_domain: fromDomain } : {}),
-              ...(toDomain ? { to_domain: toDomain } : {}),
-              is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
-              relation: "imports",
-              count: 1,
-              lines: [edge.source.line],
-              statements: edge.source.statement.trim() ? [edge.source.statement.trim()] : [],
-            }
-          : { from, to, relation: "imports", count: 1 });
+        edges.set(key, { from, to, relation: "imports", count: 1 });
       }
     }
   }
 
-  return { byPath, degree, edges, incomplete, unresolvedCount };
+  return { byPath, degree, edges, incomplete, unresolvedCount, relationshipList };
 }
 
 /** Summarize index health and coverage diagnostics for the selected navigation scope. */
@@ -115,7 +131,7 @@ function computeNavigationHealth(
   unresolvedCount: number,
   emptyDomainsCount: number,
   totalIndexedFiles: number,
-  uncoveredCount: number
+  uncoveredSummary: UncoveredFolderSummary
 ) {
   const sync = repo.getMeta("sync_state") ?? "unindexed";
   const dirty = repo.getMeta("slices_dirty") === "1";
@@ -124,6 +140,7 @@ function computeNavigationHealth(
     .filter(path => !prefix || path.startsWith(prefix)).length;
   const skipped = (JSON.parse(repo.getMeta("skipped_files") || "[]") as Array<{ path: string }>)
     .filter(file => !prefix || file.path.startsWith(prefix)).length;
+  const unclassifiedCount = uncoveredSummary.unclassified_file_count;
 
   const reasons = [...new Set([
     ...incomplete.map(item => item.reason),
@@ -131,7 +148,7 @@ function computeNavigationHealth(
     ...(skipped > 0 ? ["skipped_files"] : []),
     ...(emptyDomainsCount > 0 ? ["empty_domains"] : []),
     ...(totalIndexedFiles === 0 ? ["no_indexed_files"] : []),
-    ...(!domainRoot && uncoveredCount > 0 ? ["uncovered_workspace_files"] : []),
+    ...(!domainRoot && unclassifiedCount > 0 ? ["uncovered_workspace_files", "unclassified_folders"] : []),
     ...(dirty ? ["slices_dirty"] : []),
     ...(sync !== "complete" ? [`index_${sync}`] : []),
   ])].sort().slice(0, 10);
@@ -143,7 +160,7 @@ function computeNavigationHealth(
     skipped === 0 &&
     emptyDomainsCount === 0 &&
     totalIndexedFiles > 0 &&
-    (domainRoot !== undefined || uncoveredCount === 0)
+    (domainRoot !== undefined || unclassifiedCount === 0)
     ? "complete"
     : "partial";
 
@@ -159,12 +176,26 @@ function computeNavigationHealth(
       unsupported_files: unsupported,
       skipped_files: skipped,
       reasons,
+      ...(!domainRoot && uncoveredSummary.unclassified_folders.length > 0
+        ? { unclassified_folders: uncoveredSummary.unclassified_folders }
+        : {}),
+      ...(!domainRoot && uncoveredSummary.classified_folders.length > 0
+        ? { classified_folders: uncoveredSummary.classified_folders }
+        : {}),
     },
   };
 }
 
 /** Navigation selects indexed structure; declaration inspection belongs to symbol. */
-export function buildNavigation(repo: SeptumRepository, args: NavigationQuery, root: string) {
+export function buildNavigation(
+  repo: SeptumRepository,
+  args: NavigationQuery,
+  root: string,
+  config?: ValidatedSeptumConfig
+) {
+  const activeConfig = config && Object.keys(config.domains).length > 0
+    ? config
+    : ConfigLoader.loadFromRepository(repo);
   const domains = repo.getAllDomains();
   const requested = args.domain ?? args.name;
   const domain = domains.find(d => d.name.toLowerCase() === requested?.toLowerCase());
@@ -192,9 +223,9 @@ export function buildNavigation(repo: SeptumRepository, args: NavigationQuery, r
   const workspace = !domain && !filter && !archetype;
   const fileLevel = args.dependency_granularity === "file";
 
-  const { byPath, degree, edges, incomplete, unresolvedCount } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel);
+  const { byPath, degree, edges, incomplete, unresolvedCount, relationshipList } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel, activeConfig);
   const entries = repo.getNavigationEntrypoints().filter(entry => entry.file && paths.has(entry.file));
-  const entryFiles = new Set(entries.map(entry => entry.file));
+  const entryFiles = new Set(entries.map(entry => entry.file).filter((f): f is string => Boolean(f)));
   matching.sort((a, b) =>
     Number(entryFiles.has(b.path)) - Number(entryFiles.has(a.path)) ||
     (degree.get(b.path) ?? 0) - (degree.get(a.path) ?? 0) ||
@@ -280,23 +311,38 @@ export function buildNavigation(repo: SeptumRepository, args: NavigationQuery, r
   const entrypoints = entries.filter(entry => workspace || selectedPaths.has(entry.file!)).slice(0, 20);
   const scopedDomains = workspace ? domains : domain ? [domain] : [];
   const emptyDomainsCount = scopedDomains.filter(d => (domainCounts.get(d.name) ?? 0) === 0).length;
-  const uncoveredCount = (JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[]).length;
-  const { sync, dirty, health } = computeNavigationHealth(repo, domain?.root_path, incomplete, unresolvedCount, emptyDomainsCount, files.length, uncoveredCount);
+  const uncoveredFiles = JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[];
+  const uncoveredSummary = summarizeUncoveredFolders(uncoveredFiles, activeConfig.settings.folder_labels ?? {});
+  const { sync, dirty, health } = computeNavigationHealth(repo, domain?.root_path, incomplete, unresolvedCount, emptyDomainsCount, files.length, uncoveredSummary);
   const workspaceRevision = repo.getWorkspaceRevision();
   const end = offset + selected.length;
+  const analysis = args.include_analysis
+    ? analyzeDependencyGraph({
+        scopedFiles: matching,
+        allFilesByPath: byPath,
+        relationships: relationshipList,
+        entrypointFiles: entryFiles,
+      })
+    : undefined;
 
   return {
     schema: NAVIGATION_SCHEMA,
     status: requested || filter ? (matching.length ? "success" : domain && !filter ? "empty_domain" : "not_found") : (domains.length ? "success" : "NOT_INDEXED"),
     workspace_revision: workspaceRevision,
     scope: { level: workspace ? "workspace" : filter ? "file" : "domain", ...(domain ? { domain: domain.name } : {}), ...(filter ? { file_filter: args.file_filter } : {}), ...(fileLevel ? { dependency_granularity: "file" as const } : {}) },
-    domains: (workspace ? domains : domain ? [domain] : []).map(d => ({
-      name: d.name,
-      root: d.root_path,
-      file_count: domainCounts.get(d.name) ?? 0,
-      allowed_dependencies: JSON.parse(d.allowed_deps_json || "[]") as string[],
-      forbidden_dependencies: JSON.parse(d.forbidden_deps_json || "[]") as string[],
-    })),
+    domains: (workspace ? domains : domain ? [domain] : []).map(d => {
+      const fileCount = domainCounts.get(d.name) ?? 0;
+      const rootExists = existsSync(resolve(root, d.root_path));
+      return {
+        name: d.name,
+        root: d.root_path,
+        file_count: fileCount,
+        root_exists: rootExists,
+        status: fileCount > 0 ? "active" : rootExists ? "empty" : "missing_root",
+        allowed_dependencies: JSON.parse(d.allowed_deps_json || "[]") as string[],
+        forbidden_dependencies: JSON.parse(d.forbidden_deps_json || "[]") as string[],
+      };
+    }),
     ...(submodules && submodules.length > 1 ? { submodules } : {}),
     files: selected,
     dependencies,
@@ -315,6 +361,7 @@ export function buildNavigation(repo: SeptumRepository, args: NavigationQuery, r
     },
     ...(!workspace && end < matching.length ? { pagination: { next_file_offset: end, file_offset: offset } } : {}),
     ...(args.include_evidence ? { diagnostics: incomplete.slice(0, 5), diagnostics_omitted: Math.max(0, incomplete.length - 5) } : {}),
+    ...(analysis ? { analysis } : {}),
     next: submodules && submodules.length > 1 && domain
       ? [
           { tool: "septum_map", args: { action: "catalog", domain: domain.name, file_filter: submodules[0]!.path } },

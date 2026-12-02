@@ -1,4 +1,5 @@
 import { registerDomainPolicy } from "../../core/config/domain-registration.ts";
+import { classifyWorkspaceFolder } from "../../core/config/folder-classification.ts";
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import { buildNavigation, NAVIGATION_SCHEMA } from "../../core/discovery/navigation.ts";
@@ -28,10 +29,45 @@ export async function handleMapTool(
     case "sync":
       return await handleSyncMap(repo, config, args, workspaceRoot, signal, pipeline);
 
+    case "classify":
+      return handleClassifyFolder(repo, config, args, workspaceRoot);
+
     case "catalog":
     default:
       return handleGetDomainCatalog(repo, config, args, workspaceRoot);
   }
+}
+
+export function handleClassifyFolder(
+  repo: SeptumRepository,
+  config: ValidatedSeptumConfig,
+  args: Partial<MapToolArgs>,
+  workspaceRoot?: string
+) {
+  const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
+  const result = classifyWorkspaceFolder(
+    repo,
+    config,
+    {
+      path: args.folder_path,
+      label: args.label,
+      note: args.note,
+      remove: args.remove,
+    },
+    root
+  );
+  const payload = {
+    schema: NAVIGATION_SCHEMA,
+    workspace_root: root,
+    ...result,
+  };
+  const format = args.format ?? "text";
+  const text = format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+  return {
+    content: [{ type: "text" as const, text }],
+    structuredContent: payload,
+    metadata: { schema: NAVIGATION_SCHEMA, status: result.status, workspace_revision: result.workspace_revision, format },
+  };
 }
 
 export async function handleSyncMap(
@@ -47,6 +83,7 @@ export async function handleSyncMap(
   const metrics = await activePipeline.run(config, {
     verifyContent: args.verify_content ?? true,
     rebuild: args.rebuild ?? false,
+    pruneEmpty: args.prune_empty ?? false,
     signal,
   });
   const revision = repo.getWorkspaceRevision();
@@ -73,13 +110,13 @@ export async function handleSyncMap(
 
 export function buildDomainCatalog(
   repo: SeptumRepository,
-  _config: ValidatedSeptumConfig,
+  config: ValidatedSeptumConfig,
   args: GetDomainCatalogArgs,
   workspaceRoot?: string,
   runtimeVersion: RuntimeVersionMeta = getCachedRuntimeVersion()
 ) {
   const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
-  const navigation = buildNavigation(repo, args, root);
+  const navigation = buildNavigation(repo, args, root, config);
   if (args.include_evidence && (!args.file_filter || !("files" in navigation) || navigation.files.length !== 1 || navigation.accounting.matching_files !== 1)) {
     throw new Error("include_evidence requires file_filter matching exactly one indexed file.");
   }

@@ -7,9 +7,20 @@
 export function formatMapAsText(payload: Record<string, any>): string {
   if (payload.status === "synced") {
     const m = payload.ingestion_metrics ?? {};
+    const pruned = Array.isArray(m.pruned_domains) && m.pruned_domains.length
+      ? ` | Pruned empty: ${m.pruned_domains.join(", ")}`
+      : "";
     return [
       `# Septum Map: sync [synced]`,
-      `Revision: ${payload.workspace_revision ?? 0} | Scanned: ${m.files_scanned ?? 0} | Updated: ${m.files_updated ?? 0} | Symbols: ${m.symbols_indexed ?? 0} | Deps: ${m.dependencies_indexed ?? 0} | Duration: ${m.duration_ms ?? 0}ms`,
+      `Revision: ${payload.workspace_revision ?? 0} | Scanned: ${m.files_scanned ?? 0} | Updated: ${m.files_updated ?? 0} | Symbols: ${m.symbols_indexed ?? 0} | Deps: ${m.dependencies_indexed ?? 0} | Duration: ${m.duration_ms ?? 0}ms${pruned}`,
+    ].join("\n");
+  }
+  if (payload.status === "classified" || payload.status === "removed") {
+    const labelPart = payload.label ? ` -> [${payload.label}]` : "";
+    const notePart = payload.note ? ` (${payload.note})` : "";
+    return [
+      `# Septum Map: classify [${payload.status}]`,
+      `Folder: ${payload.path}${labelPart}${notePart} | Revision: ${payload.workspace_revision ?? 0}`,
     ].join("\n");
   }
   if (payload.status === "not_found" || payload.status === "NOT_INDEXED") {
@@ -39,7 +50,23 @@ export function formatMapAsText(payload: Record<string, any>): string {
     for (const d of payload.domains) {
       const allowed = Array.isArray(d.allowed_dependencies) && d.allowed_dependencies.length ? d.allowed_dependencies.join(",") : "-";
       const forbidden = Array.isArray(d.forbidden_dependencies) && d.forbidden_dependencies.length ? ` forbidden:[${d.forbidden_dependencies.join(",")}]` : "";
-      lines.push(`- ${d.name} (${d.root}, ${d.file_count} files) allowed:[${allowed}]${forbidden}`);
+      const stateTag = d.status && d.status !== "active" ? ` [${d.status}]` : "";
+      lines.push(`- ${d.name} (${d.root}, ${d.file_count} files)${stateTag} allowed:[${allowed}]${forbidden}`);
+    }
+  }
+
+  if (Array.isArray(health.unclassified_folders) && health.unclassified_folders.length) {
+    lines.push("", "## Unclassified Folders (confirm via septum_map classify or register)");
+    for (const f of health.unclassified_folders) {
+      lines.push(`- ${f.path} (${f.file_count} files) [label:${f.label} | ${f.status}] — ${f.explanation}`);
+    }
+  }
+
+  if (Array.isArray(health.classified_folders) && health.classified_folders.length) {
+    lines.push("", "## Classified Non-Domain Folders");
+    for (const f of health.classified_folders) {
+      const note = f.note ? ` — ${f.note}` : "";
+      lines.push(`- ${f.path} (${f.file_count} files) [label:${f.label}]${note}`);
     }
   }
 
@@ -70,7 +97,12 @@ export function formatMapAsText(payload: Record<string, any>): string {
     for (const dep of payload.dependencies) {
       const count = dep.count > 1 ? ` x${dep.count}` : "";
       const linesSuffix = Array.isArray(dep.lines) && dep.lines.length ? ` [L${dep.lines.join(",")}]` : "";
-      lines.push(`- ${dep.from} -> ${dep.to}${count}${linesSuffix}`);
+      const policySuffix = dep.policy_status === "forbidden"
+        ? " [FORBIDDEN]"
+        : dep.policy_status === "unconfigured" && (dep.is_cross_domain || dep.from_domain === undefined)
+          ? " [unconfigured]"
+          : "";
+      lines.push(`- ${dep.from} -> ${dep.to}${count}${linesSuffix}${policySuffix}`);
     }
   }
 
@@ -86,6 +118,22 @@ export function formatMapAsText(payload: Record<string, any>): string {
     for (const ev of payload.evidence) {
       const targets = ev.resolution?.targets?.flatMap((t: any) => t.files ?? []).join(", ") || ev.resolution?.reason || "unresolved";
       lines.push(`- L${ev.source?.line ?? "?"}: ${ev.resolution?.source?.target ?? "?"} => ${ev.resolution?.status ?? "?"} (${targets})`);
+    }
+  }
+
+  if (payload.analysis) {
+    const a = payload.analysis;
+    const accA = a.accounting ?? {};
+    lines.push("", `## Graph Analysis (${a.basis ?? "static_imports_only"})`);
+    lines.push(`Domain cycles: ${accA.total_domain_cycles ?? 0} | File cycles: ${accA.total_file_cycles ?? 0} | Orphan files: ${accA.total_orphan_files ?? 0}`);
+    for (const cycle of a.domain_cycles ?? []) {
+      lines.push(`- [domain-cycle] ${cycle.nodes.join(" <-> ")}`);
+    }
+    for (const cycle of (a.file_cycles ?? []).slice(0, 10)) {
+      lines.push(`- [file-cycle] ${cycle.nodes.join(" <-> ")}`);
+    }
+    for (const orphan of (a.orphan_files ?? []).slice(0, 10)) {
+      lines.push(`- [orphan] ${orphan.path} (${orphan.domain})`);
     }
   }
 

@@ -27,6 +27,7 @@ export interface CreateSeptumEngineOptions {
 export interface EngineSyncOptions {
   verifyContent?: boolean;
   rebuild?: boolean;
+  pruneEmpty?: boolean;
   signal?: AbortSignal;
 }
 
@@ -58,6 +59,7 @@ export interface SeptumEngine {
   getRevision(signal?: AbortSignal): Promise<number>;
   sync(options?: EngineSyncOptions): Promise<EngineSyncResult>;
   map(args?: Omit<Partial<MapToolArgs>, "workspace_path" | "format"> & { signal?: AbortSignal }): Promise<Record<string, unknown>>;
+  classifyFolder(args: { path: string; label?: string; note?: string; remove?: boolean; signal?: AbortSignal }): Promise<Record<string, unknown>>;
   registerDomain(args: Omit<RegisterDomainArgs, "workspace_path"> & { signal?: AbortSignal }): Promise<Record<string, unknown>>;
   locateSymbol(args: Omit<Partial<LocateSymbolArgs>, "workspace_path" | "format"> & { signal?: AbortSignal }): Promise<Record<string, unknown>>;
   symbolContext(args: Omit<Partial<SymbolToolArgs>, "action" | "workspace_path" | "format"> & { signal?: AbortSignal }): Promise<Record<string, unknown>>;
@@ -127,6 +129,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
         action: "sync",
         verify_content: syncOptions.verifyContent ?? true,
         rebuild: syncOptions.rebuild ?? false,
+        prune_empty: syncOptions.pruneEmpty ?? false,
         format: "json",
         workspace_path: workspaceRoot,
       });
@@ -148,15 +151,33 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
         workspace_path: workspaceRoot,
       });
       const isRegistration = parsed.action === "register";
-      const isSync = parsed.action === "sync";
+      const isSyncOrClassify = parsed.action === "sync" || parsed.action === "classify";
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleMapTool(ctx.repo, ctx.config, parsed, ctx.root, signal, ctx.pipeline),
         {
           signal,
           isDomainRegistration: isRegistration,
-          mode: isRegistration || isSync ? "write" : "read",
+          mode: isRegistration || isSyncOrClassify ? "write" : "read",
         }
+      );
+      return unwrapToolPayload(response);
+    },
+
+    async classifyFolder(args): Promise<Record<string, unknown>> {
+      assertOpen();
+      const { signal, path: folderPath, ...rest } = args;
+      const parsed = MapToolSchema.parse({
+        ...rest,
+        action: "classify",
+        folder_path: folderPath,
+        format: "json",
+        workspace_path: workspaceRoot,
+      });
+      const response = await manager.runInWorkspace(
+        lease.context,
+        (ctx) => handleMapTool(ctx.repo, ctx.config, parsed, ctx.root, signal, ctx.pipeline),
+        { signal, mode: "write" }
       );
       return unwrapToolPayload(response);
     },

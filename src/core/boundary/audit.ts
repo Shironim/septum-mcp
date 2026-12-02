@@ -3,8 +3,10 @@ import { relative, resolve } from "node:path";
 import { auditStagedFiles } from "../boundary/staged-auditor.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
 import { isResolutionInput } from "../resolver/interpretation-inputs.ts";
+import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
 import type { BoundaryEvaluator } from "../boundary/evaluator.ts";
 import { ConfigLoader } from "../config/loader.ts";
+import { summarizeUncoveredFolders } from "../config/folder-classification.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { BoundaryViolation } from "../../types/index.ts";
@@ -115,16 +117,16 @@ export async function evaluateBoundary(
     evidence = repo.getImportEvidence(root, repo.getMeta("workspace_root") ? relevant : undefined);
     const staleFiles = evidence.staleFiles;
     const relationships = evidence.relationships.filter(edge => relevant(edge.source.file));
-    const incomplete = relationships.filter(edge => edge.index_coverage === "partial" || edge.freshness !== "current" || !["resolved","external"].includes(edge.resolution.status) || edge.resolution.coverage === "conditional" || edge.target_domains.length > 1);
+    const incomplete = relationships.filter(edge => edge.index_coverage === "partial" || edge.freshness !== "current" || !isAccountedResolutionStatus(edge.resolution.status) || edge.resolution.coverage === "conditional" || edge.target_domains.length > 1);
     const allProposed = requested.flatMap(file => proposedImports.map(target => evaluator.getResolver().resolveImport(target, file)));
-    const proposed = allProposed.filter(result => !["resolved", "external"].includes(result.status) || result.coverage === "conditional");
+    const proposed = allProposed.filter(result => !isAccountedResolutionStatus(result.status) || result.coverage === "conditional");
     if (incomplete.length || proposed.length || staleFiles.length) {
       const known = evaluator.auditCodebase(config, evidence).filter(violation => relevant(violation.file));
       known.push(...requested.flatMap(file => evaluator.evaluate(file, proposedImports, config, evidence)));
       const incompleteReasons = {
         target_not_fully_indexed: incomplete.filter(edge => edge.index_coverage === "partial").length,
         stale_source: incomplete.filter(edge => edge.freshness !== "current").length,
-        unresolved_or_unsupported: incomplete.filter(edge => !["resolved", "external"].includes(edge.resolution.status)).length,
+        unresolved_or_unsupported: incomplete.filter(edge => !isAccountedResolutionStatus(edge.resolution.status)).length,
         conditional_resolution: incomplete.filter(edge => edge.resolution.coverage === "conditional").length,
         multiple_domains: incomplete.filter(edge => edge.target_domains.length > 1).length,
       };
@@ -265,7 +267,10 @@ export async function evaluateBoundary(
     const uncoveredFiles: string[] = !args.domain && repo
       ? JSON.parse(repo.getMeta("uncovered_files") || "[]")
       : [];
-    const hasUncoveredWorkspaceFiles = !args.domain && uncoveredFiles.length > 0;
+    const unclassifiedCount = !args.domain
+      ? summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {}).unclassified_file_count
+      : 0;
+    const hasUncoveredWorkspaceFiles = !args.domain && unclassifiedCount > 0;
 
     return evaluated({
       status: hasViolations ? "rejected" : emptyScopedDomain || emptyWorkspace || domainCount === 0 ? "unknown" : "approved",
@@ -278,7 +283,7 @@ export async function evaluateBoundary(
       ...summary,
       violations,
       ...(hasWarnings ? { warnings } : {}),
-      ...(hasUncoveredWorkspaceFiles ? { uncovered_files_count: uncoveredFiles.length } : {}),
+      ...(hasUncoveredWorkspaceFiles ? { uncovered_files_count: unclassifiedCount } : {}),
       message: hasViolations
         ? `${violations.length} boundary violation(s) (${summary.circular_dependencies_count} circular) detected${
             args.domain ? ` in domain '${args.domain}'` : " across codebase"
@@ -294,7 +299,7 @@ export async function evaluateBoundary(
             args.domain ? ` for domain '${args.domain}'` : ""
           }, but ${warnings.length} unlisted dependency warning(s) were found under 'warn' enforcement.`
         : hasUncoveredWorkspaceFiles
-        ? `All registered domain boundaries are clean across ${allIndexedFiles.length} indexed file(s) (${uncoveredFiles.length} uncovered file(s) outside registered domains were not audited).`
+        ? `All registered domain boundaries are clean across ${allIndexedFiles.length} indexed file(s) (${unclassifiedCount} unclassified file(s) outside registered domains were not audited).`
         : `All domain boundaries are clean${
             args.domain ? ` for domain '${args.domain}'` : ""
           }. Zero cross-domain leaks or circular dependencies detected.`,

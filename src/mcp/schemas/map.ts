@@ -17,7 +17,11 @@ export function normalizeDomainCatalogArgs(raw: unknown): unknown {
     "detail_level",
     "detailLevel",
     "mode",
+    "dependency_granularity",
+    "dependencyGranularity",
     "format",
+    "output_format",
+    "outputFormat",
     "file_filter",
     "fileFilter",
     "file",
@@ -39,6 +43,9 @@ export function normalizeDomainCatalogArgs(raw: unknown): unknown {
     fileFilter: "file_filter",
     file: "file_filter",
     filter: "file_filter",
+    includeEvidence: "include_evidence",
+    includeCapabilities: "include_capabilities",
+    includeAnalysis: "include_analysis",
     workspace: "workspace_path",
     workspacePath: "workspace_path",
     project_root: "workspace_path",
@@ -81,6 +88,7 @@ export const GetDomainCatalogSchema = z.preprocess(
     file_limit: z.number().int().min(1).max(100).optional(),
     include_evidence: z.boolean().optional(),
     include_capabilities: z.boolean().optional(),
+    include_analysis: z.boolean().optional(),
     workspace_path: z.string().optional(),
   })
 );
@@ -155,16 +163,31 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     "detail_level",
     "detailLevel",
     "mode",
+    "dependency_granularity",
+    "dependencyGranularity",
     "format",
+    "output_format",
+    "outputFormat",
     "archetype_filter",
     "archetype",
+    "archetypeFilter",
+    "type",
     "file_filter",
     "fileFilter",
+    "file",
+    "filter",
+    "folder_path",
+    "folderPath",
+    "label",
+    "note",
+    "description",
     "root",
     "root_path",
     "rootPath",
   ]);
   if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced)) return coerced;
+  const rawObj = coerced as Record<string, unknown>;
+  const isClassifyIntent = rawObj.action === "classify" || (rawObj.label !== undefined && rawObj.root === undefined && rawObj.domain === undefined && rawObj.name === undefined);
   const obj = withAliases(coerced, {
     domain_name: "domain",
     domainName: "domain",
@@ -176,6 +199,12 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     mode: "detail_level",
     dependencyGranularity: "dependency_granularity",
     verifyContent: "verify_content",
+    pruneEmpty: "prune_empty",
+    includeEvidence: "include_evidence",
+    includeCapabilities: "include_capabilities",
+    includeAnalysis: "include_analysis",
+    folderPath: "folder_path",
+    ...(isClassifyIntent ? { path: "folder_path" } : { path: "root" }),
     output_format: "format",
     outputFormat: "format",
     fileFilter: "file_filter",
@@ -183,7 +212,6 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     filter: "file_filter",
     root_path: "root",
     rootPath: "root",
-    path: "root",
     allowedDependencies: "allowed_dependencies",
     allowed: "allowed_dependencies",
     forbiddenDependencies: "forbidden_dependencies",
@@ -217,7 +245,9 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
   }
 
   if (!obj.action) {
-    if (obj.root !== undefined || obj.ingest_now !== undefined) {
+    if (obj.folder_path !== undefined || obj.label !== undefined) {
+      obj.action = "classify";
+    } else if (obj.root !== undefined || obj.ingest_now !== undefined) {
       obj.action = "register";
     } else {
       obj.action = "catalog";
@@ -230,7 +260,7 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
 export const MapToolSchema = z.preprocess(
   normalizeMapToolArgs,
   z.object({
-    action: z.enum(["catalog", "register", "sync"]).optional().default("catalog"),
+    action: z.enum(["catalog", "register", "sync", "classify"]).optional().default("catalog"),
     domain: z.string().optional(),
     name: z.string().optional(),
     detail_level: z.enum(["compact", "full"]).optional().default("compact"),
@@ -243,8 +273,14 @@ export const MapToolSchema = z.preprocess(
     file_limit: z.number().int().min(1).max(100).optional(),
     include_evidence: z.boolean().optional(),
     include_capabilities: z.boolean().optional(),
+    include_analysis: z.boolean().optional(),
     verify_content: z.boolean().optional(),
     rebuild: z.boolean().optional(),
+    prune_empty: z.boolean().optional(),
+    folder_path: z.string().optional(),
+    label: z.string().optional(),
+    note: z.string().optional(),
+    remove: z.boolean().optional(),
     root: z.string().optional(),
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),

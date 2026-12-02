@@ -33,15 +33,15 @@ export const TOOL_CATALOG = [
     schema: MapToolSchema,
     execute: (ctx, args, signal) => handleMapTool(ctx.repo, ctx.config, args, ctx.root, signal, ctx.pipeline),
     description:
-      "Inspect workspace architecture, register domains, or run incremental index sync. action='catalog' (default) returns domain topology, cross-domain import adjacency, file neighborhoods, static entrypoints, workspace_revision, and index health (set dependency_granularity='file' for file-to-file edges with import lines). action='register' adds a bounded-context domain and optionally ingests it. action='sync' runs incremental workspace re-indexing and returns updated workspace_revision. Example: {action:'catalog',domain:'mcp'}.",
+      "Inspect workspace architecture, register domains, run incremental index sync, or classify non-domain folders. action='catalog' (default) returns domain topology, cross-domain import adjacency (with policy_status), file neighborhoods, static entrypoints, workspace_revision, and index health (set dependency_granularity='file' for file-to-file edges, include_analysis=true for Tarjan SCC cycles and orphan files). action='register' adds a bounded-context domain and optionally ingests it. action='sync' runs incremental re-indexing (optional prune_empty=true removes empty domains). action='classify' assigns a confirmed label to an unclassified non-domain folder. Example: {action:'catalog',domain:'mcp'}.",
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["catalog", "register", "sync"],
+          enum: ["catalog", "register", "sync", "classify"],
           default: "catalog",
-          description: "Sub-operation to execute: 'catalog' (inspect domain/macro map), 'register' (register bounded-context domain), or 'sync' (incremental re-index).",
+          description: "Sub-operation to execute: 'catalog', 'register', 'sync', or 'classify'.",
         },
         domain: {
           type: "string",
@@ -69,6 +69,28 @@ export const TOOL_CATALOG = [
           default: false,
           description: "For action='sync': force full AST re-parse across indexed files.",
         },
+        prune_empty: {
+          type: "boolean",
+          default: false,
+          description: "For action='sync': prune domains that currently have 0 indexed files and clean dangling policy references.",
+        },
+        folder_path: {
+          type: "string",
+          description: "For action='classify': workspace-relative folder path to label (e.g. 'server', 'fixtures').",
+        },
+        label: {
+          type: "string",
+          description: "For action='classify': user-confirmed purpose label (e.g. 'tooling', 'auxiliary', 'fixtures', 'non_domain', 'ignored').",
+        },
+        note: {
+          type: "string",
+          description: "For action='classify': optional short note explaining why this folder is outside domains.",
+        },
+        remove: {
+          type: "boolean",
+          default: false,
+          description: "For action='classify': remove a previously confirmed folder label.",
+        },
         format: {
           type: "string",
           enum: ["text", "json"],
@@ -87,6 +109,7 @@ export const TOOL_CATALOG = [
         file_limit: { type: "integer", minimum: 1, maximum: 100, description: "Optional navigation selection limit. Small scopes return together; pagination appears only when files remain." },
         include_evidence: { type: "boolean", description: "Opt in to up to 20 raw import-evidence records; requires file_filter matching exactly one file." },
         include_capabilities: { type: "boolean", description: "Opt in to language/parser capabilities; omitted from navigation by default." },
+        include_analysis: { type: "boolean", description: "Opt in to Tarjan SCC circular dependency and static-import orphan file analysis in action='catalog'." },
         root: {
           type: "string",
           description: "Root directory path for domain registration (action='register').",

@@ -18,6 +18,9 @@ export async function runCLI(
         json: { type: "boolean" },
         strict: { type: "boolean" },
         staged: { type: "boolean" },
+        "prune-empty": { type: "boolean" },
+        note: { type: "string" },
+        remove: { type: "boolean" },
       },
       allowPositionals: true,
       strict: false,
@@ -64,7 +67,19 @@ export async function runCLI(
       case "sync": {
         const { handleSyncCommand } = await import("./commands/sync.ts");
         const json = Boolean(flags.json);
-        await handleSyncCommand({ json });
+        const pruneEmpty = Boolean(flags["prune-empty"]);
+        await handleSyncCommand({ json, pruneEmpty });
+        break;
+      }
+
+      case "classify": {
+        const { handleClassifyCommand } = await import("./commands/classify.ts");
+        const path = positionals[1];
+        const label = positionals[2];
+        const note = typeof flags.note === "string" ? flags.note : undefined;
+        const remove = Boolean(flags.remove);
+        const json = Boolean(flags.json);
+        await handleClassifyCommand({ path, label, note, remove, json });
         break;
       }
 
@@ -123,7 +138,9 @@ COMMANDS:
     init                  Initialize configuration, gitignore, pre-commit hook, and catalog
                           Flags: -f, --force (regenerate Septum-owned hooks & harness artifacts)
     sync                  Codebase AST synchronization and catalog update (full or incremental)
-                          Flags: --json
+                          Flags: --prune-empty, --json
+    classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)
+                          Flags: --note <text>, --remove, --json
 
   Boundary & Enforcement:
     check                 Audit codebase for cross-domain boundary violations

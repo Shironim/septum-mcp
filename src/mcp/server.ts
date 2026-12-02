@@ -344,7 +344,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         reportProgress(3, "Running tool");
       };
       const isSymbolLocate = parsed.name === "septum_symbol" && (!parsed.args.action || parsed.args.action === "locate");
-      const isMapSync = parsed.name === "septum_map" && parsed.args.action === "sync";
+      const isMapSyncOrClassify = parsed.name === "septum_map" && (parsed.args.action === "sync" || parsed.args.action === "classify");
       const response = parsed.name === "septum_boundary" && parsed.args.scope !== "staged" && !parsed.args.staged
         ? await runWorkspaceBoundary(manager, lease.context, parsed.args, {
           signal, onSync, onAudit, onRetry: () => reportProgress(4, "Reconciling stale index before retrying audit"),
@@ -355,7 +355,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         }, {
           signal,
           isDomainRegistration,
-          mode: isDomainRegistration || isMapSync || isSymbolLocate || (parsed.name === "septum_slice" && lease.context.repo.getMeta("slices_dirty") === "1")
+          mode: isDomainRegistration || isMapSyncOrClassify || isSymbolLocate || (parsed.name === "septum_slice" && lease.context.repo.getMeta("slices_dirty") === "1")
             ? "write"
             : "read",
           onSync,

@@ -1,4 +1,5 @@
 import { IngestionPipeline, type IngestionProgressEvent } from "../../core/ingestion/pipeline.ts";
+import { summarizeUncoveredFolders } from "../../core/config/folder-classification.ts";
 import { createSyncProgressReporter } from "./sync-progress.ts";
 import { withWorkspaceDb } from "./workspace-context.ts";
 
@@ -8,6 +9,7 @@ export interface SyncCommandOptions {
   workspaceRoot?: string;
   dbPath?: string;
   rebuild?: boolean;
+  pruneEmpty?: boolean;
   onProgress?: (info: IngestionProgressEvent) => void;
 }
 
@@ -26,6 +28,7 @@ export async function handleSyncCommand(options: SyncCommandOptions = {}): Promi
       try {
         metrics = await pipeline.run(config, {
           rebuild: options.rebuild,
+          pruneEmpty: options.pruneEmpty,
           onProgress: options.onProgress ?? reporter?.onProgress,
         });
       } finally {
@@ -44,15 +47,25 @@ export async function handleSyncCommand(options: SyncCommandOptions = {}): Promi
             `${metrics.dependencies_indexed} deps, ` +
             `${sliceCount} slices.`
         );
+        if (metrics.pruned_domains && metrics.pruned_domains.length > 0) {
+          console.log(`[Septum Sync] Pruned ${metrics.pruned_domains.length} empty domain(s): ${metrics.pruned_domains.join(", ")}.`);
+        }
         const unsupportedFiles = JSON.parse(repo.getMeta("unsupported_files") || "[]") as unknown[];
         const skippedFiles = JSON.parse(repo.getMeta("skipped_files") || "[]") as unknown[];
-        const uncoveredFiles = JSON.parse(repo.getMeta("uncovered_files") || "[]") as unknown[];
-        if (unsupportedFiles.length > 0 || skippedFiles.length > 0 || uncoveredFiles.length > 0) {
+        const uncoveredFiles = JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[];
+        const uncoveredSummary = summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {});
+        if (unsupportedFiles.length > 0 || skippedFiles.length > 0 || uncoveredSummary.unclassified_file_count > 0) {
           const parts: string[] = [];
-          if (uncoveredFiles.length > 0) parts.push(`${uncoveredFiles.length} uncovered`);
+          if (uncoveredSummary.unclassified_file_count > 0) parts.push(`${uncoveredSummary.unclassified_file_count} unclassified`);
           if (skippedFiles.length > 0) parts.push(`${skippedFiles.length} skipped`);
           if (unsupportedFiles.length > 0) parts.push(`${unsupportedFiles.length} unsupported`);
           console.log(`[Septum Sync] Coverage: partial (${parts.join(", ")}).`);
+          if (uncoveredSummary.unclassified_folders.length > 0) {
+            const folders = uncoveredSummary.unclassified_folders
+              .map((f) => `${f.path} (${f.file_count})`)
+              .join(", ");
+            console.log(`[Septum Sync] Unclassified folders needing confirmation: ${folders}. Register as a domain or run: septum classify <path> <label>`);
+          }
         }
       }
     }

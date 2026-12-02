@@ -12,11 +12,26 @@ export const DEFAULT_IGNORE_PATTERNS = [
   "venv/**",
   "__pycache__/**",
   "tests/**",
+  "test/**",
+  "__tests__/**",
+  "e2e/**",
+  "playwright/**",
   "scripts/**",
   "bin/**",
   ".git/**",
   ".septum/**",
 ];
+
+export const FolderLabelEntrySchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, "Folder label is required")
+    .max(64, "Folder label must be at most 64 characters")
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, "Folder label must start with alphanumeric and contain only letters, digits, '.', '_' or '-'"),
+  note: z.string().trim().max(240).optional(),
+  confirmed_at: z.string().optional(),
+});
 
 export const DomainConfigSchema = z.object({
   root: z.string().min(1, "root path cannot be empty"),
@@ -35,11 +50,13 @@ export const SeptumConfigSchema = z.object({
       ignore_patterns: z
         .array(z.string())
         .default(() => [...DEFAULT_IGNORE_PATTERNS]),
+      folder_labels: z.record(FolderLabelEntrySchema).default({}),
     })
     .default(() => ({
       enforcement: "warn" as const,
       db_path: ".septum/septum.db",
       ignore_patterns: [...DEFAULT_IGNORE_PATTERNS],
+      folder_labels: {},
     })),
   domains: z.record(DomainConfigSchema).default({}),
 });
