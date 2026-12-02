@@ -12,6 +12,7 @@ import type { SeptumRepository } from "../database/repository.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { isResolutionInput } from "../resolver/interpretation-inputs.ts";
+import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
 
 export async function auditStagedFiles(
   evaluator: BoundaryEvaluator,
@@ -148,11 +149,12 @@ export async function auditStagedFiles(
       }
     }
     const snapshotRoot = join(snapshot, prefix);
-    evaluator = evaluator.withResolver(new ModuleResolver(snapshotRoot));
+    evaluator = evaluator.withResolver(new ModuleResolver(snapshotRoot, undefined, { batchCache: true }));
     const violations: BoundaryViolation[] = [];
     const resolutionIssues: ImportResolution[] = [];
     let backgroundResolutionIssuesCount = 0;
     const stagedDependencies: ReturnType<SeptumRepository["getAllDependenciesWithDomains"]> = [];
+    const stagedResolutions = new Map<string, ImportResolution>();
     const sourceFiles = indexedPaths.filter(inside).map(file => (prefix ? relative(prefix, file) : file).replace(/\\/g, "/"));
     const repoDepsByFile = canUseFastPath
       ? (() => {
@@ -190,11 +192,12 @@ export async function auditStagedFiles(
         stagedDependencies.push({ source_file: file, source_domain: sourceDomain, target: dependency.target, statement: dependency.statement, line_number: dependency.line_number, is_external: dependency.is_external });
         const isRelevantFile = changed.has(file) || interpretationChanged;
         const resolution = evaluator.getResolver().resolveImport(dependency.target, file, dependency.statement);
-        const needsViolationCheck = isRelevantFile || !["resolved", "external"].includes(resolution.status) || resolution.coverage === "conditional";
+        stagedResolutions.set(`${file}\0${dependency.line_number}\0${dependency.target}\0${dependency.statement}`, resolution);
+        const needsViolationCheck = isRelevantFile || !isAccountedResolutionStatus(resolution.status) || resolution.coverage === "conditional";
         const found = needsViolationCheck
-          ? evaluator.checkProposedChanges(file, [dependency.target], config, [dependency.statement]).map(violation => ({ ...violation, line: dependency.line_number }))
+          ? evaluator.checkProposedChanges(file, [dependency.target], config, [dependency.statement], [resolution]).map(violation => ({ ...violation, line: dependency.line_number }))
           : [];
-        if (found.length === 0 && (!["resolved","external"].includes(resolution.status) || resolution.coverage === "conditional")) {
+        if (found.length === 0 && (!isAccountedResolutionStatus(resolution.status) || resolution.coverage === "conditional")) {
           if (isRelevantFile) {
             resolutionIssues.push(resolution);
           } else {
@@ -205,7 +208,7 @@ export async function auditStagedFiles(
       }
     }
     const staged = new Set([...files, ...deleted]);
-    violations.push(...evaluator.detectCircularDependencies(config, stagedDependencies, interpretationChanged ? new Set(sourceFiles) : staged));
+    violations.push(...evaluator.detectCircularDependencies(config, stagedDependencies, interpretationChanged ? new Set(sourceFiles) : staged, stagedResolutions));
     return {
       files: Array.from(staged),
       violations,

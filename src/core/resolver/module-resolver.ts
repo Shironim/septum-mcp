@@ -19,6 +19,13 @@ export interface Psr4Rule {
 export class ModuleResolver {
   private projectRoot: string;
   private repo?: SeptumRepository;
+  private readonly batchCache: boolean;
+  private batchImportResolver?: ImportResolver;
+  private validatedDomainKeys?: Set<string>;
+  private sortedDomainsCache?: {
+    key: string;
+    entries: Array<{ domainName: string; absRoot: string }>;
+  };
   private tsPaths: PathAliasRule[] = [];
   private tsBaseUrl: string = ".";
   private psr4Rules: Psr4Rule[] = [];
@@ -27,19 +34,56 @@ export class ModuleResolver {
   private symbolDomainCache?: Map<string, string>;
   private packageNameCache?: Map<string, string | null>;
 
-  constructor(projectRoot: string = process.cwd(), repo?: SeptumRepository) {
+  constructor(
+    projectRoot: string = process.cwd(),
+    repo?: SeptumRepository,
+    options: { batchCache?: boolean } = {}
+  ) {
     this.projectRoot = path.resolve(projectRoot);
     this.repo = repo;
+    this.batchCache = Boolean(options.batchCache);
   }
 
   public resolveImport(target: string, sourceFile: string, statement?: string) {
+    if (this.batchCache) {
+      if (!this.batchImportResolver) {
+        this.batchImportResolver = new ImportResolver(
+          this.projectRoot,
+          this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? [],
+          { batchCache: true }
+        );
+      }
+      return this.batchImportResolver.resolve(target, sourceFile, statement);
+    }
     return new ImportResolver(this.projectRoot, this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? []).resolve(target, sourceFile, statement);
   }
 
   public setRepository(repo: SeptumRepository): void {
     this.repo = repo;
+    this.batchImportResolver = undefined;
     this.fileDomainCache = undefined;
     this.symbolDomainCache = undefined;
+  }
+
+  private domainsConfigKey(config: ValidatedSeptumConfig): string {
+    return Object.entries(config.domains)
+      .map(([name, cfg]) => `${name}=${cfg.root}`)
+      .sort()
+      .join("\0");
+  }
+
+  private ensureDomainsValidated(config: ValidatedSeptumConfig): void {
+    if (!this.batchCache) {
+      assertUniqueDomainRoots(config.domains, this.projectRoot);
+      return;
+    }
+    const key = this.domainsConfigKey(config);
+    if (!this.validatedDomainKeys) {
+      this.validatedDomainKeys = new Set();
+    }
+    if (this.validatedDomainKeys.has(key)) return;
+    assertUniqueDomainRoots(config.domains, this.projectRoot);
+    this.validatedDomainKeys.add(key);
   }
 
   public getProjectRoot(): string {
@@ -104,7 +148,7 @@ export class ModuleResolver {
     filePath: string,
     config: ValidatedSeptumConfig
   ): string | null {
-    assertUniqueDomainRoots(config.domains, this.projectRoot);
+    this.ensureDomainsValidated(config);
     return this.matchDomainByPath(filePath, config);
   }
 
@@ -117,7 +161,7 @@ export class ModuleResolver {
     config: ValidatedSeptumConfig,
     statement?: string
   ): string | null {
-    assertUniqueDomainRoots(config.domains, this.projectRoot);
+    this.ensureDomainsValidated(config);
     if (sourceFilePath && (fs.existsSync(path.resolve(this.projectRoot,sourceFilePath)) || this.repo?.getMeta?.("workspace_root"))) {
       const resolution = this.resolveImport(targetStatement,sourceFilePath,statement);
       return this.resolveDomainFromEvidence(resolution, config);
@@ -253,14 +297,17 @@ export class ModuleResolver {
 
   private matchDomainByPath(targetPath: string, config: ValidatedSeptumConfig): string | null {
     const absTargetPath = this.toAbsolutePath(targetPath);
-
-    const sortedDomains = Object.entries(config.domains)
-      .map(([domainName, domainCfg]) => ({
-        domainName,
-        domainCfg,
-        absRoot: this.toAbsolutePath(domainCfg.root),
-      }))
-      .sort((a, b) => b.absRoot.length - a.absRoot.length);
+    const key = this.domainsConfigKey(config);
+    let sortedDomains = this.sortedDomainsCache?.key === key ? this.sortedDomainsCache.entries : undefined;
+    if (!sortedDomains) {
+      sortedDomains = Object.entries(config.domains)
+        .map(([domainName, domainCfg]) => ({
+          domainName,
+          absRoot: this.toAbsolutePath(domainCfg.root),
+        }))
+        .sort((a, b) => b.absRoot.length - a.absRoot.length);
+      this.sortedDomainsCache = { key, entries: sortedDomains };
+    }
 
     for (const { domainName, absRoot } of sortedDomains) {
       if (this.isSubPathOrSame(absTargetPath, absRoot)) {

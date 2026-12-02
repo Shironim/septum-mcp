@@ -9,6 +9,12 @@ import { ModuleResolver } from "../resolver/module-resolver.ts";
 import { ImportResolver } from "../resolver/import-resolver.ts";
 import { matchesSimpleGlob } from "../parser/extractors/base.ts";
 import { assertUniqueDomainRoots } from "../config/domain-ownership.ts";
+import {
+  findRepresentativeCycleInScc,
+  findStronglyConnectedComponents,
+  isTypeOnlyImport,
+} from "../resolver/graph-analysis.ts";
+import { evaluateDomainEdgePolicy } from "./policy.ts";
 
 const cycleCanonicalByViolation = new WeakMap<BoundaryViolation, string>();
 
@@ -242,10 +248,6 @@ export class BoundaryEvaluator {
     const fileGraph = new Map<string, Map<string, EdgeMeta>>();
     const domainGraph = new Map<string, Map<string, EdgeMeta>>();
 
-    const isTypeOnlyImport = (statement?: string): boolean => {
-      if (!statement) return false;
-      return /^\s*(?:import|export)\s+type\b/.test(statement.trim());
-    };
     const indexedWorkspaceRoot = this.repo?.getMeta?.("workspace_root");
     const batchImportResolver = indexedWorkspaceRoot
       ? new ImportResolver(
@@ -324,69 +326,54 @@ export class BoundaryEvaluator {
       graph: Map<string, Map<string, EdgeMeta>>,
       kindLabel: "file" | "domain"
     ) => {
-      const visited = new Set<string>();
-      const stackIndex = new Map<string, number>();
-      const stack: string[] = [];
-      const reportedCycles = new Set<string>();
+      const adjacency = new Map<string, Set<string>>();
+      for (const [node, neighbors] of graph.entries()) {
+        adjacency.set(node, new Set(neighbors.keys()));
+      }
 
-      const canonicalizeCycle = (nodes: string[]): string => {
-        if (nodes.length === 0) return "";
-        let minIdx = 0;
-        for (let i = 1; i < nodes.length; i++) {
-          if (nodes[i] < nodes[minIdx]) minIdx = i;
-        }
-        const rotated = [...nodes.slice(minIdx), ...nodes.slice(0, minIdx)];
-        return rotated.join("->");
-      };
+      const sccs = findStronglyConnectedComponents(adjacency);
+      for (const scc of sccs) {
+        const sccSet = new Set(scc);
+        let fallbackEdge: EdgeMeta | undefined;
+        let touchesRelevant = !relevantFiles;
+        let preferredStart: string | undefined;
 
-      const dfs = (node: string) => {
-        visited.add(node);
-        stackIndex.set(node, stack.length);
-        stack.push(node);
-
-        const neighbors = graph.get(node);
-        if (neighbors) {
-          for (const [nextNode, edgeMeta] of neighbors.entries()) {
-            if (!visited.has(nextNode)) {
-              dfs(nextNode);
-            } else {
-              const cycleStartIndex = stackIndex.get(nextNode);
-              if (cycleStartIndex !== undefined) {
-                const cycleNodes = stack.slice(cycleStartIndex);
-                const sig = canonicalizeCycle(cycleNodes);
-                const cycleEdges = cycleNodes.map((source, index) => graph.get(source)?.get(cycleNodes[(index + 1) % cycleNodes.length]));
-                if (relevantFiles && !cycleEdges.some(edge => edge && [...edge.files].some(file => relevantFiles.has(file)))) continue;
-                if (!reportedCycles.has(sig)) {
-                  reportedCycles.add(sig);
-                  const firstNode = cycleNodes[0];
-                  const secondNode = cycleNodes[1] ?? nextNode;
-                  const firstEdge = graph.get(firstNode)?.get(secondNode) ?? edgeMeta;
-                  const cycleDisplay = [...cycleNodes, cycleNodes[0]].join(" -> ");
-                  const violation: BoundaryViolation = {
-                    file: firstEdge.file,
-                    line: firstEdge.line,
-                    source_domain: firstEdge.source_domain,
-                    target_domain: firstEdge.target_domain,
-                    imported_target: firstEdge.target,
-                    rule: "circular_dependency",
-                    message: `Circular ${kindLabel} dependency detected: ${cycleDisplay}.`,
-                  };
-                  cycleCanonicalByViolation.set(violation, [...cycleNodes].sort().join(","));
-                  violations.push(violation);
-                }
+        for (const source of scc) {
+          const neighbors = graph.get(source);
+          if (!neighbors) continue;
+          for (const [target, edge] of neighbors.entries()) {
+            if (!sccSet.has(target)) continue;
+            if (!fallbackEdge) fallbackEdge = edge;
+            if (relevantFiles && [...edge.files].some((file) => relevantFiles.has(file))) {
+              touchesRelevant = true;
+              if (!preferredStart) {
+                preferredStart = source;
               }
             }
           }
         }
 
-        stack.pop();
-        stackIndex.delete(node);
-      };
+        if (!touchesRelevant || !fallbackEdge) continue;
 
-      for (const startNode of graph.keys()) {
-        if (!visited.has(startNode)) {
-          dfs(startNode);
-        }
+        const cycleNodes = findRepresentativeCycleInScc(scc, adjacency, preferredStart);
+        const firstEdge =
+          (cycleNodes.length >= 2 ? graph.get(cycleNodes[0]!)?.get(cycleNodes[1]!) : undefined) ??
+          fallbackEdge;
+        const cycleDisplay = [...cycleNodes, cycleNodes[0]].join(" -> ");
+        const sccSummary = scc.length > cycleNodes.length
+          ? ` (SCC of ${scc.length} ${kindLabel}s: ${scc.slice(0, 8).join(", ")}${scc.length > 8 ? ", ..." : ""})`
+          : "";
+        const violation: BoundaryViolation = {
+          file: firstEdge.file,
+          line: firstEdge.line,
+          source_domain: firstEdge.source_domain,
+          target_domain: firstEdge.target_domain,
+          imported_target: firstEdge.target,
+          rule: "circular_dependency",
+          message: `Circular ${kindLabel} dependency detected: ${cycleDisplay}${sccSummary}.`,
+        };
+        cycleCanonicalByViolation.set(violation, [...scc].sort().join(","));
+        violations.push(violation);
       }
     };
 
@@ -400,7 +387,8 @@ export class BoundaryEvaluator {
     sourceFilePath: string,
     proposedImports: string[],
     config: ValidatedSeptumConfig,
-    importStatements?: string[]
+    importStatements?: string[],
+    precomputedResolutions?: ReadonlyArray<ImportResolution | undefined>
   ): BoundaryViolation[] {
     const violations: BoundaryViolation[] = [];
     const sourceDomain = this.resolveSourceDomain(sourceFilePath, config);
@@ -427,6 +415,7 @@ export class BoundaryEvaluator {
         statement: importStatements?.[index],
         config,
         mode: "proposal",
+        resolution: precomputedResolutions?.[index],
       });
       if (violation) violations.push(violation);
     }
@@ -494,10 +483,12 @@ export class BoundaryEvaluator {
 
     if (targetDomain === sourceDomain) return { violation: null, warning: null };
 
-    const forbidden = sourceDomainConfig.forbidden_dependencies ?? [];
-    const allowed = sourceDomainConfig.allowed_dependencies ?? [];
+    const policy = evaluateDomainEdgePolicy(sourceDomain, targetDomain, config);
+    if (policy.policy_status === "allowed") {
+      return { violation: null, warning: null };
+    }
 
-    if (forbidden.includes(targetDomain)) {
+    if (policy.rule === "forbidden_dependency") {
       return {
         violation: {
           file: sourceFile,
@@ -515,24 +506,25 @@ export class BoundaryEvaluator {
       };
     }
 
-    if (!allowed.includes(targetDomain)) {
-      if (config.settings.enforcement === "strict") {
-        return {
-          violation: {
-            file: sourceFile,
-            line,
-            source_domain: sourceDomain,
-            target_domain: targetDomain,
-            imported_target: target,
-            rule: "disallowed_dependency",
-            message:
-              mode === "proposal"
-                ? `Unlisted domain dependency: '${targetDomain}' must be explicitly added to allowed_dependencies before domain '${sourceDomain}' can import it.`
-                : `Disallowed dependency: '${targetDomain}' is not declared in allowed_dependencies for domain '${sourceDomain}'.`,
-          },
-          warning: null,
-        };
-      }
+    if (policy.policy_status === "forbidden" && policy.rule === "disallowed_dependency") {
+      return {
+        violation: {
+          file: sourceFile,
+          line,
+          source_domain: sourceDomain,
+          target_domain: targetDomain,
+          imported_target: target,
+          rule: "disallowed_dependency",
+          message:
+            mode === "proposal"
+              ? `Unlisted domain dependency: '${targetDomain}' must be explicitly added to allowed_dependencies before domain '${sourceDomain}' can import it.`
+              : `Disallowed dependency: '${targetDomain}' is not declared in allowed_dependencies for domain '${sourceDomain}'.`,
+        },
+        warning: null,
+      };
+    }
+
+    if (policy.policy_status === "unconfigured" && policy.rule === "disallowed_dependency") {
       return {
         violation: null,
         warning: {
@@ -542,10 +534,7 @@ export class BoundaryEvaluator {
           target_domain: targetDomain,
           imported_target: target,
           rule: "disallowed_dependency",
-          message:
-            mode === "proposal"
-              ? `Unlisted dependency warning (warn mode): '${targetDomain}' is not declared in allowed_dependencies for domain '${sourceDomain}'.`
-              : `Unlisted dependency warning (warn mode): '${targetDomain}' is not declared in allowed_dependencies for domain '${sourceDomain}'.`,
+          message: `Unlisted dependency warning (warn mode): '${targetDomain}' is not declared in allowed_dependencies for domain '${sourceDomain}'.`,
         },
       };
     }
