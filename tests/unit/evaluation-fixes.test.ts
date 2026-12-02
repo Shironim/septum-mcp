@@ -179,4 +179,90 @@ describe("Evaluation Fixes Regression Suite", () => {
         expect(json.message).not.toContain("runService");
       }
     ));
+
+  test("impact captures call_sites for constant callables (e.g. Zustand store), property calls, namespace imports, and JSX components", () =>
+    withFixture(
+      {
+        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      },
+      async (root, repo, config, put) => {
+        put(
+          "src/app/store.ts",
+          [
+            "const create = <T>(fn: () => T) => Object.assign(() => fn(), { getState: fn });",
+            "export const useCanvasStore = create(() => ({ nodes: [] as string[] }));",
+            "export function resetCanvas() {",
+            "  return useCanvasStore.getState();",
+            "}",
+          ].join("\n") + "\n"
+        );
+        put(
+          "src/app/CanvasInner.tsx",
+          [
+            "import { useCanvasStore } from './store.ts';",
+            "export function CanvasInner() {",
+            "  const state = useCanvasStore();",
+            "  return <div>{state.nodes.length}</div>;",
+            "}",
+            "export function ArchitectureCanvas() {",
+            "  return <CanvasInner />;",
+            "}",
+          ].join("\n") + "\n"
+        );
+        put(
+          "src/app/ToolbarPanel.tsx",
+          [
+            "import { useCanvasStore as useStore } from './store.ts';",
+            "import * as StoreMod from './store.ts';",
+            "export default function ToolbarPanel() {",
+            "  const a = useStore();",
+            "  const b = StoreMod.useCanvasStore.getState();",
+            "  return <span>{a.nodes.length + b.nodes.length}</span>;",
+            "}",
+          ].join("\n") + "\n"
+        );
+        put(
+          "src/app/App.tsx",
+          [
+            "import ToolbarPanel from './ToolbarPanel.tsx';",
+            "import { ArchitectureCanvas } from './CanvasInner.tsx';",
+            "export function App() {",
+            "  return <><ToolbarPanel /><ArchitectureCanvas /></>;",
+            "}",
+          ].join("\n") + "\n"
+        );
+        await new IngestionPipeline(repo, root).run(config);
+
+        const storeImpact = JSON.parse(
+          handleGetSymbolImpact(repo, config, { symbol: "useCanvasStore", format: "json" }, root).content[0]!.text
+        );
+        expect(storeImpact.runtime_imports.length).toBeGreaterThanOrEqual(2);
+        expect(storeImpact.call_sites).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ file: "src/app/CanvasInner.tsx", line: 3, caller: "CanvasInner", kind: "call" }),
+            expect.objectContaining({ file: "src/app/ToolbarPanel.tsx", line: 4, caller: "ToolbarPanel", kind: "call" }),
+            expect.objectContaining({ file: "src/app/ToolbarPanel.tsx", line: 5, caller: "ToolbarPanel", kind: "call" }),
+            expect.objectContaining({ file: "src/app/store.ts", line: 4, caller: "resetCanvas", kind: "call" }),
+          ])
+        );
+
+        const innerImpact = JSON.parse(
+          handleGetSymbolImpact(repo, config, { symbol: "CanvasInner", format: "json" }, root).content[0]!.text
+        );
+        expect(innerImpact.call_sites).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ file: "src/app/CanvasInner.tsx", line: 7, caller: "ArchitectureCanvas", kind: "jsx" }),
+          ])
+        );
+
+        const toolbarImpact = JSON.parse(
+          handleGetSymbolImpact(repo, config, { symbol: "ToolbarPanel", format: "json" }, root).content[0]!.text
+        );
+        expect(toolbarImpact.call_sites).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ file: "src/app/App.tsx", line: 4, caller: "App", kind: "jsx" }),
+          ])
+        );
+      }
+    ));
 });

@@ -268,7 +268,11 @@ function inspectImpact(
   );
   const warnings = partitionResolutionWarnings(relationships, targetFiles);
   const callSites = impact.inbound_callers.filter(
-    caller => caller.kind === "call" || caller.kind === "instantiation" || caller.kind === "heritage"
+    caller =>
+      caller.kind === "call" ||
+      caller.kind === "instantiation" ||
+      caller.kind === "heritage" ||
+      caller.kind === "jsx"
   );
   const firstResolution = importDependents[0]?.resolution;
   const isTypeOnlyStmt = (stmt: string) => /^\s*(?:import|export)\s+type\b/.test(stmt);

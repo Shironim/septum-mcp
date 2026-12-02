@@ -19,6 +19,49 @@ interface ImpactFacts {
 }
 function escapeRegExp(str: string): string { return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
+const TS_CALLABLE_KINDS = new Set(["function", "class", "constant", "variable"]);
+const TS_SOURCE_EXT_RE = /\.[cm]?[jt]sx?$/i;
+
+function isDefaultExportedSymbol(
+  definingFiles: ReadonlySet<string>,
+  targetContainer: string,
+  targetSymRows: ReadonlyArray<SymbolSpan>,
+  workspaceRoot?: string
+): boolean {
+  if (targetSymRows.some((row) => row.signature?.includes("export default"))) {
+    return true;
+  }
+  if (!workspaceRoot) return false;
+  for (const file of definingFiles) {
+    if (!TS_SOURCE_EXT_RE.test(file)) continue;
+    const fullPath = resolve(workspaceRoot, file);
+    assertPathContained(fullPath, workspaceRoot, "Defining source");
+    if (probeSourcePath(fullPath) !== "file") continue;
+    const source = ts.createSourceFile(fullPath, readSourceFile(fullPath), ts.ScriptTarget.Latest, true);
+    for (const stmt of source.statements) {
+      if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+        if (ts.isIdentifier(stmt.expression) && stmt.expression.text === targetContainer) return true;
+        if (
+          (ts.isFunctionExpression(stmt.expression) || ts.isClassExpression(stmt.expression)) &&
+          stmt.expression.name?.text === targetContainer
+        ) {
+          return true;
+        }
+      }
+      if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name?.text === targetContainer) {
+        const mods = ts.canHaveModifiers(stmt) ? ts.getModifiers(stmt) : undefined;
+        if (
+          mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
+          mods?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** Inferred caller evidence, independent of SQLite queries and persistence. */
 export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse {
   const { query: trimmed, container: targetContainer, method: targetMethod, targets: targetSymRows,
@@ -46,8 +89,8 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
 
     const callersMap = new Map<string, InboundCaller>();
 
-    // Import-bound identifier calls/instantiations carry call-site coordinates, not import lines.
-    if (!targetMethod && targetSymRows.some(row => row.kind === "function" || row.kind === "class")) {
+    // Import-bound identifier calls/instantiations/JSX carry call-site coordinates, not import lines.
+    if (!targetMethod && targetSymRows.some(row => TS_CALLABLE_KINDS.has(row.kind))) {
       const tsCallerEntries: Array<{ file: string; fullPath: string; source: ts.SourceFile }> = [];
       for (const file of uniqueCallerFiles) {
         if (!/\.[cm]?[jt]sx?$/.test(file) || !options.workspaceRoot) continue;
@@ -63,17 +106,24 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
 
       if (tsCallerEntries.length > 0) {
         const sourceByPath = new Map(tsCallerEntries.map(entry => [entry.fullPath, entry.source]));
-        const host = ts.createCompilerHost({ noLib: true, noResolve: true });
+        const host = ts.createCompilerHost({ allowJs: true, noLib: true, noResolve: true, jsx: ts.JsxEmit.Preserve });
         host.getSourceFile = name => sourceByPath.get(name);
         const checker = ts.createProgram(
           tsCallerEntries.map(entry => entry.fullPath),
-          { noLib: true, noResolve: true },
+          { allowJs: true, noLib: true, noResolve: true, jsx: ts.JsxEmit.Preserve },
           host
         ).getTypeChecker();
         const importResolver = new ImportResolver(options.workspaceRoot!, [], { batchCache: true });
+        const targetIsDefaultExport = isDefaultExportedSymbol(
+          definingFiles,
+          targetContainer,
+          targetSymRows,
+          options.workspaceRoot
+        );
 
         for (const { file, source } of tsCallerEntries) {
           const bindings = new Set<ts.Symbol>();
+          const namespaceBindings = new Set<ts.Symbol>();
           for (const statement of source.statements) {
             if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
             const resolution = importResolver.resolve(statement.moduleSpecifier.text, file);
@@ -87,15 +137,45 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
             }));
             if (!hitsDefiningOrBarrel) continue;
             const clause = statement.importClause;
-            if (clause?.name && targetSymRows.some(row => row.signature?.includes("export default"))) { const binding = checker.getSymbolAtLocation(clause.name); if (binding) bindings.add(binding); }
-            if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) for (const specifier of clause.namedBindings.elements) {
-              if (specifier.isTypeOnly || (specifier.propertyName ?? specifier.name).text !== targetContainer) continue;
-              const binding = checker.getSymbolAtLocation(specifier.name); if (binding) bindings.add(binding);
+            if (clause?.name && targetIsDefaultExport) {
+              const binding = checker.getSymbolAtLocation(clause.name);
+              if (binding) bindings.add(binding);
+            }
+            if (clause?.namedBindings) {
+              if (ts.isNamespaceImport(clause.namedBindings)) {
+                const nsBinding = checker.getSymbolAtLocation(clause.namedBindings.name);
+                if (nsBinding) namespaceBindings.add(nsBinding);
+              } else if (ts.isNamedImports(clause.namedBindings)) {
+                for (const specifier of clause.namedBindings.elements) {
+                  if (specifier.isTypeOnly || (specifier.propertyName ?? specifier.name).text !== targetContainer) continue;
+                  const binding = checker.getSymbolAtLocation(specifier.name);
+                  if (binding) bindings.add(binding);
+                }
+              }
             }
           }
-          if (bindings.size === 0) continue;
+          if (bindings.size === 0 && namespaceBindings.size === 0) continue;
 
-          const recordUsage = (expr: ts.Node, usageKind: "call" | "instantiation" | "heritage") => {
+          const isBoundTargetExpr = (expr: ts.Expression): boolean => {
+            if (ts.isIdentifier(expr)) {
+              const sym = checker.getSymbolAtLocation(expr);
+              return Boolean(sym && bindings.has(sym));
+            }
+            if (ts.isPropertyAccessExpression(expr) && expr.name.text === targetContainer && ts.isIdentifier(expr.expression)) {
+              const sym = checker.getSymbolAtLocation(expr.expression);
+              return Boolean(sym && namespaceBindings.has(sym));
+            }
+            return false;
+          };
+
+          const isBoundJsxTag = (tagName: ts.JsxTagNameExpression): boolean => {
+            if (ts.isIdentifier(tagName) || ts.isPropertyAccessExpression(tagName)) {
+              return isBoundTargetExpr(tagName);
+            }
+            return false;
+          };
+
+          const recordUsage = (expr: ts.Node, usageKind: "call" | "instantiation" | "heritage" | "jsx") => {
             const line = source.getLineAndCharacterOfPosition(expr.getStart(source)).line + 1;
             const enclosing = findEnclosingSymbol(file, line);
             callersMap.set(`${file}:${line}:${usageKind}`, {
@@ -108,12 +188,18 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
           };
 
           const visit = (node: ts.Node) => {
-            if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && bindings.has(checker.getSymbolAtLocation(node.expression)!)) {
-              recordUsage(node.expression, "call");
-            } else if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && bindings.has(checker.getSymbolAtLocation(node.expression)!)) {
+            if (ts.isCallExpression(node)) {
+              if (isBoundTargetExpr(node.expression)) {
+                recordUsage(node.expression, "call");
+              } else if (ts.isPropertyAccessExpression(node.expression) && isBoundTargetExpr(node.expression.expression)) {
+                recordUsage(node.expression.expression, "call");
+              }
+            } else if (ts.isNewExpression(node) && isBoundTargetExpr(node.expression)) {
               recordUsage(node.expression, "instantiation");
-            } else if (ts.isExpressionWithTypeArguments(node) && ts.isHeritageClause(node.parent) && ts.isIdentifier(node.expression) && bindings.has(checker.getSymbolAtLocation(node.expression)!)) {
+            } else if (ts.isExpressionWithTypeArguments(node) && ts.isHeritageClause(node.parent) && isBoundTargetExpr(node.expression)) {
               recordUsage(node.expression, "heritage");
+            } else if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && isBoundJsxTag(node.tagName)) {
+              recordUsage(node.tagName, "jsx");
             }
             ts.forEachChild(node, visit);
           };
@@ -316,6 +402,14 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
     const targetIsFunctionOnly =
       !targetMethod &&
       targetSymRows.every((r) => r.kind === "function" || r.kind === "method");
+    const targetIsClassLike =
+      !targetMethod &&
+      targetSymRows.some((r) => ["class", "struct", "interface", "trait", "enum"].includes(r.kind));
+    const targetIsValueCallable =
+      !targetMethod &&
+      !targetIsFunctionOnly &&
+      !targetIsClassLike &&
+      targetSymRows.some((r) => r.kind === "constant" || r.kind === "variable");
     const escapedMethod = targetMethod ? escapeRegExp(targetMethod) : "";
     const escapedContainer = escapeRegExp(targetContainer);
     const sameFileMethodCallRegex = targetMethod
@@ -328,6 +422,12 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
       : null;
     const fnCallRegex = !targetMethod
       ? new RegExp(`(?:^|[^.\\w$:])${escapedContainer}\\s*\\(`)
+      : null;
+    const valueCallableRegex = targetIsValueCallable
+      ? new RegExp(`(?:^|[^.\\w$:])${escapedContainer}(?:\\.[A-Za-z_]\\w*)?\\s*\\(`)
+      : null;
+    const jsxTagRegex = !targetMethod
+      ? new RegExp(`<${escapedContainer}(?:[\\s/>]|$)`)
       : null;
     const fnDeclRegex = !targetMethod
       ? new RegExp(`\\b(?:function|func|def|fn)\\s+${escapedContainer}\\b`)
@@ -355,23 +455,31 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
             continue;
           }
           const enclosing = findEnclosingSymbol(filePath, lineNum);
-          let matched = false;
+          let matchedKind: "call" | "jsx" | null = null;
           if (targetMethod) {
             if (sameFileMethodCallRegex?.test(line)) {
-              matched = true;
+              matchedKind = "call";
             } else if (/\.go$/i.test(filePath) && goReceiverMethodCallRegex?.test(line) && enclosing) {
               const recv = enclosing.signature.match(/^func\s*\(\s*(?:[A-Za-z_]\w*\s+)?\*?([A-Za-z_]\w*)(?:\[[^\]]+\])?\s*\)/);
-              if (recv?.[1] === targetContainer) matched = true;
+              if (recv?.[1] === targetContainer) matchedKind = "call";
             }
           } else if (targetIsFunctionOnly) {
             if (fnCallRegex?.test(line) && !fnDeclRegex?.test(line)) {
-              matched = true;
+              matchedKind = "call";
+            } else if (TS_SOURCE_EXT_RE.test(filePath) && jsxTagRegex?.test(line)) {
+              matchedKind = "jsx";
+            }
+          } else if (targetIsValueCallable) {
+            if (valueCallableRegex?.test(line)) {
+              matchedKind = "call";
+            } else if (TS_SOURCE_EXT_RE.test(filePath) && jsxTagRegex?.test(line)) {
+              matchedKind = "jsx";
             }
           } else if (enclosing && classUsageRegex?.test(line)) {
-            matched = true;
+            matchedKind = "call";
           }
 
-          if (matched) {
+          if (matchedKind) {
             const callerName = enclosing ? enclosing.name : `${filePath}:${lineNum}`;
             const key = `${filePath}:${lineNum}:${callerName}`;
             if (!callersMap.has(key)) {
@@ -379,7 +487,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
                 file: filePath,
                 caller: callerName,
                 line: lineNum,
-                kind: "call",
+                kind: matchedKind,
                 domain: domainByFile.get(filePath),
               });
             }
