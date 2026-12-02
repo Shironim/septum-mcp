@@ -38,7 +38,13 @@ export function resolveWasmPath(fileName: string, isCoreRuntime: boolean = false
     candidates.push(path.join(envDir, "out", fileName));
   }
 
-  if (WASM_ASSETS[fileName]) candidates.push(WASM_ASSETS[fileName]);
+  const embedded = WASM_ASSETS[fileName];
+  if (embedded) {
+    if (!path.isAbsolute(embedded) && !embedded.startsWith("/$bunfs")) {
+      candidates.push(path.resolve(getModuleDir(), embedded));
+    }
+    candidates.push(embedded);
+  }
 
   // Tier 2: Walk up from import.meta.dir to package root
   let currentDir = getModuleDir();

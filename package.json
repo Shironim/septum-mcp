@@ -1,15 +1,23 @@
 {
   "name": "@dimassetoid/septum-mcp",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "Deterministic Bounded-Context, Structural File Catalog & Anti-Poisoning Partition for AI Agents",
   "publishConfig": {
     "access": "public"
   },
   "type": "module",
-  "main": "src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
   "bin": {
-    "septum-mcp": "./bin/septum.ts",
-    "septum": "./bin/septum.ts"
+    "septum-mcp": "./dist/septum.js",
+    "septum": "./dist/septum.js"
   },
   "engines": {
     "bun": ">=1.1.0"
@@ -22,10 +30,11 @@
     "check": "bun run bin/septum.ts check",
     "test": "bun test",
     "build:ui": "bun run scripts/build-mcp-app.ts",
-    "build:lib": "bun run build:ui && bun build ./src/index.ts --outdir dist --target bun --format esm",
+    "build:lib": "bun run scripts/build-lib.ts",
     "build": "bun run build:ui && bun build ./bin/septum.ts --compile --outfile dist/septum",
     "compile:all": "bun run scripts/compile.ts",
     "typecheck": "tsc --noEmit",
+    "prepublishOnly": "bun run build:lib && bun run typecheck && bun test",
     "test:integration": "python3 tests/integration/mcp-reliability.py",
     "postinstall": "bun run scripts/postinstall.ts || true"
   },
@@ -65,6 +74,7 @@
     "scripts/postinstall.ts",
     "dist/*.js",
     "dist/*.d.ts",
+    "dist/types/**/*.d.ts",
     "dist/*.wasm",
     "dist/*.html",
     "README.md",

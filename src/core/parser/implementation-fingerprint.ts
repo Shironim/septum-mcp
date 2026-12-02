@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WASM_ASSETS } from "./wasm-assets.ts";
 
@@ -81,17 +81,33 @@ export function fingerprintImplementation(options: {
 
 const standalone = typeof Bun.isStandaloneExecutable === "boolean"
   ? Bun.isStandaloneExecutable : Bun.embeddedFiles.length > 0;
+const moduleFile = fileURLToPath(import.meta.url);
+const moduleDir = dirname(moduleFile);
 const assets = Object.fromEntries(Object.entries(WASM_ASSETS).map(([name, embedded]) => {
   const override = process.env.SEPTUM_WASM_DIR;
-  const candidates = override ? [join(override, name), join(override, "out", name), embedded] : [embedded];
-  return [name, candidates.find(file => existsSync(file)) ?? embedded];
+  const resolvedEmbedded = isAbsolute(embedded) || embedded.startsWith("/$bunfs")
+    ? embedded
+    : resolve(moduleDir, embedded);
+  const candidates = override
+    ? [join(override, name), join(override, "out", name), resolvedEmbedded, embedded]
+    : [resolvedEmbedded, embedded];
+  return [name, candidates.find(file => existsSync(file)) ?? resolvedEmbedded];
 }));
+
+const sourceRoot = resolve(moduleDir, "../../..");
+const isSourceCheckout =
+  moduleFile.replace(/\\/g, "/").includes("/src/") &&
+  existsSync(join(sourceRoot, "src")) &&
+  existsSync(join(sourceRoot, "bin"));
 
 // One identity per loaded process. A daemon must restart to load changed implementation code.
 export const ANALYSIS_FINGERPRINT = fingerprintImplementation(standalone ? {
   executablePath: process.platform === "linux" ? "/proc/self/exe" : process.execPath,
   assets,
+} : isSourceCheckout ? {
+  sourceRoot,
+  assets,
 } : {
-  sourceRoot: resolve(dirname(fileURLToPath(import.meta.url)), "../../.."),
+  executablePath: moduleFile,
   assets,
 });

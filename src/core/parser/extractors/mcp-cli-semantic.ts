@@ -1,5 +1,6 @@
 import { listSourceFiles, type SourceInventory } from "../../resources/source-inventory.ts";
 import { probeSourcePath, readOptionalSourceFile } from "../../resources/source-files.ts";
+import { RESOURCE_LIMITS } from "../../resources/limits.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
@@ -53,8 +54,14 @@ export class McpCliSemanticExtractor implements SemanticSliceExtractor {
       for (const [bin, file] of entries) {
         if (typeof bin !== "string" || typeof file !== "string") continue;
         const target = path.resolve(root, file);
+        const relTarget = relative(target);
+        if (/(?:^|\/)(?:dist|build|out|target|node_modules|\.next|\.nuxt|\.output|coverage)\//.test(relTarget)) {
+          continue;
+        }
         if (/\.[cm]?[jt]sx?$/.test(target) && isPathContained(target, root) &&
             probeSourcePath(target) === "file" && !bins.has(target)) {
+          const size = fs.statSync(target).size;
+          if (size > RESOURCE_LIMITS.sourceBytes) continue;
           bins.set(target, bin);
           // package.json is explicit entrypoint evidence even under the default bin/ exclusion.
           files.add(target);
