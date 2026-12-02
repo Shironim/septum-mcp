@@ -41,12 +41,17 @@ export class WorkspaceWatcher {
     private readonly queue: WorkQueue,
     private readonly budget: WatchBudget,
     private readonly loadConfig: () => ValidatedSeptumConfig,
+    private readonly enableWatch: boolean = true,
   ) {
     this.config = this.loadConfig();
-    this.registerDirectories();
-    // Periodic content verification also protects native watchers from missed events.
-    this.poll = setInterval(() => { void this.flush(false).catch(error => this.recordError(error)); }, RESOURCE_LIMITS.pollMs);
-    this.poll.unref();
+    if (this.enableWatch) {
+      this.registerDirectories();
+      // Periodic content verification also protects native watchers from missed events.
+      this.poll = setInterval(() => { void this.flush(false).catch(error => this.recordError(error)); }, RESOURCE_LIMITS.pollMs);
+      this.poll.unref();
+    } else {
+      this.mode = 'polling';
+    }
   }
 
   get isBusy(): boolean { return this.flushing !== null; }
@@ -179,7 +184,7 @@ export class WorkspaceWatcher {
         this.pending.clear();
         await this.pipeline.run(config, {verifyContent: verify, signal: this.abort.signal});
         if (verify) this.lastVerify = Date.now();
-        this.registerDirectories();
+        if (this.enableWatch) this.registerDirectories();
       }
       let sourceEvents = false;
       while (this.pending.size) {

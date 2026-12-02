@@ -212,7 +212,7 @@ export class WorkspaceManager {
     }
   }
 
-  acquire(rawRoot: string, options: { deferDiscovery?: boolean } = {}): WorkspaceLease {
+  acquire(rawRoot: string, options: { deferDiscovery?: boolean; watch?: boolean } = {}): WorkspaceLease {
     if (this.closed) throw new Error('Septum server is shutting down');
     const root = realpathSync(rawRoot);
     let entry = this.contexts.get(root);
@@ -241,7 +241,7 @@ export class WorkspaceManager {
             if (!(error instanceof DomainRootConflictError)) throw error;
           }
         });
-        const watcher = new WorkspaceWatcher(root, repo, pipeline, ready, queue, this.budget, () => ConfigLoader.load(undefined, root));
+        const watcher = new WorkspaceWatcher(root, repo, pipeline, ready, queue, this.budget, () => ConfigLoader.load(undefined, root), options.watch ?? true);
         entry = {context:{root,config,db,repo,evaluator,pipeline,ready,watcher,queue},leases:0,lastUsed:this.now(),initializing:true,abort};
         this.contexts.set(root, entry);
         const initialized = entry;

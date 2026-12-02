@@ -11,6 +11,7 @@ export * from "./core/resolver/call-graph-tracer.ts";
 export * from "./core/resolver/vertical-slice-tracer.ts";
 export * from "./mcp/server.ts";
 export * from "./cli/index.ts";
+export * from "./engine.ts";
 
 import { runCLI } from "./cli/index.ts";
 if (import.meta.main) {

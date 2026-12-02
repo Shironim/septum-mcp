@@ -99,7 +99,9 @@ export async function ensureTreeSitterInitialized(): Promise<boolean> {
       if (!coreWasmPath) {
         return false;
       }
+      const wasmBinary = fs.readFileSync(coreWasmPath);
       await Parser.init({
+        wasmBinary,
         locateFile: () => coreWasmPath,
       });
       if (!sharedParser) {
