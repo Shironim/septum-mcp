@@ -13,20 +13,9 @@ import {
   type SourceItem,
 } from "./context-page.ts";
 import type { ContextQuery } from "./context.ts";
+import { indexLineOffsets, sliceSourceLines } from "./source-slice-io.ts";
 
 export const UNIVERSAL_CONTEXT_POLICY = "referenced-universal-declarations/v1";
-
-function indexLineOffsets(source: string): { lineStarts: number[]; lineEnds: number[] } {
-  const lineStarts = [0];
-  const lineEnds: number[] = [];
-  for (const match of source.matchAll(/\r\n|\n|\r/g)) {
-    const end = match.index!;
-    lineEnds.push(end);
-    lineStarts.push(end + match[0].length);
-  }
-  lineEnds.push(source.length);
-  return { lineStarts, lineEnds };
-}
 
 export async function retrieveUniversalContext(
   repo: SeptumRepository,
@@ -62,10 +51,7 @@ export async function retrieveUniversalContext(
     });
   }
 
-  const { lineStarts, lineEnds } = indexLineOffsets(targetSource);
-  const startIdx = lineStarts[Math.max(0, target.line_start - 1)] ?? 0;
-  const endIdx = lineEnds[Math.min(lineEnds.length - 1, target.line_end - 1)] ?? targetSource.length;
-  const targetText = targetSource.slice(startIdx, endIdx);
+  const targetText = sliceSourceLines(targetSource, target.line_start, target.line_end);
 
   const items: ContextItem[] = [];
   const emittedKeys = new Set<string>();

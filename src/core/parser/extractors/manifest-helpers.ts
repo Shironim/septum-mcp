@@ -28,6 +28,50 @@ export function hasPackageJsonDependency(projectRoot: string, depNames: string[]
   );
 }
 
+export function hasWorkspacePackageDependency(
+  projectRoot: string,
+  depNames: string[],
+  options: { subdirs?: string[]; workspaceGroups?: string[] } = {}
+): boolean {
+  if (hasPackageJsonDependency(projectRoot, depNames)) return true;
+  for (const sub of options.subdirs ?? []) {
+    if (hasPackageJsonDependency(path.join(projectRoot, sub), depNames)) return true;
+  }
+  for (const group of options.workspaceGroups ?? ["apps", "packages"]) {
+    const groupDir = path.join(projectRoot, group);
+    if (probeSourcePath(groupDir) === "directory") {
+      try {
+        for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
+          if (entry.isDirectory() && hasPackageJsonDependency(path.join(groupDir, entry.name), depNames)) {
+            return true;
+          }
+        }
+      } catch {
+        // Ignore unreadable sub-packages
+      }
+    }
+  }
+  return false;
+}
+
+const DEFAULT_TS_ENTRYPOINTS = ["src/index.ts", "src/app.ts", "index.ts", "app.ts", "src/server.ts"];
+
+export function hasEntrypointImport(
+  projectRoot: string,
+  pkgName: string,
+  entryFiles: string[] = DEFAULT_TS_ENTRYPOINTS
+): boolean {
+  const escaped = pkgName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`(?:from\\s*|require\\(\\s*)['"]${escaped}['"]`);
+  for (const entry of entryFiles) {
+    const file = path.join(projectRoot, entry);
+    if (probeSourcePath(file) === "file" && pattern.test(readOptionalSourceFile(file))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function hasComposerDependency(projectRoot: string, depNames: string[]): boolean {
   const composerJson = path.join(projectRoot, "composer.json");
   if (probeSourcePath(composerJson) !== "file") return false;

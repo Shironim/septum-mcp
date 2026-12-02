@@ -156,8 +156,9 @@ async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult
       const lang = await Parser.Language.load(wasmBytes);
       languageCache.set(wasmFileName, lang);
       return { language: lang };
-    } catch {
-      return { error: { code: "grammar_invalid", message: `Cannot load grammar asset: ${wasmFileName}` } };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return { error: { code: "grammar_invalid", message: `Cannot load grammar asset: ${wasmFileName} (${detail})` } };
     } finally {
       languageLoadingPromises.delete(wasmFileName);
     }
@@ -198,8 +199,9 @@ export async function parseWithTreeSitter<T>(
     }
     try {
       return visitor(tree.rootNode);
-    } catch {
-      onFailure?.({ code: "extraction_failed", message: "AST visitor failed." });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      onFailure?.({ code: "extraction_failed", message: `AST visitor failed: ${detail}` });
       return null;
     }
   } catch {

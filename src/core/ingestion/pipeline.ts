@@ -17,7 +17,16 @@ import { TopologyDetector } from "../discovery/topology-detector.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
+import { SyncConflictError } from "../errors.ts";
 import { computeContentHash } from "./hasher.ts";
+
+function countLines(content: string): number {
+  let count = 1;
+  for (let i = 0; i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) count++;
+  }
+  return count;
+}
 import { assertUniqueDomainRoots, domainNameKey, DomainRootConflictError } from "../config/domain-ownership.ts";
 import { ConfigLoader } from "../config/loader.ts";
 import { SeptumTelemetry } from "../telemetry/telemetry.ts";
@@ -82,7 +91,8 @@ export class IngestionPipeline {
       for (let attempt = 0; attempt < 2; attempt++) {
         try { result = await this.runSync(config, options, work); break; }
         catch (error) {
-          if (attempt || !(error instanceof Error) || !error.message.startsWith("Source changed during synchronization:")) throw error;
+          const isSyncConflict = error instanceof SyncConflictError || (error instanceof Error && error.message.startsWith("Source changed during synchronization:"));
+          if (attempt || !isSyncConflict) throw error;
           options.signal?.throwIfAborted();
         }
       }
@@ -198,8 +208,15 @@ export class IngestionPipeline {
     const batchBytesLimit = options.rebuild && totalEstimatedFiles >= 500 ? 4 * 1024 * 1024 : RESOURCE_LIMITS.batchBytes;
 
     const existingFilesMap = new Map<string, import("../../types/index.ts").FileRecord>();
+    const existingFilesByDomain = new Map<number, Map<string, import("../../types/index.ts").FileRecord>>();
     for (const f of this.repo.getAllFiles()) {
       existingFilesMap.set(f.path, f);
+      let domainFiles = existingFilesByDomain.get(f.domain_id);
+      if (!domainFiles) {
+        domainFiles = new Map();
+        existingFilesByDomain.set(f.domain_id, domainFiles);
+      }
+      domainFiles.set(f.path, f);
     }
 
     // Single-pass O(F * depth) longest-prefix domain partitioning for projectRoot domains
@@ -254,7 +271,12 @@ export class IngestionPipeline {
         }
       } catch (err: any) {
         if (err?.code === "ENOENT") {
-          removedFiles += this.repo.getAllFiles().filter(file => file.domain_id === domainId).length;
+          const domainFiles = existingFilesByDomain.get(domainId);
+          if (domainFiles) {
+            removedFiles += domainFiles.size;
+            for (const p of domainFiles.keys()) existingFilesMap.delete(p);
+            existingFilesByDomain.delete(domainId);
+          }
           this.repo.files.deleteFilesNotInPaths(domainId, []);
           if (removedFiles) this.repo.setMeta("slices_dirty", "1");
           continue;
@@ -312,7 +334,7 @@ export class IngestionPipeline {
             }
           } catch (error: any) {
             if (error?.code === "ENOENT") {
-              throw new Error(`Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`);
+              throw new SyncConflictError(`Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`);
             }
             throw error;
           }
@@ -323,7 +345,7 @@ export class IngestionPipeline {
               if (error?.code !== "ENOENT") throw error;
             }
             if (currentHash !== item.contentHash) {
-              throw new Error(`Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`);
+              throw new SyncConflictError(`Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`);
             }
           }
         }
@@ -422,7 +444,7 @@ export class IngestionPipeline {
           continue;
         }
 
-        const lineCount = content.split("\n").length;
+        const lineCount = countLines(content);
         ingestedFullPaths.add(fullPath);
         work.parserInvocations++;
         const parseStart = performance.now();
@@ -467,12 +489,15 @@ export class IngestionPipeline {
 
       commitBatch();
       this.repo.runInTransaction(() => {
-        // State Reconciliation: Prune deleted files from DB using pre-loaded existingFilesMap
-        for (const [existingPath, existingRecord] of existingFilesMap.entries()) {
-          if (existingRecord.domain_id === domainId && !activeRelPaths.has(existingPath)) {
+        // State Reconciliation: Prune deleted files from DB using domain-bucketed existingFilesByDomain
+        const domainFiles = existingFilesByDomain.get(domainId);
+        if (!domainFiles) return;
+        for (const existingPath of domainFiles.keys()) {
+          if (!activeRelPaths.has(existingPath)) {
             removedFiles++;
             this.removeIndexedFile(existingPath);
             existingFilesMap.delete(existingPath);
+            domainFiles.delete(existingPath);
           }
         }
       });
@@ -516,7 +541,7 @@ export class IngestionPipeline {
     skippedFiles.push(...JSON.parse(this.repo.getMeta("semantic_skipped_files") || "[]"));
     const endScan = scanSourceFiles(projectRoot, { ignorePatterns: config.settings.ignore_patterns, signal: options.signal });
     if (endScan.files.length !== initialStats.size || endScan.files.some(fullPath => !initialStats.has(fullPath))) {
-      throw new Error("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+      throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
     }
     for (const fullPath of ingestedFullPaths) {
       const initialStat = initialStats.get(fullPath);
@@ -525,7 +550,7 @@ export class IngestionPipeline {
       try {
         endStat = statSync(fullPath);
       } catch {
-        throw new Error("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
       }
       if (
         endStat.size !== initialStat.size ||
@@ -533,7 +558,7 @@ export class IngestionPipeline {
         endStat.ctimeMs !== initialStat.ctimeMs ||
         endStat.ino !== initialStat.ino
       ) {
-        throw new Error("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
+        throw new SyncConflictError("Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.");
       }
     }
     const durationMs = Math.round(performance.now() - startTime);
@@ -582,15 +607,6 @@ export class IngestionPipeline {
 
   public autoDiscoverDomains(projectRoot: string): Record<string, import("../../types/index.ts").DomainConfig> {
     return TopologyDetector.detect(projectRoot).domains;
-  }
-
-  private sourceInventory(root: string, ignorePatterns: string[], signal?: AbortSignal): string[] {
-    return this.collectFiles(root, root, ignorePatterns, [], signal).map(({fullPath, relPath}) => {
-      const stat = statSync(fullPath);
-      // Guard membership and concurrent writes without rereading every source.
-      // Content checks belong to indexed files and semantic-input verification.
-      return `${relPath}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
-    }).sort();
   }
 
   private collectFiles(

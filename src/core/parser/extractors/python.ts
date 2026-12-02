@@ -2,34 +2,10 @@ import { getLanguageCapability } from "../language-capabilities.ts";
 import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
 import type { CodeExtractor } from "./base.ts";
 
+import { PYTHON_STDLIB } from "../stdlib-sets.ts";
+
 const PYTHON_STDLIB_AND_EXTERNALS = new Set([
-  "os",
-  "sys",
-  "json",
-  "math",
-  "typing",
-  "re",
-  "datetime",
-  "time",
-  "collections",
-  "itertools",
-  "functools",
-  "pathlib",
-  "io",
-  "logging",
-  "subprocess",
-  "threading",
-  "multiprocessing",
-  "asyncio",
-  "abc",
-  "copy",
-  "enum",
-  "dataclasses",
-  "uuid",
-  "hashlib",
-  "random",
-  "socket",
-  "unittest",
+  ...PYTHON_STDLIB,
   // Common 3rd party frameworks
   "pydantic",
   "fastapi",

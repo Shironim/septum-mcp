@@ -6,40 +6,7 @@ import { findBraceBlockEnd, calculateControlFlowNesting } from "../boundary-trac
 import type { CodeExtractor } from "./base.ts";
 import { warnIfUnexpectedParserError } from "./manifest-helpers.ts";
 
-const GO_STDLIB_PREFIXES = new Set([
-  "bufio",
-  "bytes",
-  "context",
-  "crypto",
-  "database",
-  "encoding",
-  "errors",
-  "flag",
-  "fmt",
-  "html",
-  "image",
-  "io",
-  "log",
-  "math",
-  "mime",
-  "net",
-  "os",
-  "path",
-  "plugin",
-  "reflect",
-  "regexp",
-  "runtime",
-  "sort",
-  "strconv",
-  "strings",
-  "sync",
-  "syscall",
-  "testing",
-  "text",
-  "time",
-  "unicode",
-  "unsafe",
-]);
+import { GO_STDLIB as GO_STDLIB_PREFIXES } from "../stdlib-sets.ts";
 
 import type Parser from "web-tree-sitter";
 import { blankCommentsAndStrings } from "../boundary-tracker.ts";

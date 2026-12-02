@@ -5,6 +5,7 @@ import type { SeptumRepository } from "../database/repository.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import { isPathContained } from "../resolver/path-resolver.ts";
 import { SymbolLocator } from "../resolver/symbol-locator.ts";
+import { indexLineOffsets } from "./source-slice-io.ts";
 import { readSourceFile } from "../resources/source-files.ts";
 import type { GetSymbolArgs, SymbolReference } from "../../types/index.ts";
 
@@ -55,18 +56,6 @@ export function selectSymbolContextMode(
     return { mode: "invalid_options", symbol };
   }
   return { mode: "source", symbol };
-}
-
-function indexLineOffsets(source: string): { lineStarts: number[]; lineEnds: number[] } {
-  const lineStarts = [0];
-  const lineEnds: number[] = [];
-  for (const match of source.matchAll(/\r\n|\n|\r/g)) {
-    const offset = match.index!;
-    lineEnds.push(offset);
-    lineStarts.push(offset + match[0].length);
-  }
-  lineEnds.push(source.length);
-  return { lineStarts, lineEnds };
 }
 
 export function inspectSourceContext(

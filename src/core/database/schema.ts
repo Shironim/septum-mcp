@@ -94,6 +94,7 @@ export const INDEX_STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS idx_slices_route_uri ON vertical_slices(route_uri);",
   "CREATE INDEX IF NOT EXISTS idx_slices_route_name ON vertical_slices(route_name);",
   "CREATE INDEX IF NOT EXISTS idx_slices_controller ON vertical_slices(controller_class, action_name);",
+  "CREATE INDEX IF NOT EXISTS idx_slices_domain_id ON vertical_slices(domain_id);",
 ];
 
 const DROP_ALL_TABLES = `

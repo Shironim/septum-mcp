@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { closeSync, fstatSync, openSync, readSync, statSync, realpathSync, readdirSync, type Dirent } from 'node:fs';
 import { relative, resolve } from 'node:path';
+import { SyncConflictError } from "../errors.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import { RESOURCE_LIMITS } from './limits.ts';
 
@@ -161,10 +162,10 @@ function finalizeSourceCollection<T>(root: string, collector: SourceCollector, v
         changed ||= computeContentHash(readSourceFile(input.path)) !== input.hash;
       }
     } catch { changed = true; }
-    if (changed) throw new Error(`Source changed during synchronization: ${relative(root, input.path)} changed during analysis. Retry against stable inputs.`);
+    if (changed) throw new SyncConflictError(`Source changed during synchronization: ${relative(root, input.path)} changed during analysis. Retry against stable inputs.`);
   }
   if (collector.conflicts.size || !sourceObservationsCurrent(root, { paths: [...collector.paths.values()], directories: [...collector.directories.values()] })) {
-    throw new Error('Source changed during synchronization: resolution path or directory observations changed during analysis. Retry against stable inputs.');
+    throw new SyncConflictError('Source changed during synchronization: resolution path or directory observations changed during analysis. Retry against stable inputs.');
   }
   const rel = (file: {path:string}) => relative(root, file.path).replace(/\\/g, '/');
   return {value, skipped:[...collector.skipped.values()].map(file => ({...file,path:rel(file)})).sort((a,b)=>a.path.localeCompare(b.path)), inputs:[...collector.inputs.values()].map(file => ({...file,path:rel(file)})).sort((a,b)=>a.path.localeCompare(b.path)),

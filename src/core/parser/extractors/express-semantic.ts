@@ -3,6 +3,7 @@ import * as path from "node:path";
 import ts from "typescript";
 import type { ExecutionChainNode } from "../../../types/index.ts";
 import { listSourceFiles, type SourceInventory } from "../../resources/source-inventory.ts";
+import { hasWorkspacePackageDependency } from "./manifest-helpers.ts";
 import { probeSourcePath, readOptionalSourceFile } from "../../resources/source-files.ts";
 import { composeMountPrefixes } from "./route-prefixes.ts";
 import type { SemanticSliceExtractor, VerticalSliceCandidate } from "./semantic-extractor.interface.ts";
@@ -44,36 +45,10 @@ export class ExpressSemanticExtractor implements SemanticSliceExtractor {
 
   public canHandle(projectRoot: string, framework?: string): boolean {
     if (framework === "express") return true;
-    const hasExpressInPkg = (manifestFile: string): boolean => {
-      if (probeSourcePath(manifestFile) !== "file") return false;
-      const manifest = readOptionalSourceFile(manifestFile, "utf-8");
-      if (!manifest) return false;
-      try {
-        const pkg = JSON.parse(manifest);
-        return !!(pkg.dependencies?.express || pkg.devDependencies?.express);
-      } catch {
-        return false;
-      }
-    };
-    if (hasExpressInPkg(path.join(projectRoot, "package.json"))) return true;
-    for (const sub of ["api", "server", "backend"]) {
-      if (hasExpressInPkg(path.join(projectRoot, sub, "package.json"))) return true;
-    }
-    for (const group of ["apps", "packages"]) {
-      const groupDir = path.join(projectRoot, group);
-      if (probeSourcePath(groupDir) === "directory") {
-        try {
-          for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
-            if (entry.isDirectory() && hasExpressInPkg(path.join(groupDir, entry.name, "package.json"))) {
-              return true;
-            }
-          }
-        } catch {
-          // Ignore unreadable sub-packages
-        }
-      }
-    }
-    return false;
+    return hasWorkspacePackageDependency(projectRoot, ["express"], {
+      subdirs: ["api", "server", "backend"],
+      workspaceGroups: ["apps", "packages"],
+    });
   }
 
   public async extractSlices(

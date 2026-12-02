@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
 import type { ExecutionChainNode } from "../../../types/index.ts";
+import { hasWorkspacePackageDependency } from "./manifest-helpers.ts";
 import { probeSourcePath, readOptionalSourceFile } from "../../resources/source-files.ts";
 import { listSourceFiles, type SourceInventory } from "../../resources/source-inventory.ts";
 import type { SemanticSliceExtractor, VerticalSliceCandidate } from "./semantic-extractor.interface.ts";
@@ -45,33 +46,9 @@ export class NextJsSemanticExtractor implements SemanticSliceExtractor {
 
   public canHandle(projectRoot: string, framework?: string): boolean {
     if (framework === "nextjs") return true;
-    const hasNextInPkg = (manifestFile: string): boolean => {
-      if (probeSourcePath(manifestFile) !== "file") return false;
-      const manifest = readOptionalSourceFile(manifestFile, "utf-8");
-      if (!manifest) return false;
-      try {
-        const pkg = JSON.parse(manifest);
-        return !!(pkg.dependencies?.next || pkg.devDependencies?.next);
-      } catch {
-        return false;
-      }
-    };
-    if (hasNextInPkg(path.join(projectRoot, "package.json"))) return true;
-    for (const group of ["apps", "packages"]) {
-      const groupDir = path.join(projectRoot, group);
-      if (probeSourcePath(groupDir) === "directory") {
-        try {
-          for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
-            if (entry.isDirectory() && hasNextInPkg(path.join(groupDir, entry.name, "package.json"))) {
-              return true;
-            }
-          }
-        } catch {
-          // Ignore unreadable directories
-        }
-      }
-    }
-    return false;
+    return hasWorkspacePackageDependency(projectRoot, ["next"], {
+      workspaceGroups: ["apps", "packages"],
+    });
   }
 
   public async extractSlices(

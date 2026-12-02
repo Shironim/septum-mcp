@@ -7,14 +7,13 @@ import { resolveJava, resolveCSharp } from "./languages/managed.ts";
 import type { ResolutionIO } from "./languages/shared.ts";
 import * as path from "node:path";
 import { builtinModules } from "node:module";
+import { PathContainmentError } from "../errors.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import { readSourceFile, probeSourcePath, readSourceDirectory } from "../resources/source-files.ts";
+import { GO_STDLIB, PYTHON_STDLIB } from "../parser/stdlib-sets.ts";
 import type { ImportResolution, ResolutionTarget } from "../../types/index.ts";
 
 export const RESOLVER_REVISION = "5";
-const GO_STDLIB = new Set("archive bufio builtin bytes cmp compress container context crypto database debug embed encoding errors expvar flag fmt go hash html image index io iter log maps math mime net os path plugin reflect regexp runtime slices sort strconv strings structs sync syscall testing text time unicode unique unsafe".split(" "));
-
-const PYTHON_STDLIB = new Set("abc argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg cProfile crypt csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib gzip hashlib heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nntplib numbers operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep struct subprocess sunau symbol symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile termios test textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "));
 
 
 const PHP_STDLIB = new Set([
@@ -162,7 +161,7 @@ export class ImportResolver {
         if (rawTarget.endsWith(".php")) {
           const absPhp = path.resolve(this.root, rawTarget.replace(/^\.\//, ""));
           this.assertContained(absPhp);
-          if (probeSourcePath(absPhp) === "file") {
+          if (probeCached(absPhp) === "file") {
             return resolvedFiles([path.relative(this.root, absPhp).replace(/\\/g, "/")], "php_file_path");
           }
           return finish("unresolved", "file_not_found");
@@ -178,7 +177,7 @@ export class ImportResolver {
 
         let composerDir = this.root;
         for (let dir = path.dirname(source); dir === this.root || dir.startsWith(this.root + path.sep); dir = path.dirname(dir)) {
-          if (probeSourcePath(path.join(dir, "composer.json")) !== "missing") {
+          if (probeCached(path.join(dir, "composer.json")) !== "missing") {
             composerDir = dir;
             break;
           }
@@ -211,33 +210,53 @@ export class ImportResolver {
         }
 
         // Check installed Composer vendor PSR-4 autoload map (covers transitive & non-matching package names like Carbon\*, Inertia\*)
-        const autoloadPsr4 = read(path.join(composerDir, "vendor", "composer", "autoload_psr4.php"));
+        const autoloadPath = path.join(composerDir, "vendor", "composer", "autoload_psr4.php");
+        const autoloadPsr4 = read(autoloadPath);
         if (autoloadPsr4) {
-          for (const m of autoloadPsr4.matchAll(/['"]([^'"]+)['"]\s*=>/g)) {
-            const prefix = m[1]!.replace(/\\\\/g, "\\").replace(/^\\/, "");
-            if (prefix && normTarget.startsWith(prefix)) {
+          const autoloadCacheKey = `php_autoload_psr4:${autoloadPath}`;
+          let prefixes = this.batchCache ? (this.batchDerived.get(autoloadCacheKey) as string[] | undefined) : undefined;
+          if (!prefixes) {
+            prefixes = [];
+            for (const m of autoloadPsr4.matchAll(/['"]([^'"]+)['"]\s*=>/g)) {
+              const prefix = m[1]!.replace(/\\\\/g, "\\").replace(/^\\/, "");
+              if (prefix) prefixes.push(prefix);
+            }
+            if (this.batchCache) this.batchDerived.set(autoloadCacheKey, prefixes);
+          }
+          for (const prefix of prefixes) {
+            if (normTarget.startsWith(prefix)) {
               return finish("external", "composer_vendor_psr4");
             }
           }
         }
 
         // Fallback: check composer.lock PSR-4 declarations when vendor/ is absent
-        const composerLockRaw = read(path.join(composerDir, "composer.lock"));
+        const composerLockPath = path.join(composerDir, "composer.lock");
+        const composerLockRaw = read(composerLockPath);
         if (composerLockRaw) {
-          const lock = JSON.parse(composerLockRaw);
-          const lockPackages = [
-            ...(Array.isArray(lock?.packages) ? lock.packages : []),
-            ...(Array.isArray(lock?.["packages-dev"]) ? lock["packages-dev"] : []),
-          ];
-          for (const pkgEntry of lockPackages) {
-            const psr4 = pkgEntry?.autoload?.["psr-4"];
-            if (psr4 && typeof psr4 === "object") {
-              for (const prefix of Object.keys(psr4)) {
-                const cleanPrefix = prefix.replace(/^\\/, "");
-                if (cleanPrefix && normTarget.startsWith(cleanPrefix)) {
-                  return finish("external", "composer_lock_package");
+          const lockCacheKey = `php_composer_lock:${composerLockPath}`;
+          let lockPrefixes = this.batchCache ? (this.batchDerived.get(lockCacheKey) as string[] | undefined) : undefined;
+          if (!lockPrefixes) {
+            const lock = JSON.parse(composerLockRaw);
+            const lockPackages = [
+              ...(Array.isArray(lock?.packages) ? lock.packages : []),
+              ...(Array.isArray(lock?.["packages-dev"]) ? lock["packages-dev"] : []),
+            ];
+            lockPrefixes = [];
+            for (const pkgEntry of lockPackages) {
+              const psr4 = pkgEntry?.autoload?.["psr-4"];
+              if (psr4 && typeof psr4 === "object") {
+                for (const prefix of Object.keys(psr4)) {
+                  const cleanPrefix = prefix.replace(/^\\/, "");
+                  if (cleanPrefix) lockPrefixes.push(cleanPrefix);
                 }
               }
+            }
+            if (this.batchCache) this.batchDerived.set(lockCacheKey, lockPrefixes);
+          }
+          for (const cleanPrefix of lockPrefixes) {
+            if (normTarget.startsWith(cleanPrefix)) {
+              return finish("external", "composer_lock_package");
             }
           }
         }
@@ -278,11 +297,11 @@ export class ImportResolver {
       let foundTsConfig = false;
       let foundPkg = false;
       for (let dir = path.dirname(source); dir === this.root || dir.startsWith(this.root + path.sep); dir = path.dirname(dir)) {
-        if (!foundTsConfig && probeSourcePath(path.join(dir, "tsconfig.json")) !== "missing") {
+        if (!foundTsConfig && probeCached(path.join(dir, "tsconfig.json")) !== "missing") {
           nearestTsConfig = path.join(dir, "tsconfig.json");
           foundTsConfig = true;
         }
-        if (!foundPkg && probeSourcePath(path.join(dir, "package.json")) !== "missing") {
+        if (!foundPkg && probeCached(path.join(dir, "package.json")) !== "missing") {
           nearestPkgDir = dir;
           foundPkg = true;
         }
@@ -303,12 +322,12 @@ export class ImportResolver {
             : path.resolve(this.root, "node_modules", extRef);
           this.assertContained(base);
           let parentPath = base.endsWith(".json") ? base : base + ".json";
-          if (probeSourcePath(parentPath) === "missing" && probeSourcePath(base) === "directory") {
+          if (probeCached(parentPath) === "missing" && probeCached(base) === "directory") {
             const pkg = json(path.join(base, "package.json"));
             parentPath = path.resolve(base, typeof pkg.tsconfig === "string" ? pkg.tsconfig : "tsconfig.json");
           }
           this.assertContained(parentPath);
-          if (probeSourcePath(parentPath) === "missing") {
+          if (probeCached(parentPath) === "missing") {
             extendsMissing = true;
             continue;
           }
@@ -360,7 +379,17 @@ export class ImportResolver {
         if (typeof pattern !== "string") return finish("unsupported","malformed_workspace_pattern");
         if (pattern.endsWith("/*")) {
           const parent = path.resolve(this.root,pattern.slice(0,-2)); this.assertContained(parent);
-          if (probeSourcePath(parent) !== "missing") roots.push(...readSourceDirectory(parent).filter(entry=>entry.isDirectory()).map(entry=>path.relative(this.root,path.join(parent,entry.name))));
+          if (probeCached(parent) !== "missing") {
+            const dirCacheKey = `ws_dirs:${parent}`;
+            let subdirs = this.batchCache ? (this.batchDerived.get(dirCacheKey) as string[] | undefined) : undefined;
+            if (!subdirs) {
+              subdirs = readSourceDirectory(parent)
+                .filter(entry => entry.isDirectory())
+                .map(entry => path.relative(this.root, path.join(parent, entry.name)));
+              if (this.batchCache) this.batchDerived.set(dirCacheKey, subdirs);
+            }
+            roots.push(...subdirs);
+          }
         } else if (!pattern.includes("*")) roots.push(pattern);
         else return finish("unsupported","workspace_glob_not_supported");
       }
@@ -404,15 +433,28 @@ export class ImportResolver {
       }
       return finish("unresolved", "package_not_declared");
     } catch (error) {
-      return finish("unsupported", error instanceof Error && error.message.includes("outside_workspace") ? "outside_workspace" : `manifest_or_source_error: ${error instanceof Error ? error.message : String(error)}`);
+    if (error instanceof PathContainmentError || (error instanceof Error && error.message.includes("outside_workspace"))) {
+      return finish("unsupported", "outside_workspace");
+    }
+    return finish("unsupported", `manifest_or_source_error: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   private assertContained(file: string): void {
     const contained = (candidate: string, root: string) => candidate === root || candidate.startsWith(root + path.sep);
-    if (!contained(path.resolve(file), this.root)) throw new Error("outside_workspace");
-    let existing = file;
+    const resolvedFile = path.resolve(file);
+    if (this.batchCache && this.batchDerived.get(`contained:${resolvedFile}`) === true) return;
+    if (!contained(resolvedFile, this.root)) throw new PathContainmentError("outside_workspace");
+    let existing = resolvedFile;
     while (!fs.existsSync(existing) && existing !== this.root) existing = path.dirname(existing);
-    if (fs.existsSync(existing) && !contained(fs.realpathSync(existing), fs.realpathSync(this.root))) throw new Error("outside_workspace");
+    if (fs.existsSync(existing)) {
+      let realRoot = this.batchDerived.get("real_root") as string | undefined;
+      if (!realRoot) {
+        realRoot = fs.realpathSync(this.root);
+        this.batchDerived.set("real_root", realRoot);
+      }
+      if (!contained(fs.realpathSync(existing), realRoot)) throw new PathContainmentError("outside_workspace");
+    }
+    if (this.batchCache) this.batchDerived.set(`contained:${resolvedFile}`, true);
   }
 }

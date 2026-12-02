@@ -184,30 +184,42 @@ export function buildDomainFileConnections(
   if (root) {
     const files = store.getAllFileSummaries();
     const edges = buildImportRelationships(store, root);
-    return new Map(
-      files
-        .filter((f) => domainId === undefined || f.domain_id === domainId)
-        .map((file) => {
-          const imports = edges
-            .filter((edge) => edge.source.file === file.path && edge.resolution.status === "resolved")
-            .flatMap((edge) => edge.resolution.targets.flatMap((target) => target.files));
-          const inbound = edges
-            .filter(
-              (edge) =>
-                edge.resolution.status === "resolved" &&
-                edge.resolution.targets.some((target) => target.files.includes(file.path))
-            )
-            .map((edge) => edge.source.file);
-          return [
-            file.path,
-            {
-              imports_from: [...new Set(imports)].sort(),
-              imported_by: [...new Set(inbound)].sort(),
-              imported_by_count: new Set(inbound).size,
-            },
-          ];
-        })
-    );
+    const outboundByFile = new Map<string, Set<string>>();
+    const inboundByFile = new Map<string, Set<string>>();
+
+    for (const edge of edges) {
+      if (edge.resolution.status !== "resolved") continue;
+      const sourceFile = edge.source.file;
+      let outbound = outboundByFile.get(sourceFile);
+      for (const target of edge.resolution.targets) {
+        for (const targetFile of target.files) {
+          if (!outbound) {
+            outbound = new Set();
+            outboundByFile.set(sourceFile, outbound);
+          }
+          outbound.add(targetFile);
+          let inbound = inboundByFile.get(targetFile);
+          if (!inbound) {
+            inbound = new Set();
+            inboundByFile.set(targetFile, inbound);
+          }
+          inbound.add(sourceFile);
+        }
+      }
+    }
+
+    const result = new Map<string, FileConnectionsSummary>();
+    for (const file of files) {
+      if (domainId !== undefined && file.domain_id !== domainId) continue;
+      const importsFrom = [...(outboundByFile.get(file.path) ?? [])].sort();
+      const importedBy = [...(inboundByFile.get(file.path) ?? [])].sort();
+      result.set(file.path, {
+        imports_from: importsFrom,
+        imported_by: importedBy,
+        imported_by_count: importedBy.length,
+      });
+    }
+    return result;
   }
 
   const allFiles = store.getAllFileSummaries();
@@ -422,22 +434,16 @@ export function buildSymbolImpact(
   });
 
   const isTargetedFile = Boolean(targetFilePath);
-  const matchesDefiningFile = (df: string, stmt: string, target: string): boolean => {
-    const normStmt = stmt.replace(/\\/g, "/");
-    const normTarget = target.replace(/\\/g, "/");
+  const definingFileMatchers = new Map<string, { suffixRes: RegExp[]; barrelRes: RegExp[] }>();
+  for (const df of definingFiles) {
     const clean = df.replace(/\.[^.]+$/, "");
     const parts = clean.split("/");
-    const suffixes: string[] = [];
+    const suffixRes: RegExp[] = [];
     for (let i = 0; i < parts.length; i++) {
-      suffixes.push(parts.slice(i).join("/"));
+      const escaped = escapeRegExp(parts.slice(i).join("/"));
+      suffixRes.push(new RegExp(`(?:^|[\\\\/\"\x27.@:])(?:${escaped})(?:$|[\\\\/\"\x27;:.()\\s]|\\.[^\\\\/]+)`, "i"));
     }
-    if (suffixes.some((s) => {
-      const escaped = escapeRegExp(s);
-      const r = new RegExp(`(?:^|[\\\\/\"\x27.@:])(?:${escaped})(?:$|[\\\\/\"\x27;:.()\\s]|\\.[^\\\\/]+)`, "i");
-      return r.test(normStmt) || r.test(normTarget);
-    })) {
-      return true;
-    }
+    const barrelRes: RegExp[] = [];
     // Support barrel imports (e.g. `@/lib/api/links` -> `.../links/get-links-for-workspace.ts`)
     // only when the target specifier itself ends at the barrel directory or its `/index`.
     if (parts.length > 1) {
@@ -445,11 +451,21 @@ export function buildSymbolImpact(
       const dirParts = dirClean.split("/");
       for (let i = 0; i < dirParts.length; i++) {
         const dirSuffix = escapeRegExp(dirParts.slice(i).join("/"));
-        const barrelRe = new RegExp(`(?:^|[\\\\/]|@/)(?:${dirSuffix})(?:/index(?:\\.[^\\\\/]+)?)?$`, "i");
-        if (barrelRe.test(normTarget)) return true;
+        barrelRes.push(new RegExp(`(?:^|[\\\\/]|@/)(?:${dirSuffix})(?:/index(?:\\.[^\\\\/]+)?)?$`, "i"));
       }
     }
-    return false;
+    definingFileMatchers.set(df, { suffixRes, barrelRes });
+  }
+
+  const matchesDefiningFile = (df: string, stmt: string, target: string): boolean => {
+    const matcher = definingFileMatchers.get(df);
+    if (!matcher) return false;
+    const normStmt = stmt.replace(/\\/g, "/");
+    const normTarget = target.replace(/\\/g, "/");
+    if (matcher.suffixRes.some((r) => r.test(normStmt) || r.test(normTarget))) {
+      return true;
+    }
+    return matcher.barrelRes.some((barrelRe) => barrelRe.test(normTarget));
   };
 
   const targetContainerShort = targetContainer.split(/[\\/]/).pop() ?? targetContainer;

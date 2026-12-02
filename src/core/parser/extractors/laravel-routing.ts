@@ -1,5 +1,5 @@
 import type Parser from "web-tree-sitter";
-import { children, importsFor, literal, phpSections } from "./php-ast-helpers.ts";
+import { children, importsFor, literal, phpSections, phpStringArray, resolvePhpClass } from "./php-ast-helpers.ts";
 
 type Node = Parser.SyntaxNode;
 type Controller = { controllerClass: string; controllerTarget?: string };
@@ -60,13 +60,8 @@ function arrayOptions(node?: Node): Map<string, Node> | undefined {
 }
 
 function actionList(args: Array<Node | undefined>): string[] | undefined {
-  const names = args.flatMap(arg => arg?.type === "array_creation_expression"
-    ? children(arg).map(element => {
-        const values = children(element);
-        return values.length === 1 ? literal(values[0]) : undefined;
-      })
-    : [literal(arg)]);
-  return names.every(name => name !== undefined) ? names : undefined;
+  const names = args.flatMap(arg => arg ? phpStringArray(arg) : [undefined]);
+  return names.every((name): name is string => name !== undefined) ? names : undefined;
 }
 
 type Group = { prefix: string; name: string; controller?: Controller };
@@ -81,17 +76,7 @@ export function readLaravelRoutes(
     const imports = importsFor(statements);
     const localClasses = new Set(statements.filter(node => node.type === "class_declaration")
       .map(node => node.childForFieldName("name")?.text.toLowerCase()));
-    const resolve = (name: string): string | undefined => {
-      if (name.startsWith("\\")) return name.slice(1);
-      const [head, ...tail] = name.split("\\");
-      const key = head!.toLowerCase();
-      if (imports.has(key)) {
-        const imported = imports.get(key);
-        return imported ? [imported, ...tail].join("\\") : undefined;
-      }
-      if (key === "namespace" && tail.length) return [namespace, ...tail].filter(Boolean).join("\\");
-      return [namespace, name].filter(Boolean).join("\\");
-    };
+    const resolve = (name: string): string | undefined => resolvePhpClass(name, namespace, imports);
     const isFacade = (name: string) => {
       const target = resolve(name)?.toLowerCase();
       return target === facade || (target === "route" && !localClasses.has("route"));

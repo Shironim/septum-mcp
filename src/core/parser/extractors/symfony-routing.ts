@@ -1,5 +1,5 @@
 import type Parser from "web-tree-sitter";
-import { children, importsFor, literal, phpSections } from "./php-ast-helpers.ts";
+import { children, importsFor, literal, phpSections, phpStringArray, resolvePhpClass } from "./php-ast-helpers.ts";
 
 type Node = Parser.SyntaxNode;
 type RouteAttribute = { path: string; name?: string; methods: string[] };
@@ -41,12 +41,7 @@ function readAttribute(node: Node): RouteAttribute | undefined {
   if (path === undefined || (nameNode && nameNode.type !== "null" && name === undefined)) return undefined;
 
   const methodNode = fields.get("methods");
-  const values = methodNode?.type === "array_creation_expression"
-    ? children(methodNode).map(item => {
-        const parts = children(item);
-        return parts.length === 1 ? literal(parts[0]) : undefined;
-      })
-    : methodNode ? [literal(methodNode)] : [];
+  const values = phpStringArray(methodNode);
   if (!values.every((value): value is string => value !== undefined && /^[a-z][a-z-]*$/i.test(value))) return undefined;
   return { path, name, methods: values.map(value => value.toUpperCase()) };
 }
@@ -65,15 +60,7 @@ export function visitSymfonyRoutes(
 ): void {
   for (const { namespace, statements } of phpSections(root)) {
     const imports = importsFor(statements);
-    const resolveClass: ResolveClass = name => {
-      if (name.startsWith("\\")) return name.slice(1);
-      const [head, ...tail] = name.split("\\");
-      const key = head!.toLowerCase();
-      if (key === "namespace" && tail.length) return [namespace, ...tail].filter(Boolean).join("\\");
-      if (!imports.has(key)) return [namespace, name].filter(Boolean).join("\\");
-      const imported = imports.get(key);
-      return imported ? [imported, ...tail].join("\\") : undefined;
-    };
+    const resolveClass: ResolveClass = name => resolvePhpClass(name, namespace, imports);
 
     for (const node of statements) {
       signal?.throwIfAborted();

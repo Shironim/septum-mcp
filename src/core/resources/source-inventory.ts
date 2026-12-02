@@ -22,6 +22,7 @@ export function scanSourceFiles(root: string, options: ScanOptions = {}): Source
   const directory = resolve(options.directory ?? root);
   if (!contained(directory, root)) throw new Error(`Source directory escapes workspace: ${directory}`);
   const files: string[] = [];
+  let realRoot = root;
   const walk = (dir: string) => {
     options.signal?.throwIfAborted();
     let entries;
@@ -36,13 +37,14 @@ export function scanSourceFiles(root: string, options: ScanOptions = {}): Source
       else if (entry.isSymbolicLink()) {
         try {
           const target = realpathSync(file);
-          if (contained(target, realpathSync(root)) && statSync(target).isFile() && getLanguageCapability(target)) files.push(file);
+          if (contained(target, realRoot) && statSync(target).isFile() && getLanguageCapability(target)) files.push(file);
         } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       } else if (entry.isFile() && getLanguageCapability(file)) files.push(file);
     }
   };
   try {
-    if (!contained(realpathSync(directory), realpathSync(root))) throw new Error(`Source directory escapes workspace: ${directory}`);
+    realRoot = realpathSync(root);
+    if (!contained(realpathSync(directory), realRoot)) throw new Error(`Source directory escapes workspace: ${directory}`);
     if (!lstatSync(directory).isDirectory()) return { root, files };
     walk(directory);
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

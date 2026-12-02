@@ -11,6 +11,7 @@ import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { RESOLVER_REVISION } from "../resolver/import-resolver.ts";
 import { assertPathContained } from "../resolver/path-resolver.ts";
 import { collectSourceSkips, readSourceFile, SOURCE_READ_REVISION } from "../resources/source-files.ts";
+import { getCachedLineOffsets } from "./source-slice-io.ts";
 import { symbolTargetId } from "./symbol-evidence.ts";
 
 export const CONTEXT_POLICY = "referenced-typescript-declarations/v4";
@@ -111,10 +112,7 @@ function addSymbolSourceItem(
   reason: SourceItem["reason"],
   depth = 0
 ) {
-  const starts = [0];
-  const ends: number[] = [];
-  for (const match of source.matchAll(/\r\n|\n|\r/g)) { ends.push(match.index!); starts.push(match.index! + match[0].length); }
-  ends.push(source.length);
+  const { lineStarts: starts, lineEnds: ends } = getCachedLineOffsets(state, path, source);
   if (symbol.line_start < 1 || symbol.line_end < symbol.line_start || symbol.line_end > starts.length) {
     addContextDiagnostic(state, "invalid_indexed_span", path);
     return;

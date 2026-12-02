@@ -314,7 +314,7 @@ export class DependencyRepository implements DependencyQueryStore {
     `;
     const params: any[] = [];
     if (domain) {
-      sql += ` WHERE LOWER(dom.name) = LOWER(?) AND `;
+      sql += ` WHERE dom.name = ? AND `;
       params.push(domain);
     } else {
       sql += ` WHERE `;
@@ -344,13 +344,13 @@ export class DependencyRepository implements DependencyQueryStore {
     `;
     const params: any[] = [];
     if (domain) {
-      sql += ` WHERE LOWER(dom.name) = LOWER(?) AND `;
+      sql += ` WHERE dom.name = ? AND `;
       params.push(domain);
     } else {
       sql += ` WHERE `;
     }
-    sql += ` (s.name = ? OR s.name = ? OR s.name LIKE ? OR s.name LIKE ?) `;
-    params.push(trimmed, container, `${container}::%`, `%::${container}`);
+    sql += ` (s.name = ? OR s.name = ? OR s.leaf_name = ? OR s.name LIKE ?) `;
+    params.push(trimmed, container, container, `${container}::%`);
     return this.db.query<any, any[]>(sql).all(...params);
   }
 
@@ -428,19 +428,32 @@ export class DependencyRepository implements DependencyQueryStore {
     path: string;
   }> {
     if (filePaths.length === 0) return [];
-    const placeholders = filePaths.map(() => "?").join(",");
-    return this.db
-      .query<
-        { name: string; kind: string; signature: string; line_start: number; line_end: number; path: string },
-        string[]
-      >(
-        `SELECT s.name, s.kind, s.signature, s.line_start, s.line_end, f.path
-         FROM symbols s
-         JOIN files f ON s.file_id = f.id
-         WHERE f.path IN (${placeholders})
-         ORDER BY (s.line_end - s.line_start) ASC`
-      )
-      .all(...filePaths);
+    const results: Array<{
+      name: string;
+      kind: string;
+      signature: string;
+      line_start: number;
+      line_end: number;
+      path: string;
+    }> = [];
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < filePaths.length; i += CHUNK_SIZE) {
+      const chunk = filePaths.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = this.db
+        .query<
+          { name: string; kind: string; signature: string; line_start: number; line_end: number; path: string },
+          string[]
+        >(
+          `SELECT s.name, s.kind, s.signature, s.line_start, s.line_end, f.path
+           FROM symbols s
+           JOIN files f ON s.file_id = f.id
+           WHERE f.path IN (${placeholders})`
+        )
+        .all(...chunk);
+      results.push(...rows);
+    }
+    return results.sort((a, b) => (a.line_end - a.line_start) - (b.line_end - b.line_start));
   }
 
   public findFileSymbolNames(cleanPath: string): string[] {

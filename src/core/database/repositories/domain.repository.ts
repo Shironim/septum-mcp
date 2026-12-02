@@ -135,7 +135,7 @@ export class DomainRepository {
 
   public getDomainByName(name: string): DomainRecord | null {
     return this.db
-      .query<DomainRecord, [string]>("SELECT * FROM domains WHERE LOWER(name) = LOWER(?)")
+      .query<DomainRecord, [string]>("SELECT * FROM domains WHERE name = ?")
       .get(name.trim());
   }
 

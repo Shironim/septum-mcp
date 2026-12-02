@@ -49,3 +49,28 @@ export function importsFor(statements: Node[]): Map<string, string | null> {
   }
   return imports;
 }
+
+export function resolvePhpClass(
+  name: string,
+  namespace: string,
+  imports: ReadonlyMap<string, string | null>
+): string | undefined {
+  if (name.startsWith("\\")) return name.slice(1);
+  const [head, ...tail] = name.split("\\");
+  const key = head!.toLowerCase();
+  if (key === "namespace" && tail.length) return [namespace, ...tail].filter(Boolean).join("\\");
+  if (!imports.has(key)) return [namespace, name].filter(Boolean).join("\\");
+  const imported = imports.get(key);
+  return imported ? [imported, ...tail].join("\\") : undefined;
+}
+
+export function phpStringArray(node?: Node): Array<string | undefined> {
+  if (!node) return [];
+  if (node.type === "array_creation_expression") {
+    return children(node).map(item => {
+      const parts = children(item);
+      return parts.length === 1 ? literal(parts[0]) : undefined;
+    });
+  }
+  return [literal(node)];
+}

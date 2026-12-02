@@ -3,7 +3,7 @@ import ts from "typescript";
 import type { ExecutionChainNode } from "../../../types/index.ts";
 import { listSourceFiles, type SourceInventory } from "../../resources/source-inventory.ts";
 import { probeSourcePath, readOptionalSourceFile } from "../../resources/source-files.ts";
-import { hasPackageJsonDependency } from "./manifest-helpers.ts";
+import { hasEntrypointImport, hasPackageJsonDependency } from "./manifest-helpers.ts";
 import type { SemanticSliceExtractor, VerticalSliceCandidate } from "./semantic-extractor.interface.ts";
 import { lineOf, literal, TypeScriptBindings, visitRouteCalls } from "./typescript-bindings.ts";
 import { routeContext } from "./typescript-route-context.ts";
@@ -31,14 +31,7 @@ export class HonoSemanticExtractor implements SemanticSliceExtractor {
 
   public canHandle(projectRoot: string, framework?: string): boolean {
     if (framework === "hono") return true;
-    if (hasPackageJsonDependency(projectRoot, ["hono"])) return true;
-    for (const entry of ["src/index.ts", "src/app.ts", "index.ts", "app.ts", "src/server.ts"]) {
-      const file = path.join(projectRoot, entry);
-      if (probeSourcePath(file) === "file" && /(?:from\s*|require\(\s*)['"]hono['"]/.test(readOptionalSourceFile(file))) {
-        return true;
-      }
-    }
-    return false;
+    return hasPackageJsonDependency(projectRoot, ["hono"]) || hasEntrypointImport(projectRoot, "hono");
   }
 
   public async extractSlices(

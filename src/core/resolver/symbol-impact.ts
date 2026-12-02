@@ -70,12 +70,13 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
           { noLib: true, noResolve: true },
           host
         ).getTypeChecker();
+        const importResolver = new ImportResolver(options.workspaceRoot!, [], { batchCache: true });
 
         for (const { file, source } of tsCallerEntries) {
           const bindings = new Set<ts.Symbol>();
           for (const statement of source.statements) {
             if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
-            const resolution = new ImportResolver(options.workspaceRoot!).resolve(statement.moduleSpecifier.text, file);
+            const resolution = importResolver.resolve(statement.moduleSpecifier.text, file);
             const hitsDefiningOrBarrel = resolution.status === "resolved" && resolution.targets.some(target => target.files.some(path => {
               if (definingFiles.has(path)) return true;
               if (/\/index\.[cm]?[jt]sx?$/.test(path)) {
@@ -256,9 +257,9 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
                 `(?:^|[^.\\w$:])\\b(?:${Array.from(directAliases).map(escapeRegExp).join("|")})\\s*\\(`
               )
             : null;
+        const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
+        if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
         try {
-          const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
-          if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
           if (probeSourcePath(fullPath) === "file") {
             const content = readSourceFile(fullPath);
             const lines = content.split(/\r?\n/);
@@ -300,7 +301,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
             }
           }
         } catch {
-          // Ignore read errors
+          // Ignore non-containment read errors (e.g. ENOENT, oversized files)
         }
       }
     }
@@ -339,9 +340,9 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
 
     // Same-file call-site scan (outside target symbol's own line_start..line_end)
     for (const filePath of definingFiles) {
+      const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
+      if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
       try {
-        const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
-        if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
         if (probeSourcePath(fullPath) !== "file") continue;
         const content = readSourceFile(fullPath);
         const lines = content.split(/\r?\n/);
@@ -385,7 +386,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
           }
         }
       } catch {
-        // Ignore read errors
+        // Ignore non-containment read errors
       }
     }
 
@@ -393,9 +394,9 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
     const explicitCallerSet = new Set(uniqueCallerFiles);
     for (const filePath of implicitPackageFiles) {
       if (explicitCallerSet.has(filePath)) continue;
+      const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
+      if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
       try {
-        const fullPath = options.workspaceRoot ? resolve(options.workspaceRoot, filePath) : filePath;
-        if (options.workspaceRoot) assertPathContained(fullPath, options.workspaceRoot, "Inbound caller source");
         if (probeSourcePath(fullPath) !== "file") continue;
         const content = readSourceFile(fullPath);
         if (!containerWordRegex.test(content)) continue;
@@ -440,7 +441,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
           }
         }
       } catch {
-        // Ignore read errors
+        // Ignore non-containment read errors
       }
     }
 

@@ -9,25 +9,6 @@ import type {
   SymbolSelectionOptions,
 } from "../../../types/index.ts";
 
-const SQL_KEYWORD_BLACKLIST = new Set([
-  "VALUES",
-  "WHERE",
-  "SELECT",
-  "FROM",
-  "JOIN",
-  "LIKE",
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-]);
-
-function stripCommentsAndStrings(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\/\/.*$/gm, " ")
-    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
-}
-
 export function computeSymbolLeafName(name: string): string {
   const trimmed = name.trim().replace(/\(\)$/, "");
   return trimmed.split(/::|->|[.#/\\]/).pop() ?? trimmed;
@@ -102,13 +83,20 @@ export class SymbolRepository {
              f.size_bytes AS f_size_bytes, f.last_scanned_at AS f_last_scanned_at
       FROM symbols s
       JOIN files f ON s.file_id = f.id
-      WHERE (s.name = ? OR s.name LIKE ? OR s.name LIKE ?)
+      WHERE (s.name = ? OR s.leaf_name = ?)
         AND s.kind IN ('class', 'interface', 'trait', 'enum')
-      LIMIT 10
+      LIMIT 30
     `;
     const rows = this.db
-      .query<any, [string, string, string]>(symbolQuery)
-      .all(containerName, `%\\${containerName}`, `%/${containerName}`);
+      .query<any, [string, string]>(symbolQuery)
+      .all(containerName, containerName)
+      .filter(
+        (r) =>
+          r.name === containerName ||
+          r.name.endsWith(`\\${containerName}`) ||
+          r.name.endsWith(`/${containerName}`)
+      )
+      .slice(0, 10);
 
     if (rows.length > 0) {
       return rows.map((r) => ({

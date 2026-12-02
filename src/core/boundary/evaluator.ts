@@ -6,11 +6,14 @@ import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import { ConfigLoader } from "../config/loader.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
+import { ImportResolver } from "../resolver/import-resolver.ts";
 import { matchesSimpleGlob } from "../parser/extractors/base.ts";
 import { assertUniqueDomainRoots } from "../config/domain-ownership.ts";
 
+const cycleCanonicalByViolation = new WeakMap<BoundaryViolation, string>();
+
 function dependencyKey(file: string, line: number, target: string, statement: string): string {
-  return JSON.stringify([file, line, target, statement]);
+  return `${file}\0${line}\0${target}\0${statement}`;
 }
 
 function indexedDependencyKey(dependency: IndexedDependency): string {
@@ -94,19 +97,12 @@ export class BoundaryEvaluator {
             undefined, // no relevantFiles filter — capture all pre-existing cycles
             resolutions
           );
-          // Normalize cycle messages to a rotation-agnostic canonical form:
-          // extract the node list, sort it, then join. This handles DFS start-node differences.
-          const extractCycleNodeSet = (msg: string): string => {
-            const match = /detected: (.+)\.$/.exec(msg);
-            if (!match) return msg;
-            // "a -> b -> a" → split, dedupe, sort
-            const nodes = match[1]!.split(" -> ").filter((n, i, arr) => !(i === arr.length - 1 && n === arr[0]));
-            return nodes.sort().join(",");
-          };
-          const baselineCanonicals = new Set(baselineCycles.map((c) => extractCycleNodeSet(c.message)));
+          const canonicalKey = (v: BoundaryViolation): string =>
+            cycleCanonicalByViolation.get(v) ?? v.message;
+          const baselineCanonicals = new Set(baselineCycles.map(canonicalKey));
 
           for (const cycle of detectedCycles) {
-            if (baselineCanonicals.has(extractCycleNodeSet(cycle.message))) {
+            if (baselineCanonicals.has(canonicalKey(cycle))) {
               cycle.pre_existing = true;
             }
             violations.push(cycle);
@@ -250,11 +246,18 @@ export class BoundaryEvaluator {
       if (!statement) return false;
       return /^\s*(?:import|export)\s+type\b/.test(statement.trim());
     };
+    const indexedWorkspaceRoot = this.repo?.getMeta?.("workspace_root");
+    const batchImportResolver = indexedWorkspaceRoot
+      ? new ImportResolver(
+          this.resolver.getProjectRoot(),
+          this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [],
+          { batchCache: true }
+        )
+      : undefined;
 
     for (const dep of allDependencies) {
-      const indexed = this.repo?.getMeta?.("workspace_root");
       const resolution = resolutions?.get(indexedDependencyKey(dep)) ??
-        (indexed ? this.resolver.resolveImport(dep.target, dep.source_file, dep.statement) : undefined);
+        (batchImportResolver ? batchImportResolver.resolve(dep.target, dep.source_file, dep.statement) : undefined);
       if (resolution) {
         if (resolution.status !== "resolved" || resolution.coverage === "conditional") continue;
       } else if (dep.is_external) continue;
@@ -359,7 +362,7 @@ export class BoundaryEvaluator {
                   const secondNode = cycleNodes[1] ?? nextNode;
                   const firstEdge = graph.get(firstNode)?.get(secondNode) ?? edgeMeta;
                   const cycleDisplay = [...cycleNodes, cycleNodes[0]].join(" -> ");
-                  violations.push({
+                  const violation: BoundaryViolation = {
                     file: firstEdge.file,
                     line: firstEdge.line,
                     source_domain: firstEdge.source_domain,
@@ -367,7 +370,9 @@ export class BoundaryEvaluator {
                     imported_target: firstEdge.target,
                     rule: "circular_dependency",
                     message: `Circular ${kindLabel} dependency detected: ${cycleDisplay}.`,
-                  });
+                  };
+                  cycleCanonicalByViolation.set(violation, [...cycleNodes].sort().join(","));
+                  violations.push(violation);
                 }
               }
             }

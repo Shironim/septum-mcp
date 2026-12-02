@@ -57,16 +57,6 @@ export interface DomainConfig {
   description?: string;
 }
 
-export interface CheckBoundaryArgs {
-  file_path?: string;
-  file_paths?: string[];
-  proposed_imports?: string[];
-  scope?: "file" | "all" | "staged" | "domain";
-  domain?: string;
-  format?: "json" | "text";
-  workspace_path?: string;
-}
-
 export interface DomainRecord {
   id: number;
   name: string;

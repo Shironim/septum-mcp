@@ -17,3 +17,15 @@ export class WorkspaceBusyError extends SeptumError {
     super("SERVER_BUSY", message);
   }
 }
+
+export class SyncConflictError extends SeptumError {
+  constructor(message: string) {
+    super("SYNC_CONFLICT", message);
+  }
+}
+
+export class PathContainmentError extends SeptumError {
+  constructor(message = "outside_workspace") {
+    super("OUTSIDE_WORKSPACE", message);
+  }
+}
