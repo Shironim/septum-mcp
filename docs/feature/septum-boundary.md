@@ -6,12 +6,12 @@ Boundary analysis applies configured domain rules to statically resolved imports
 
 | Rule | Trigger |
 | --- | --- |
-| `forbidden_dependency` | Resolved target domain occurs in the source domain's forbidden list |
-| `disallowed_dependency` | In strict mode, a cross-domain target is absent from the source domain's allowed list |
-| `circular_dependency` | DFS finds a cycle in the constructed domain or file import graph |
+| `forbidden_dependency` | Resolved target domain occurs in the source domain's forbidden list (evaluated via shared `policy.ts` SSOT) |
+| `disallowed_dependency` | In strict mode, a cross-domain target is absent from the source domain's allowed list (evaluated via shared `policy.ts` SSOT) |
+| `circular_dependency` | Iterative Tarjan SCC (`findStronglyConnectedComponents`) finds a multi-node cycle in the constructed domain or file import graph |
 | `unmapped_domain` | A proposal source has no registered domain, or a strict check resolves an internal file outside all registered roots |
 
-Forbidden checks apply in both warn and strict modes. Same-domain imports do not require allowlist membership. Cycle analysis excludes recognized type-only imports; domain-cycle construction also excludes the virtual `root` aggregator. These are graph checks over available resolved evidence, not a proof of all runtime cycles.
+Forbidden checks apply in both warn and strict modes through `evaluateDomainEdgePolicy` in [policy.ts](../../src/core/boundary/policy.ts). Same-domain imports do not require allowlist membership. Cycle analysis uses iterative $O(V + E)$ Tarjan SCC and `findRepresentativeCycleInScc(scc, adj, preferredStart)` from [graph-analysis.ts](../../src/core/resolver/graph-analysis.ts) to avoid stack overflows on deep graphs; when a strongly connected component contains extra members beyond the representative closed loop (`scc.length > cycleNodes.length`), the full SCC membership is reported in the diagnostic. Cycle construction excludes recognized type-only imports (`isTypeOnlyImport`), and domain-cycle construction excludes the virtual `root` aggregator. Staged audits skip duplicate domain resolution by passing precomputed `ImportResolution` objects and enabling `ModuleResolver` `{ batchCache: true }`. Workspace-contained static asset imports (`status: "asset"`) are accounted as resolved via `isAccountedResolutionStatus` and do not inflate `unresolved` warnings. These are graph checks over available resolved evidence, not a proof of all runtime cycles.
 
 **Unmapped targets:** In `strict` mode, if a mapped source imports a real internal workspace file that resolves outside all declared domain roots, the evaluator reports `unmapped_domain` (`target_domain: "unmapped"`). In `warn` mode, unmapped targets are not rejected directly (though incomplete-resolution guards can still return `unknown`).
 
@@ -56,7 +56,7 @@ The MCP handler requires completed workspace synchronization:
 | `unknown` | Analysis could not complete reliably (missing/running/error sync, relevant skipped files, or unsupported sources) |
 
 - **Incomplete evidence:** Stale sources and unresolved import relationships emit diagnostics with up to ten examples, returned/omitted counts, reason counts, and a recovery hint. Missing target indexing, conditional resolution, unsupported/ambiguous resolution, and stale evidence remain uncertainty (`unknown` is not approval).
-- **Response fields:** Normal results include `status`, `scope`, `enforcement_mode`, `total_violations` and `violations`. File batches also include per-file `results`. Domain and workspace audits include the number of loaded domain policies in `total_domains_checked`. A domain filter selects violations touching that domain. Staged results report the staged file count in `total_checked`.
+- **Response fields:** Normal results include `status`, `scope`, `enforcement_mode`, `total_violations` and `violations`. File batches also include per-file `results`. Domain and workspace (`scope: "all"`) audits include the number of loaded domain policies in `total_domains_checked`, plus `unclassified_folders` and `classified_folders` visibility when uncovered workspace folders exist. A domain filter selects violations touching that domain. Staged results report the staged file count in `total_checked`.
 - **Early results and errors:** An incomplete check may return a shorter payload with sync state, skipped files, unsupported files, or resolution diagnostics. Validation and operational failures can return MCP errors. Read `status` before using counts or scope-specific fields.
 
 ## CLI behavior differs from MCP
@@ -75,10 +75,10 @@ Unsupported/skipped source or operational errors can also fail `septum check`. "
 
 ## Implementation and regression evidence
 
-- [Rule evaluator](../../src/core/boundary/evaluator.ts), [audit core](../../src/core/boundary/audit.ts), [MCP boundary handler](../../src/mcp/tools/boundary.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
-- [Frozen-index audit](../../src/core/boundary/staged-auditor.ts), [CLI check](../../src/cli/commands/check.ts)
+- [Edge policy SSOT](../../src/core/boundary/policy.ts), [Rule evaluator](../../src/core/boundary/evaluator.ts), [audit core](../../src/core/boundary/audit.ts), [MCP boundary handler](../../src/mcp/tools/boundary.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
+- [Frozen-index audit](../../src/core/boundary/staged-auditor.ts), [Tarjan SCC graph analysis](../../src/core/resolver/graph-analysis.ts), [CLI check](../../src/cli/commands/check.ts)
 - [Input validation](../../src/mcp/schemas/boundary.ts)
-- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
+- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [Tarjan SCC & strategy tests](../../tests/unit/roadmap34-refactor.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
 
 
 Workspace and domain audits reuse one set of indexed dependencies, import resolutions, and source freshness observations for their verdict and diagnostics. Freshness checks also cover in-scope indexed files without imports. This evidence is collected for each audit and reflects the files observed during that collection.

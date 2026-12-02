@@ -1,5 +1,7 @@
 # septum_map
 
+Public actions are `catalog` (default), `register`, `sync` and `classify`.
+
 ## Catalog
 
 `action: "catalog"` is the default. The response uses `schema: "navigation/v1"` and provides navigation rather than source bodies or per-file declaration inventories.
@@ -8,7 +10,7 @@
 {"action":"catalog","workspace_path":"/path/to/project"}
 ```
 
-With no domain, file or archetype filter, the workspace view returns domain roots, file counts, dependency policies and domain-to-domain import edges. Its `files` array is empty. Static entrypoints have `evidence: "static_catalog"` and `runtime_verified: false`.
+With no domain, file or archetype filter, the workspace view returns domain roots (including `root_exists` and lifecycle `status`: `active`, `empty`, or `missing_root`), file counts, dependency policies, `workspace_revision` and domain-to-domain import edges. Its `files` array is empty unless `dependency_granularity: "file"` or filters are supplied. Static entrypoints have `evidence: "static_catalog"` and `runtime_verified: false`.
 
 ```json
 {"action":"catalog","domain":"orders","file_filter":"service","detail_level":"full"}
@@ -16,16 +18,18 @@ With no domain, file or archetype filter, the workspace view returns domain root
 
 A scoped view returns indexed file records with path, domain, archetype, symbol count and an anchor for subsequent symbol lookup. Domain matching is case-insensitive. `file_filter` is a case-insensitive path substring; `archetype_filter` is an exact archetype match.
 
-Files are sorted by static entrypoint membership, connection degree and path. Scoped dependencies use file paths, pre-filter candidate edges via `getScopedImportRelationships` before running `ImportResolver`, and can include incoming/outgoing edges to neighboring domains. A compact domain view without file/archetype filters omits intra-domain edges; full detail or narrower filters can expose them.
+Files are sorted by static entrypoint membership, connection degree and path. Scoped dependencies use file paths, pre-filter candidate edges via `getScopedImportRelationships` before running `ImportResolver`, and can include incoming/outgoing edges to neighboring domains. A compact domain view without file/archetype filters omits intra-domain edges; full detail or narrower filters can expose them. When `dependency_granularity: "file"` is passed, each file edge attaches `policy_status` (`allowed`, `forbidden`, `unconfigured`, or `self`) and an optional `violation_reason` evaluated through [edge policy evaluation](../../src/core/boundary/policy.ts). Default workspace-summary edges omit `policy_status` to keep the overview compact.
 
 | Input | Behavior |
 | --- | --- |
 | `detail_level` | `compact` by default (uses hierarchical `submodules` zoom-in for domains with >25 files); `full` expands navigation coverage |
+| `dependency_granularity` | `summary` (default) aggregates domain edges; `file` returns file-to-file edges enriched with `policy_status` |
 | `format` | `text` by default (token-efficient compact markdown summary); `json` returns the structured `navigation/v1` payload |
 | `file_limit` | 1–100; default 40 compact (15 preview files when `submodules` zoom-in is active) or 100 full |
 | `file_offset` | Nonnegative offset into sorted matching files |
 | `include_evidence` | Requires a file filter matching exactly one indexed file |
 | `include_capabilities` | Adds parser and semantic-adapter capability metadata |
+| `include_analysis` | Opt-in static graph health report: `domain_cycles` and `file_cycles` via iterative Tarjan SCC plus `orphan_files` (static-import only) |
 
 For large domains (>25 files) queried in `compact` mode without `file_filter`, `archetype_filter`, or explicit pagination, `septum_map` returns a `submodules` array grouped by first-level subdirectories under the domain root (each with `path`, `name`, `file_count`, and up to 3 `top_anchors`), caps preview `files` at 15, aggregates cross-domain `dependencies` by submodule/domain (up to 30 groups instead of raw file-to-file edges), and suggests a `file_filter` zoom-in in `next`. Built-in archetype detection also classifies non-MVC structural modules (`config`, `parser`, `resolver`, `pipeline`, `server`).
 
@@ -33,7 +37,21 @@ Dependency edges are capped at 100 (or 30 during submodule zoom-in) and entrypoi
 
 Evidence mode adds up to 20 raw import relationships originating in the selected file, evidence accounting and up to five unresolved examples. It does not turn imports into calls.
 
-`health` includes sync state, slice-dirty status, unresolved relationship counts, unsupported/skipped counts and bounded reasons. Its coverage remains partial. Unknown domains return `not_found` and available-domain suggestions. An uninitialized workspace is handled by the server's unindexed diagnostic path.
+`health` includes sync state, slice-dirty status, unresolved relationship counts (excluding static `asset` imports), unsupported/skipped counts, coverage accounting (`unclassified_file_count`, `unclassified_folders`, `classified_folders`) and bounded reasons. Confirmed folder labels remove those folders from `unclassified_folders` without hiding them from inventory. Unknown domains return `not_found` and available-domain suggestions. An uninitialized workspace is handled by the server's unindexed diagnostic path.
+
+## Synchronization and Folder Classification
+
+```json
+{"action":"sync","verify_content":true,"prune_empty":false}
+```
+
+`action: "sync"` runs workspace synchronization (`verify_content`, `rebuild`, `prune_empty`) and returns `workspace_revision`, `index_status` and `ingestion_metrics`. Passing `prune_empty: true` removes empty registered domains (whose `status` is `empty`) and cleans dangling references from remaining domain allowlists/forbidlists, reporting removed names in `pruned_domains`.
+
+```json
+{"action":"classify","folder_path":"scripts","label":"tooling","note":"Build and release automation"}
+```
+
+`action: "classify"` persists or removes (`remove: true`) a user-confirmed label in SQLite (`settings.folder_labels`) for a non-domain folder reported under `unclassified_folders` (default excludes `test/**`, `__tests__/**`, `e2e/**`, `playwright/**`). Labeling does not create a domain or mutate existing domain policies.
 
 ## Registration
 
@@ -65,9 +83,10 @@ Discovery uses filesystem layout and project manifests to infer language, framew
 
 ## Implementation and regression evidence
 
-- [Navigation builder](../../src/core/discovery/navigation.ts), [map tool handler](../../src/mcp/tools/map.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
+- [Navigation builder](../../src/core/discovery/navigation.ts), [graph health analysis](../../src/core/resolver/graph-analysis.ts), [edge policy SSOT](../../src/core/boundary/policy.ts)
+- [Folder classification](../../src/core/config/folder-classification.ts), [map tool handler](../../src/mcp/tools/map.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
 - [Domain registration](../../src/core/config/domain-registration.ts), [policy file writes](../../src/core/config/loader.ts)
 - [Topology discovery](../../src/core/discovery/topology-detector.ts)
-- [Navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
+- [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
 
 These paths describe source and test ownership; a linked test file is not a claim that every discovery layout or live installation was exercised.

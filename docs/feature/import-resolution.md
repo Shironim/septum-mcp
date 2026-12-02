@@ -1,12 +1,12 @@
 # Static import resolution
 
-`ImportResolver` maps an extracted import to local files/packages, a declared external dependency, or an explicit uncertainty. Resolver revision `5` adds bounded Python manifest ownership, Go workspaces/replacements, Ruby requires, Rust modules/Cargo paths, and local Java/C# source resolution.
+`ImportResolver` maps an extracted import to local files/packages, a declared external dependency, a workspace-contained static asset, or an explicit uncertainty via `LANGUAGE_STRATEGIES` dispatch (`src/core/resolver/languages/`). Resolver revision `6` adds static asset classification (`status: "asset"`) and extracts PHP (`languages/php.ts`) and TypeScript/JavaScript (`languages/typescript.ts`) into dedicated strategy modules alongside Python, Go, Ruby, Rust, Java, and C#.
 
 ## Shared contract
 
-Results contain `status`, `reason`, `targets`, `coverage`, resolver/configuration revisions and the source file/target. Status is one of `resolved`, `external`, `unresolved`, `ambiguous` or `unsupported`. Targets are file records or package records containing multiple files. Coverage remains `partial`, or `conditional` when configuration can change the selected file set.
+Results contain `status`, `reason`, `targets`, `coverage`, resolver/configuration revisions and the source file/target. Status is one of `resolved`, `external`, `asset`, `unresolved`, `ambiguous` or `unsupported`. Targets are file records or package records containing multiple files. Coverage remains `partial`, or `conditional` when configuration can change the selected file set.
 
-`external` describes supported platform imports or manifest-declared distributions. It does not establish that a package is installed or loadable. `resolved` describes selected static source; it does not prove runtime dispatch. Boundary consumers treat conditional resolution as incomplete.
+`external` describes supported platform imports or manifest-declared distributions. It does not establish that a package is installed or loadable. `asset` identifies relative or workspace-contained non-code assets matching `STATIC_ASSET_EXTENSIONS` (for example CSS, images, fonts, audio, video, or JSON/Markdown assets on disk); consumers account for `resolved`, `external`, and `asset` via `isAccountedResolutionStatus` instead of flagging static assets as `unresolved` gaps. `resolved` describes selected static source; it does not prove runtime dispatch. Boundary consumers treat conditional resolution as incomplete.
 
 The resolver accepts the extracted statement in addition to the target/source. Repository relationships, staged audits and hook checks preserve this statement, which distinguishes Ruby `require` from `require_relative` and managed-language aliases/static imports. Raw proposal callers can supply a supported full Ruby/Java/C# statement when its syntax is needed for interpretation.
 
@@ -37,14 +37,15 @@ Go workspace members and local replacements must remain inside the selected Sept
 
 Watchers reconcile on supported interpretation-input changes. The same input predicate materializes manifests/project files in frozen Git-index snapshots and broadens staged analysis when their bytes change. This includes requirements/lockfiles, Gemfile, Cargo/go files, Maven/Gradle and C# project inputs. Unsupported dynamic includes or build outputs are not generated on the user's behalf.
 
-Within a single batch evidence collection (`collectImportEvidence`), `ImportResolver` enables an ephemeral `batchCache` that reuses filesystem probes, manifest reads, JSON parses, and parsed Python manifest/lockfile dependencies (`pyproject.toml`, `poetry.lock`, etc.) and pre-computes longest-prefix domain roots. This cache is discarded immediately when the call returns; there is no cross-request retained resolution cache. Java/C# source scans are bounded but can inspect multiple files per import, and large-project latency across all languages has not been exhaustively benchmarked by the regression suite.
+Within a single batch evidence collection (`collectImportEvidence`) or frozen-index staged audit (`auditStagedFiles`), `ImportResolver` and `ModuleResolver` support an ephemeral `batchCache` that reuses filesystem probes, manifest reads, JSON parses, domain root sorting/uniqueness validation, and parsed Python manifest/lockfile dependencies (`pyproject.toml`, `poetry.lock`, etc.). This cache is discarded immediately when the call returns; there is no cross-request retained resolution cache. During ingestion (`runSync` and JIT `ingestFile`), `Pipeline` populates `dependencies.resolved_target_file` for resolved internal imports (including syntactic `is_external` tsconfig aliases and workspace packages), enabling `buildScopedImportRelationships` to query incoming and outgoing edges via `idx_dependencies_resolved_target` (`getDependenciesBySourceOrResolvedTarget` + `getNullResolvedInternalDependencies`) instead of full-table scans. Java/C# source scans are bounded but can inspect multiple files per import, and large-project latency across all languages has not been exhaustively benchmarked by the regression suite.
 
 ## Verification owners
 
 - [Main dispatcher and content identity](../../src/core/resolver/import-resolver.ts)
-- [Language resolvers](../../src/core/resolver/languages/)
+- [Language strategy modules (`php.ts`, `typescript.ts`, `shared.ts`, etc.)](../../src/core/resolver/languages/)
+- [Indexed dependency pre-filtering](../../src/core/resolver/dependency-analysis.ts)
 - [Interpretation inputs](../../src/core/resolver/interpretation-inputs.ts)
 - [Multilanguage resolution and consumer tests](../../tests/unit/multilanguage-import-resolver.test.ts)
-- [Existing import regression suite](../../tests/unit/import-resolution.test.ts), [input lifecycle](../../tests/unit/resolution-input-lifecycle.test.ts)
+- [Existing import regression suite](../../tests/unit/import-resolution.test.ts), [input lifecycle](../../tests/unit/resolution-input-lifecycle.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [strategy & cycle unification tests](../../tests/unit/roadmap34-refactor.test.ts)
 
 The multilanguage suite exercises source resolution through ingestion, map, call-graph targets, workspace/staged boundary decisions, manifest-only changes and watcher reconciliation. It also verifies that the new implementation files parse with Septum's shipped TypeScript grammar. These local fixtures do not certify arbitrary real-world build systems or installed-server parity.

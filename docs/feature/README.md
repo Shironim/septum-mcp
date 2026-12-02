@@ -1,6 +1,6 @@
 # Septum MCP: implemented features
 
-This directory documents implemented behavior, tool contracts, and known limitations for version `0.5.4` ([package.json](../../package.json)). Installed binaries or running MCP processes may differ if built from another revision.
+This directory documents implemented behavior, tool contracts, and known limitations for version `0.6.0` ([package.json](../../package.json)). Installed binaries or running MCP processes may differ if built from another revision.
 
 Septum indexes selected source declarations, imports, domain ownership and static entrypoints in SQLite. The stdio server exposes five MCP tools (four analysis tools plus the `septum_app` UI entrypoint), five resources (plus one domain resource template) and five workflow prompts. CLI commands initialize and synchronize the index, summarize telemetry, audit boundaries and run hooks. The index describes static source evidence.
 
@@ -20,12 +20,13 @@ Septum indexes selected source declarations, imports, domain ownership and stati
 
 ## Entry points
 
-`bun run bin/septum.ts <command>` runs the checkout. The package also declares `septum` and `septum-mcp` executables. A compiled executable can be built through the package build script.
+`bun run bin/septum.ts <command>` runs the checkout, and `bun run build:lib` bundles the library entrypoint (`dist/index.js`, `dist/index.d.ts`) and CLI/MCP binary (`dist/septum.js`). The package also exposes `createSeptumEngine()` ([engine.ts](../../src/engine.ts)) for in-process programmatic usage without stdio transport and declares `septum` and `septum-mcp` executables pointing to `dist/septum.js`.
 
 | CLI command | Implemented behavior |
 | --- | --- |
 | `init` | Discover/configure the workspace, scaffold selected integrations and synchronize the index; `--force` regenerates Septum-owned artifacts |
-| `sync` | Synchronize source and static slice catalog; `--json` emits metrics |
+| `sync` | Synchronize source and static slice catalog; supports `--prune-empty` (remove empty domains) and `--json` |
+| `classify <path> <label>` | Confirm and store a label in SQLite for an unclassified non-domain folder; supports `--note`, `--remove` and `--json` |
 | `stats [workspace]` | Summarize recent MCP tool logs with optional `--json` output |
 | `check` | Synchronize and audit boundaries; supports `--strict`, `--staged` and `--json` |
 | `serve` | Start the stdio MCP server |

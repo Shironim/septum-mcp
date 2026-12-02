@@ -1,6 +1,6 @@
 # septum_symbol
 
-The public actions are `locate`, `context` and `impact`. `inspect` normalizes to `context`. Without an explicit action, context-related options select context; otherwise the default is locate.
+The public actions are `locate`, `context`, `impact` and `read_slice`. `inspect` normalizes to `context`. Without an explicit action, context-related options select context; otherwise the default is locate.
 
 Common selectors are `query` (alias `symbol`), `domain`, `file_path`, `symbol_ref`, `format` (`"text"` by default; `"json"` for structured payloads) and `workspace_path`. Use the reference returned for a particular declaration when names are ambiguous. A reference includes its indexed source identity; after index content changes, stale references are rejected.
 
@@ -70,6 +70,14 @@ The response separates `call_sites`, `runtime_imports`, `type_only_imports`, `im
 | Unknown | No symbol/dependency index evidence |
 
 `total_dependents` counts distinct affected files in `inbound_callers` (matching `affected_files_count`); it is not a complete count of runtime consumers.
+
+## Read Slice
+
+```json
+{"action":"read_slice","file_path":"src/orders/service.ts","start_line":1,"end_line":80,"expected_content_hash":"..."}
+```
+
+`read_slice` reads bounded source lines by explicit `file_path` or `symbol_ref` (`start_line`/`end_line` or `source_start_line`/`source_end_line`, bounded by `source_line_limit` <= 200). When `expected_content_hash` is provided and mismatches the file on disk, it returns `STALE_SOURCE` status alongside the current `workspace_revision`.
 
 ## Evidence metadata
 
