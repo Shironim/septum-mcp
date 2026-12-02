@@ -28,8 +28,8 @@ export function normalizeHookEdit(payload: unknown, readCurrent: (target: string
     let content = readCurrent(target);
     for (const value of edits) {
       const edit = record(value);
-      const old = firstString(edit, ["old_string", "oldString", "TargetContent"]);
-      const next = firstString(edit, ["new_string", "newString", "ReplacementContent"]);
+      const old = firstString(edit, ["old_string", "oldString", "TargetContent", "Target", "target"]);
+      const next = firstString(edit, ["new_string", "newString", "ReplacementContent", "Replacement", "replacement"]);
       if (old === undefined || next === undefined) return { target, content: edits.map(value => firstString(record(value), ["new_string", "newString", "ReplacementContent"]) ?? "").join("\n"), coverage: "replacement_fragment" };
       content = replace(content, old, next, edit.replace_all === true || edit.replaceAll === true);
     }
@@ -37,7 +37,7 @@ export function normalizeHookEdit(payload: unknown, readCurrent: (target: string
   }
   const replacement = firstString(input, ["ReplacementContent", "new_string", "newString", "Replacement"]) ?? firstString(outer, ["ReplacementContent", "new_string", "newString", "Replacement"]);
   if (replacement === undefined) return;
-  const old = firstString(input, ["old_string", "oldString", "TargetContent"]) ?? firstString(outer, ["old_string", "oldString", "TargetContent"]);
+  const old = firstString(input, ["old_string", "oldString", "TargetContent", "Target", "target"]) ?? firstString(outer, ["old_string", "oldString", "TargetContent", "Target", "target"]);
   const replaceAll = input.replace_all === true || input.replaceAll === true || outer.replace_all === true || outer.replaceAll === true;
   return { target, content: old === undefined ? replacement : replace(readCurrent(target), old, replacement, replaceAll),
     coverage: old === undefined ? "replacement_fragment" : "complete_candidate" };

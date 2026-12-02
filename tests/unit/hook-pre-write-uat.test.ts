@@ -264,3 +264,98 @@ describe("UAT: septum hook pre-write OpenCode contract (--opencode)", () => {
     }
   });
 });
+
+describe("UAT: septum hook pre-write TSX & degraded parser resilience", () => {
+  it("reconstructs Antigravity Path/Target/Replacement edits on .tsx and allows non-import edits", () => {
+    const root = createHookWorkspace();
+    try {
+      const appPath = path.join(root, "src/billing/App.tsx");
+      fs.writeFileSync(
+        appPath,
+        'import { useState } from "react";\nimport { money } from "../shared/money";\nexport function App() {\n  const [tab, setTab] = useState("infrastructure");\n  return <div>{tab}:{money}</div>;\n}\n'
+      );
+
+      const allowRes = runPreWriteCli(
+        root,
+        JSON.stringify({
+          tool_input: {
+            Path: "src/billing/App.tsx",
+            Target: 'const [tab, setTab] = useState("infrastructure");',
+            Replacement: 'const [tab, setTab] = useState("source");',
+          },
+        })
+      );
+      expect(allowRes.status).toBe(0);
+      expect(JSON.parse(allowRes.stdout.trim())).toEqual({ decision: "ask" });
+
+      const blockRes = runPreWriteCli(
+        root,
+        JSON.stringify({
+          tool_input: {
+            Path: "src/billing/App.tsx",
+            Target: 'import { money } from "../shared/money";',
+            Replacement: 'import { money } from "../shared/money";\nimport { order } from "../orders/order";',
+          },
+        })
+      );
+      expect(blockRes.status).toBe(1);
+      expect(JSON.parse(blockRes.stdout.trim()).decision).toBe("deny");
+      expect(blockRes.stderr).toContain("OFFENDING IMPORT");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("allows non-import fragment and degraded-file edits, while blocking degraded import edits with diagnostics", () => {
+    const root = createHookWorkspace();
+    try {
+      const brokenTsx = path.join(root, "src/billing/Broken.tsx");
+      fs.writeFileSync(
+        brokenTsx,
+        'import {\n  money,\n} from "../shared/money";\nexport function Broken() {\n  const [tab] = useState("infrastructure");\n  return <div>{unclosed(</div>;\n}\n'
+      );
+
+      // Non-import replacement fragment (no Target) must be allowed without degraded parse block
+      const fragmentRes = runPreWriteCli(
+        root,
+        JSON.stringify({
+          tool_input: {
+            Path: "src/billing/Broken.tsx",
+            Replacement: 'const [tab] = useState("source");',
+          },
+        })
+      );
+      expect(fragmentRes.status).toBe(0);
+
+      // Full-file non-import edit on a file with syntax error elsewhere must be allowed
+      const fullNonImportRes = runPreWriteCli(
+        root,
+        JSON.stringify({
+          tool_input: {
+            Path: "src/billing/Broken.tsx",
+            Target: 'const [tab] = useState("infrastructure");',
+            Replacement: 'const [tab] = useState("source");',
+          },
+        })
+      );
+      expect(fullNonImportRes.status).toBe(0);
+
+      // Edit inside multi-line import on degraded file must still block AND include diagnostics
+      const importEditRes = runPreWriteCli(
+        root,
+        JSON.stringify({
+          tool_input: {
+            Path: "src/billing/Broken.tsx",
+            Target: '  money,',
+            Replacement: '  money,\n  extra,',
+          },
+        })
+      );
+      expect(importEditRes.status).toBe(1);
+      expect(importEditRes.stderr).toContain("parser status is degraded");
+      expect(importEditRes.stderr).toMatch(/syntax_recovery|parse_failed|extraction_failed/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

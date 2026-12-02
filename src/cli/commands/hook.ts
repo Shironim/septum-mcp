@@ -1,6 +1,6 @@
 import { normalizeApplyPatchEdits, normalizeHookEdit, type HookEdit } from "../hook-payload.ts";
 import { assertPathContained } from "../../core/resolver/path-resolver.ts";
-import { readSourceFile } from "../../core/resources/source-files.ts";
+import { probeSourcePath, readSourceFile } from "../../core/resources/source-files.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -98,6 +98,61 @@ function blockHook(db: SeptumDatabase | null, reason: string): never {
 
   // Exit code: 1 by default (Unix standard), or 2 for Claude Code / Cursor / Codex / OpenCode
   process.exit(configuredExitCode);
+}
+
+const IMPORT_STATEMENT_PATTERN =
+  /\b(?:import|require|require_relative|include|include_once|require_once|using|extern\s+crate)\b|^\s*(?:from\s+\S+\s+import|use\s+|mod\s+)|\bexport\b[^\n;]*\bfrom\b/m;
+
+function hasUnclosedImportHeader(lines: string[], fromIndex: number): boolean {
+  const minIndex = Math.max(0, fromIndex - 20);
+  for (let i = fromIndex - 1; i >= minIndex; i--) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (!trimmed) break;
+    if (/^\s*(?:import\b|export\s*(?:\*|\{|type\s*\{))/.test(line)) {
+      const span = lines.slice(i, fromIndex).join("\n");
+      return !/;\s*$/.test(span) && !/\bfrom\s+['"`][^'"`]+['"`]/.test(span);
+    }
+    if (trimmed.endsWith(";")) break;
+  }
+  return false;
+}
+
+/** Determine whether an edit modifies, adds, or removes import/export/require statements. */
+export function editTouchesImports(
+  previousContent: string | undefined,
+  nextContent: string,
+  coverage: HookEdit["coverage"]
+): boolean {
+  if (coverage === "replacement_fragment" || previousContent === undefined) {
+    return IMPORT_STATEMENT_PATTERN.test(nextContent);
+  }
+  if (previousContent === nextContent) return false;
+
+  const oldLines = previousContent.split(/\r?\n/);
+  const newLines = nextContent.split(/\r?\n/);
+  const minLen = Math.min(oldLines.length, newLines.length);
+
+  let prefix = 0;
+  while (prefix < minLen && oldLines[prefix] === newLines[prefix]) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const changedOld = oldLines.slice(prefix, oldLines.length - suffix).join("\n");
+  const changedNew = newLines.slice(prefix, newLines.length - suffix).join("\n");
+  if (IMPORT_STATEMENT_PATTERN.test(changedOld) || IMPORT_STATEMENT_PATTERN.test(changedNew)) {
+    return true;
+  }
+
+  return hasUnclosedImportHeader(oldLines, prefix) || hasUnclosedImportHeader(newLines, prefix);
 }
 
 function isAntigravityArtifactPath(resolvedTarget: string): boolean {
@@ -221,7 +276,22 @@ async function runPreWriteHook(): Promise<void> {
     if (content && sourceDomain) {
       const parsed = await astEngine.parseFile(targetFile, content);
       if (ASTParserEngine.isSourceFile(targetFile) && (parsed.status === "unsupported" || parsed.status === "degraded")) {
-        throw new Error(`Cannot reliably check imports in '${targetFile}': parser status is ${parsed.status}.`);
+        const fullTargetPath = path.resolve(targetBaseDir, edit.target);
+        const previousContent =
+          edit.coverage === "complete_candidate" && probeSourcePath(fullTargetPath) === "file"
+            ? readSourceFile(fullTargetPath)
+            : undefined;
+        if (editTouchesImports(previousContent, content, edit.coverage)) {
+          const diagnostics = parsed.diagnostics?.map((d) => `${d.code}: ${d.message}`).join("; ");
+          throw new Error(
+            `Cannot reliably check imports in '${targetFile}': parser status is ${parsed.status}${diagnostics ? ` (${diagnostics})` : ""}.`
+          );
+        }
+        if (parsed.dependencies.length === 0) {
+          lastEvaluated = "skipped_non_import_degraded";
+          lastCoverage = edit.coverage;
+          continue;
+        }
       }
 
       const proposedImports = parsed.dependencies.map((d) => d.target);
