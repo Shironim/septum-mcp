@@ -77,6 +77,19 @@ export const TABLE_STATEMENTS = [
     value TEXT NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   );`,
+
+  `CREATE TABLE IF NOT EXISTS boundary_snapshots (
+    snapshot_key TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    domain TEXT,
+    workspace_revision INTEGER NOT NULL DEFAULT 0,
+    enforcement_mode TEXT NOT NULL,
+    is_partial INTEGER NOT NULL DEFAULT 0,
+    partial_reasons_json TEXT NOT NULL DEFAULT '[]',
+    violations_json TEXT NOT NULL DEFAULT '[]',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL CHECK(created_at IS strftime('%Y-%m-%dT%H:%M:%SZ', created_at))
+  );`,
 ];
 
 export const INDEX_STATEMENTS = [
@@ -100,6 +113,7 @@ export const INDEX_STATEMENTS = [
 const DROP_ALL_TABLES = `
   DROP TABLE IF EXISTS environment_nodes;
   DROP TABLE IF EXISTS environment_topology;
+  DROP TABLE IF EXISTS boundary_snapshots;
   DROP TABLE IF EXISTS repo_meta;
   DROP TABLE IF EXISTS vertical_slices;
   DROP TABLE IF EXISTS dependencies;

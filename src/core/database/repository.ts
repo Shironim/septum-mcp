@@ -37,6 +37,7 @@ export type {
   VerticalSliceRecord,
 } from "../../types/index.ts";
 import { DependencyRepository } from "./repositories/dependency.repository.ts";
+import { BoundarySnapshotRepository } from "./repositories/boundary-snapshot.repository.ts";
 import { DomainRepository } from "./repositories/domain.repository.ts";
 import { FileRepository } from "./repositories/file.repository.ts";
 import { MetaRepository } from "./repositories/meta.repository.ts";
@@ -61,6 +62,7 @@ export class SeptumRepository {
   public readonly symbols: SymbolRepository;
   public readonly dependencies: DependencyRepository;
   public readonly meta: MetaRepository;
+  public readonly boundarySnapshots: BoundarySnapshotRepository;
 
   constructor(private db: Database) {
     this.domains = new DomainRepository(db);
@@ -68,6 +70,7 @@ export class SeptumRepository {
     this.symbols = new SymbolRepository(db);
     this.dependencies = new DependencyRepository(db);
     this.meta = new MetaRepository(db);
+    this.boundarySnapshots = new BoundarySnapshotRepository(db);
   }
 
   public runInTransaction<T>(fn: () => T, immediate = false): T {

@@ -18,6 +18,10 @@ import { evaluateDomainEdgePolicy } from "./policy.ts";
 
 const cycleCanonicalByViolation = new WeakMap<BoundaryViolation, string>();
 
+export function getCanonicalCycleKey(violation: BoundaryViolation): string | undefined {
+  return cycleCanonicalByViolation.get(violation);
+}
+
 function dependencyKey(file: string, line: number, target: string, statement: string): string {
   return `${file}\0${line}\0${target}\0${statement}`;
 }
