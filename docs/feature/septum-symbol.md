@@ -12,7 +12,7 @@ Common selectors are `query` (alias `symbol`), `domain`, `file_path`, `symbol_re
 
 The locator parses supported PHP-style undefined-method errors, Python missing-attribute errors, class/member syntax (`::`, `->`, `.`) and bare names. Exact and suffix lookups (`findSymbolsByName`) query `WHERE (s.name = ? OR s.leaf_name = ?)` against the indexed `name` and `leaf_name` columns (`idx_symbols_name`, `idx_symbols_leaf_name`). On fuzzy misses, `findFuzzySymbolCandidates` pushes `domain`, `file_path`, `leaf_name` length bounds and distinct-character overlap filters down to SQLite (capped at 500 rows) before applying a 32-bit character-overlap bitmask and Damerau-Levenshtein scoring in memory. Fuzzy suggestions prioritize exact camelCase/snake_case word-boundary token matches ahead of edit similarity, combined with prefix/substring signals. Suggestions are candidates, not confirmed declarations.
 
-A successful response includes `found`, `file_path`, `container_name`, `exact_symbol`, `symbol_ref`, suggestions and sibling methods. The nested coordinates are:
+A successful response includes `found`, `file_path`, `container_name`, `exact_symbol`, `symbol_ref`, `items`, `suggestions` and `sibling_methods`. `items[]` provides a unified normalized list (`{ name, kind, file_path, start_line, end_line, match_type: "exact" | "candidate" | "suggestion", symbol_ref? }`) across exact matches, ambiguous candidates, file-list entries, and fuzzy suggestions while retaining the legacy fields for compatibility. The nested coordinates are:
 
 ```json
 {"exact_symbol":{"line_start":52,"line_end":78,"start_line":52,"end_line":78,"total_lines":27}}
@@ -77,7 +77,7 @@ The response separates `call_sites`, `runtime_imports`, `type_only_imports`, `im
 {"action":"read_slice","file_path":"src/orders/service.ts","start_line":1,"end_line":80,"expected_content_hash":"..."}
 ```
 
-`read_slice` reads bounded source lines by explicit `file_path` or `symbol_ref` (`start_line`/`end_line` or `source_start_line`/`source_end_line`, bounded by `source_line_limit` <= 200). When `expected_content_hash` is provided and mismatches the file on disk, it returns `STALE_SOURCE` status alongside the current `workspace_revision`.
+`read_slice` reads bounded source lines by explicit `file_path` or `symbol_ref` (`start_line`/`end_line` or `source_start_line`/`source_end_line`, bounded by `source_line_limit` <= 200). When `expected_content_hash` is provided and mismatches the file on disk (or `symbol_ref.indexed_content_hash` is stale), it returns `status: "stale_source"` with `code: "STALE_SOURCE"` alongside the current `workspace_revision`.
 
 ## Evidence metadata
 
@@ -90,4 +90,4 @@ Locate, source inspection and impact attach `retrieval` metadata describing sele
 - [Source inspection/delegation](../../src/core/retrieval/source-context.ts), [symbol details](../../src/core/retrieval/symbol-details.ts)
 - [Caller analysis](../../src/core/resolver/symbol-impact.ts)
 - [Evidence enrichment](../../src/core/retrieval/symbol-evidence.ts)
-- [Locator tests](../../tests/symbol-locator.test.ts), [identity tests](../../tests/unit/symbol-identity.test.ts), [retrieval evidence](../../tests/unit/symbol-retrieval-evidence.test.ts), [mode selection](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
+- [Locator tests](../../tests/symbol-locator.test.ts), [identity tests](../../tests/unit/symbol-identity.test.ts), [retrieval evidence](../../tests/unit/symbol-retrieval-evidence.test.ts), [mode selection](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts)

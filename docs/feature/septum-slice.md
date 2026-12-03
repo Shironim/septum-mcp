@@ -64,7 +64,7 @@ The response explicitly sets:
 }
 ```
 
-This is a field excerpt. `chain` can contain ingress, guard, validation, controller/action, service/use-case, repository/entity, table and side-effect/event nodes. AST-traced nodes also include `parent_symbol` and `depth`, which `format: "text"` renders as an indented tree (`(via <caller>)`). Presence and stage detail depend on adapter evidence; this is not a required sequence or a guarantee that every layer appears.
+This is a field excerpt. `chain` can contain ingress, guard, validation, controller/action, service/use-case, repository/entity, table and side-effect/event nodes. Each chain node preserves `file` and `line` and is also enriched with consistent `file_path`, `start_line`, and indexed `domain` (when the node's file belongs to a registered domain). AST-traced nodes also include `parent_symbol` and `depth`, which `format: "text"` renders as an indented tree (`(via <caller>)`). Presence and stage detail depend on adapter evidence; this is not a required sequence or a guarantee that every layer appears.
 
 A node's `relationship.kind` and `derivation` describe its evidence. Missing metadata is unknown. Import nodes are filtered from the returned execution-context chain. Lexical heuristics remain partial and can span mutually exclusive branches. The summary labels nodes with their relation/derivation instead of claiming one proven runtime path.
 
@@ -128,5 +128,5 @@ For the analyzer's own stdio interface, see [MCP resources and prompts](mcp-reso
 - [Catalog publication](../../src/core/resolver/slice-catalog.ts), [adapter registry](../../src/core/parser/extractors/registry.ts)
 - [Relationship formatting](../../src/core/resolver/slice-format.ts), [schema provider](../../src/core/parser/schema/schema-provider-registry.ts)
 - [Call graph tracer](../../src/core/resolver/call-graph-tracer.ts), [AST method tracer](../../src/core/resolver/ast-method-tracer.ts), [polyglot slice tracer](../../src/core/resolver/polyglot-slice-tracer.ts), [Go route extractor](../../src/core/parser/extractors/go-semantic.ts)
-- [Framework slice integrity tests](../../tests/unit/framework-slice-integrity.test.ts), [vertical slice output tests](../../tests/unit/vertical-slice-output.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
+- [Framework slice integrity tests](../../tests/unit/framework-slice-integrity.test.ts), [vertical slice output tests](../../tests/unit/vertical-slice-output.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts)
 - [Tracer tests](../../tests/vertical-slice-tracer.test.ts), [selection integrity](../../tests/unit/slice-selection-integrity.test.ts), [shared extraction contracts](../../tests/unit/refactor-contracts.test.ts)

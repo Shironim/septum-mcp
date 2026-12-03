@@ -24,6 +24,7 @@ The database enables WAL, foreign keys, a 5-second busy timeout, `synchronous=NO
 | `dependencies` | Extracted import targets/statements, source lines and indexed `resolved_target_file` column |
 | `vertical_slices` | Static entrypoint records and serialized chains |
 | `repo_meta` | Sync state, revisions, observed inputs and diagnostics |
+| `boundary_snapshots` | Saved baseline boundary violations/warnings (`all` or `domain:<name>`), partial metadata, and UTC timestamps |
 
 These records are an index of supported static evidence, not authoritative application state. Corrupt database initialization raises an error; it does not automatically delete/replace database files.
 
@@ -83,7 +84,7 @@ Default logs keep allowlisted options and omit raw inputs, response previews and
 
 ## Implementation and regression evidence
 
-- [Configuration](../../src/core/config/loader.ts), [database](../../src/core/database/client.ts)
+- [Configuration](../../src/core/config/loader.ts), [database](../../src/core/database/client.ts), [boundary snapshots](../../src/core/database/repositories/boundary-snapshot.repository.ts)
 - [Inventory](../../src/core/resources/source-inventory.ts), [ingestion](../../src/core/ingestion/pipeline.ts), [slice publication](../../src/core/resolver/slice-catalog.ts)
 - [Manager](../../src/mcp/workspace-manager.ts), [watcher](../../src/mcp/workspace-watcher.ts), [limits](../../src/core/resources/limits.ts)
 - [Fingerprinting](../../src/core/parser/implementation-fingerprint.ts), [telemetry](../../src/core/telemetry/telemetry.ts)

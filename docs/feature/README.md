@@ -28,7 +28,7 @@ Septum indexes selected source declarations, imports, domain ownership and stati
 | `sync` | Synchronize source and static slice catalog; supports `--prune-empty` (remove empty domains) and `--json` |
 | `classify <path> <label>` | Confirm and store a label in SQLite for an unclassified non-domain folder; supports `--note`, `--remove` and `--json` |
 | `stats [workspace]` | Summarize recent MCP tool logs with optional `--json` output |
-| `check` | Synchronize and audit boundaries; supports `--strict`, `--staged` and `--json` |
+| `check` | Synchronize and audit boundaries; supports `--strict`, `--staged`, `--baseline`, `--save-baseline`, `--clear-baseline`, `--force` (with `--save-baseline`) and `--json` |
 | `serve` | Start the stdio MCP server |
 | `hook pre-write` | Read a supported JSON edit payload from stdin and evaluate candidate imports |
 | `help`, `version` | Show CLI information; no command also shows help |

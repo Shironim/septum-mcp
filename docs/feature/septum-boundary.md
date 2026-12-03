@@ -55,13 +55,21 @@ The MCP handler requires completed workspace synchronization:
 | `rejected` | One or more policy or cycle violations were detected (even if resolution elsewhere is incomplete) |
 | `unknown` | Analysis could not complete reliably (missing/running/error sync, relevant skipped files, or unsupported sources) |
 
-- **Incomplete evidence:** Stale sources and unresolved import relationships emit diagnostics with up to ten examples, returned/omitted counts, reason counts, and a recovery hint. Missing target indexing, conditional resolution, unsupported/ambiguous resolution, and stale evidence remain uncertainty (`unknown` is not approval).
-- **Response fields:** Normal results include `status`, `scope`, `enforcement_mode`, `total_violations` and `violations`. File batches also include per-file `results`. Domain and workspace (`scope: "all"`) audits include the number of loaded domain policies in `total_domains_checked`, plus `unclassified_folders` and `classified_folders` visibility when uncovered workspace folders exist. A domain filter selects violations touching that domain. Staged results report the staged file count in `total_checked`.
+- **Incomplete evidence:** Stale sources and unresolved import relationships emit diagnostics with up to ten examples, returned/omitted counts, reason counts, and a recovery hint. Missing target indexing (`target_not_fully_indexed`) also surfaces `unclassified_folders` and single-action `next` hints (`septum_map(action='register')` / `septum classify <path> <label>`), which `septum check --json` forwards when `status` is `unknown`. Conditional resolution, unsupported/ambiguous resolution, and stale evidence remain uncertainty (`unknown` is not approval).
+- **Response fields:** Normal results include `status`, `scope`, `enforcement_mode`, `total_violations` and `violations`. File batches also include per-file `results`. Domain and workspace (`scope: "all"`) audits include `total_domains_checked`, and workspace (`scope: "all"`) audits include `uncovered_files_count` when unclassified workspace files exist outside registered domains (see `septum_map` `health` for full `unclassified_folders` and `classified_folders` lists). A domain filter selects violations touching that domain. Staged results report the staged file count in `total_checked`.
 - **Early results and errors:** An incomplete check may return a shorter payload with sync state, skipped files, unsupported files, or resolution diagnostics. Validation and operational failures can return MCP errors. Read `status` before using counts or scope-specific fields.
+
+## Baseline / Snapshot Policy Diff
+
+For legacy repositories with pre-existing boundary violations or circular dependencies, `septum_boundary` supports persistent SQLite snapshots (`snapshot: "save" | "diff" | "clear"`) and CLI flags (`--save-baseline`, `--baseline`, `--clear-baseline`):
+
+- **`snapshot: "save"` (`septum check --save-baseline`):** Evaluates `scope: "all"` or `"domain"` and records current violations/warnings using line-shift-resilient fingerprints. If workspace import evidence is incomplete (e.g., unresolved imports), saving fails with `status: "unknown"` unless `force_baseline: true` (`--force`) is supplied, which saves known evaluated violations as a partial baseline (`is_partial: true`).
+- **`snapshot: "diff"` (`septum check --baseline`):** Compares current violations/warnings (in `"all"`, `"domain"`, or `"staged"` scope) against the saved baseline, returning `new_violations`, `baseline_violations` (advisory tech debt), and `resolved_violations` (`"all"` and `"domain"`). Only `new_violations` trigger `rejected` (and exit code `1` under `--strict` / `enforcement: "strict"`).
+- **`snapshot: "clear"` (`septum check --clear-baseline`):** Deletes the saved snapshot for the selected scope.
 
 ## CLI behavior differs from MCP
 
-`septum check` loads policy, synchronizes with content verification, and audits the workspace (`--staged` uses the frozen-index auditor; `--strict` overrides enforcement for that invocation; `--json` selects structured reporting). Default enforcement is `warn`.
+`septum check` loads policy, synchronizes with content verification, and audits the workspace (`--staged` uses the frozen-index auditor; `--strict` overrides enforcement for that invocation; `--save-baseline` / `--baseline` / `--clear-baseline` manage and diff baseline snapshots; `--force` permits saving a partial baseline despite incomplete resolution; `--json` selects structured reporting). Default enforcement is `warn`.
 
 Enforcement differs by entry point:
 
@@ -75,10 +83,10 @@ Unsupported/skipped source or operational errors can also fail `septum check`. "
 
 ## Implementation and regression evidence
 
-- [Edge policy SSOT](../../src/core/boundary/policy.ts), [Rule evaluator](../../src/core/boundary/evaluator.ts), [audit core](../../src/core/boundary/audit.ts), [MCP boundary handler](../../src/mcp/tools/boundary.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
+- [Edge policy SSOT](../../src/core/boundary/policy.ts), [Rule evaluator](../../src/core/boundary/evaluator.ts), [Snapshot diff & fingerprinting](../../src/core/boundary/snapshot.ts), [audit core](../../src/core/boundary/audit.ts), [MCP boundary handler](../../src/mcp/tools/boundary.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
 - [Frozen-index audit](../../src/core/boundary/staged-auditor.ts), [Tarjan SCC graph analysis](../../src/core/resolver/graph-analysis.ts), [CLI check](../../src/cli/commands/check.ts)
 - [Input validation](../../src/mcp/schemas/boundary.ts)
-- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [Tarjan SCC & strategy tests](../../tests/unit/roadmap34-refactor.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
+- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [Snapshot diff tests](../../tests/unit/boundary-snapshot-diff.test.ts), [Tarjan SCC & strategy tests](../../tests/unit/roadmap34-refactor.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
 
 
 Workspace and domain audits reuse one set of indexed dependencies, import resolutions, and source freshness observations for their verdict and diagnostics. Freshness checks also cover in-scope indexed files without imports. This evidence is collected for each audit and reflects the files observed during that collection.

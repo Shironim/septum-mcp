@@ -18,7 +18,7 @@ With no domain, file or archetype filter, the workspace view returns domain root
 
 A scoped view returns indexed file records with path, domain, archetype, symbol count and an anchor for subsequent symbol lookup. Domain matching is case-insensitive. `file_filter` is a case-insensitive path substring; `archetype_filter` is an exact archetype match.
 
-Files are sorted by static entrypoint membership, connection degree and path. Scoped dependencies use file paths, pre-filter candidate edges via `getScopedImportRelationships` before running `ImportResolver`, and can include incoming/outgoing edges to neighboring domains. A compact domain view without file/archetype filters omits intra-domain edges; full detail or narrower filters can expose them. When `dependency_granularity: "file"` is passed, each file edge attaches `policy_status` (`allowed`, `forbidden`, `unconfigured`, or `self`) and an optional `violation_reason` evaluated through [edge policy evaluation](../../src/core/boundary/policy.ts). Default workspace-summary edges omit `policy_status` to keep the overview compact.
+Files are sorted by static entrypoint membership, connection degree and path. Scoped dependencies use file paths, pre-filter candidate edges via `getScopedImportRelationships` before running `ImportResolver`, and can include incoming/outgoing edges to neighboring domains. A compact domain view without file/archetype filters omits intra-domain edges; full detail or narrower filters can expose them. When `dependency_granularity: "file"` is passed, each file edge attaches `policy_status` (`allowed`, `forbidden`, `unconfigured`, or `self`) and an optional `violation_reason` evaluated through [edge policy evaluation](../../src/core/boundary/policy.ts). Default workspace-summary and submodule edges omit `policy_status` to keep compact navigation small, whereas passing `include_analysis: true` attaches `is_cross_domain`, `policy_status`, `violation_reason?`, and `violation_count` to summary and submodule edges as well.
 
 | Input | Behavior |
 | --- | --- |
@@ -29,7 +29,7 @@ Files are sorted by static entrypoint membership, connection degree and path. Sc
 | `file_offset` | Nonnegative offset into sorted matching files |
 | `include_evidence` | Requires a file filter matching exactly one indexed file |
 | `include_capabilities` | Adds parser and semantic-adapter capability metadata |
-| `include_analysis` | Opt-in static graph health report: `domain_cycles` and `file_cycles` via iterative Tarjan SCC plus `orphan_files` (static-import only) |
+| `include_analysis` | Opt-in static graph health report: `domain_cycles` and `file_cycles` via iterative Tarjan SCC, `orphan_files` (static-import only), plus `policy_status`/`violation_count` on summary and submodule dependency edges |
 
 For large domains (>25 files) queried in `compact` mode without `file_filter`, `archetype_filter`, or explicit pagination, `septum_map` returns a `submodules` array grouped by first-level subdirectories under the domain root (each with `path`, `name`, `file_count`, and up to 3 `top_anchors`), caps preview `files` at 15, aggregates cross-domain `dependencies` by submodule/domain (up to 30 groups instead of raw file-to-file edges), and suggests a `file_filter` zoom-in in `next`. Built-in archetype detection also classifies non-MVC structural modules (`config`, `parser`, `resolver`, `pipeline`, `server`).
 
@@ -78,7 +78,7 @@ Discovery uses filesystem layout and project manifests to infer language, framew
 
 - Monorepos inspect `apps`, `packages`, `modules` and `libs`. Duplicate package names receive disambiguating names. Apps allow package domains; non-app domains forbid app domains.
 - Modular layouts include variants of `app/Domain`, `src/domains`, `src/modules` and `features`. Generated dependencies include shared/common/root names in the applicable branch.
-- Layered layouts generate domains from detected source layers.
+- Layered layouts generate domains from detected source layers (`src`, `app`, `lib`). For both modular and layered layouts, active sibling code directories at the project root (`shared`, `common`, `server`, `backend`, `api`, `lib`) are also discovered when present, with `shared`/`common` added to `allowed_dependencies` of sibling domains.
 - Go layouts can generate `pkg`, one domain per `internal/<subdir>`, and `cmd-<subdir>` entrypoint domains, with `allowed_dependencies` and `forbidden_dependencies` referencing those generated domain names. Without source-bearing subdirectories, direct `internal` or `cmd` domains can be used. Discovery does not certify Go visibility or external consumers.
 
 ## Implementation and regression evidence
@@ -87,6 +87,6 @@ Discovery uses filesystem layout and project manifests to infer language, framew
 - [Folder classification](../../src/core/config/folder-classification.ts), [map tool handler](../../src/mcp/tools/map.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
 - [Domain registration](../../src/core/config/domain-registration.ts), [policy file writes](../../src/core/config/loader.ts)
 - [Topology discovery](../../src/core/discovery/topology-detector.ts)
-- [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
+- [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts), [navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
 
 These paths describe source and test ownership; a linked test file is not a claim that every discovery layout or live installation was exercised.
