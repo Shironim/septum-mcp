@@ -15,6 +15,15 @@ export function normalizeBoundaryArgs(raw: unknown): unknown {
     "project_root",
     "projectRoot",
     "scope",
+    "snapshot",
+    "baseline",
+    "save_baseline",
+    "saveBaseline",
+    "clear_baseline",
+    "clearBaseline",
+    "force_baseline",
+    "forceBaseline",
+    "force",
     "domain",
     "domain_name",
     "domainName",
@@ -52,6 +61,8 @@ export function normalizeBoundaryArgs(raw: unknown): unknown {
     key: "feature_key",
     domain_name: "domain",
     domainName: "domain",
+    force: "force_baseline",
+    forceBaseline: "force_baseline",
     output_format: "format",
     outputFormat: "format",
     workspace: "workspace_path",
@@ -89,6 +100,15 @@ export function normalizeBoundaryArgs(raw: unknown): unknown {
     obj.file_path = obj.file_paths;
     delete obj.file_paths;
   }
+  if (obj.snapshot === undefined) {
+    if (obj.save_baseline === true || obj.saveBaseline === true) {
+      obj.snapshot = "save";
+    } else if (obj.clear_baseline === true || obj.clearBaseline === true) {
+      obj.snapshot = "clear";
+    } else if (obj.baseline === true) {
+      obj.snapshot = "diff";
+    }
+  }
   if (obj.scope === undefined) {
     if (obj.staged === true) {
       obj.scope = "staged";
@@ -109,6 +129,8 @@ export const CheckBoundarySchema = z.preprocess(
     scope: z.enum(["file", "all", "staged", "domain"]).optional(),
     domain: z.string().trim().min(1, "domain cannot be blank").optional(),
     staged: z.boolean().optional(),
+    snapshot: z.enum(["save", "diff", "clear"]).optional(),
+    force_baseline: z.boolean().optional(),
     format: z.enum(["json", "text"]).optional().default("text"),
     workspace_path: z.string().optional(),
     max_bytes: z.number().int().min(512).max(2 * 1024 * 1024).optional(),
@@ -136,6 +158,15 @@ export const CheckBoundarySchema = z.preprocess(
     }
     if (scope !== "file" && args.proposed_imports.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["proposed_imports"], message: "proposed_imports requires a file target and scope='file'." });
+    }
+    if (args.snapshot && scope === "file") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["snapshot"], message: "snapshot ('save' | 'diff' | 'clear') is supported only for scope='all', 'domain', or 'staged' (diff only)." });
+    }
+    if ((args.snapshot === "save" || args.snapshot === "clear") && scope === "staged") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["snapshot"], message: "snapshot='save' and 'clear' require scope='all' or 'domain'." });
+    }
+    if (args.force_baseline && args.snapshot !== "save") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["force_baseline"], message: "force_baseline=true is only valid with snapshot='save'." });
     }
   })
 );

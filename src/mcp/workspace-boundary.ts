@@ -11,10 +11,11 @@ export async function runWorkspaceBoundary(
   options: { signal?: AbortSignal; onSync?: () => void; onAudit?: () => void; onRetry?: () => void } = {},
 ) {
   const { signal } = options;
+  const isSnapshotWrite = args.snapshot === "save" || args.snapshot === "clear";
   const audit = (syncProgress?: () => void, auditProgress?: () => void) => manager.runInWorkspace(context, async ctx => {
     auditProgress?.();
     return evaluateBoundary(ctx.evaluator, ctx.config, args, ctx.repo, ctx.root);
-  }, { signal, onSync: syncProgress });
+  }, { signal, mode: isSnapshotWrite ? "write" : "read", onSync: syncProgress });
 
   const format = args.format ?? "text";
   const first = await audit(options.onSync, options.onAudit);

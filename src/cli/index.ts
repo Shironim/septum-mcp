@@ -18,6 +18,9 @@ export async function runCLI(
         json: { type: "boolean" },
         strict: { type: "boolean" },
         staged: { type: "boolean" },
+        baseline: { type: "boolean" },
+        "save-baseline": { type: "boolean" },
+        "clear-baseline": { type: "boolean" },
         "prune-empty": { type: "boolean" },
         note: { type: "string" },
         remove: { type: "boolean" },
@@ -88,7 +91,11 @@ export async function runCLI(
         const strict = Boolean(flags.strict);
         const staged = Boolean(flags.staged);
         const json = Boolean(flags.json);
-        await handleCheckCommand({ strict, staged, json });
+        const baseline = Boolean(flags.baseline);
+        const saveBaseline = Boolean(flags["save-baseline"]);
+        const clearBaseline = Boolean(flags["clear-baseline"]);
+        const force = Boolean(flags.force);
+        await handleCheckCommand({ strict, staged, json, baseline, saveBaseline, clearBaseline, force });
         break;
       }
 
@@ -144,7 +151,7 @@ COMMANDS:
 
   Boundary & Enforcement:
     check                 Audit codebase for cross-domain boundary violations
-                          Flags: --strict, --staged, --json
+                          Flags: --strict, --staged, --baseline, --save-baseline, --clear-baseline, --force, --json
     hook [subhook]        Internal pre-tool guardrail hook (e.g. pre-write)
 
   Daemon & Protocol:

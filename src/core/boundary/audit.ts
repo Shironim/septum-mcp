@@ -10,6 +10,11 @@ import { summarizeUncoveredFolders } from "../config/folder-classification.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { BoundaryViolation } from "../../types/index.ts";
+import {
+  diffAgainstBoundarySnapshot,
+  resolveBoundarySnapshotKey,
+  toStoredSnapshotItems,
+} from "./snapshot.ts";
 
 export interface BoundaryAuditRequest {
   file_path?: string;
@@ -19,6 +24,8 @@ export interface BoundaryAuditRequest {
   scope?: "file" | "all" | "staged" | "domain";
   domain?: string;
   staged?: boolean;
+  snapshot?: "save" | "diff" | "clear";
+  force_baseline?: boolean;
 }
 
 interface BoundaryAuditPayload {
@@ -52,6 +59,167 @@ function summarizeViolations(violations: BoundaryViolation[]) {
   };
 }
 
+function buildMissingBaselineResult(
+  scope: "all" | "domain" | "staged",
+  snapshotKey: string,
+  domain?: string
+) {
+  const saveScope = scope === "domain" ? "domain" : "all";
+  return incompleteEvidence({
+    status: "unknown",
+    scope,
+    ...(domain ? { domain } : {}),
+    snapshot_action: "diff",
+    snapshot_key: snapshotKey,
+    missing_baseline: true,
+    next: [
+      `Save a baseline snapshot first via septum_boundary(scope='${saveScope}'${domain ? `, domain='${domain}'` : ""}, snapshot='save') or 'septum check --save-baseline'.`,
+    ],
+    message: `No baseline snapshot found for '${snapshotKey}'. Save a baseline before running a snapshot diff.`,
+  });
+}
+
+function saveSnapshotAndBuildPayload(params: {
+  repo: SeptumRepository;
+  snapshotKey: string;
+  scope: "all" | "domain";
+  domain?: string;
+  enforcementMode: string;
+  domainCount: number;
+  violations: BoundaryViolation[];
+  warnings: BoundaryViolation[];
+  isPartial: boolean;
+  partialReasons: string[];
+  extra?: Record<string, unknown>;
+}) {
+  const storedViolations = toStoredSnapshotItems(params.violations);
+  const storedWarnings = toStoredSnapshotItems(params.warnings);
+  const saved = params.repo.boundarySnapshots.saveSnapshot({
+    snapshot_key: params.snapshotKey,
+    scope: params.scope,
+    domain: params.domain ?? null,
+    workspace_revision: params.repo.getWorkspaceRevision(),
+    enforcement_mode: params.enforcementMode,
+    is_partial: params.isPartial,
+    partial_reasons: params.partialReasons,
+    violations: storedViolations,
+    warnings: storedWarnings,
+  });
+  const summary = summarizeViolations(params.violations);
+  return evaluated({
+    status: "approved",
+    scope: params.scope,
+    enforcement_mode: params.enforcementMode,
+    ...(params.domain ? { domain: params.domain } : {}),
+    total_domains_checked: params.domainCount,
+    snapshot_action: "save",
+    snapshot_saved: true,
+    snapshot_key: saved.snapshot_key,
+    workspace_revision: saved.workspace_revision,
+    created_at: saved.created_at,
+    is_partial: saved.is_partial,
+    ...(saved.partial_reasons.length > 0 ? { partial_reasons: saved.partial_reasons } : {}),
+    total_violations: params.violations.length,
+    baseline_violations_count: storedViolations.length,
+    baseline_violations: params.violations,
+    total_warnings: params.warnings.length,
+    baseline_warnings_count: storedWarnings.length,
+    ...(params.warnings.length > 0 ? { baseline_warnings: params.warnings } : {}),
+    ...summary,
+    violations: params.violations,
+    ...(params.extra ?? {}),
+    message: saved.is_partial
+      ? `Saved partial baseline snapshot '${saved.snapshot_key}' with ${storedViolations.length} violation(s) and ${storedWarnings.length} warning(s) (${saved.partial_reasons.join(", ")}).`
+      : `Saved baseline snapshot '${saved.snapshot_key}' with ${storedViolations.length} violation(s) and ${storedWarnings.length} warning(s).`,
+  });
+}
+
+function buildDiffPayload(params: {
+  snapshot: NonNullable<ReturnType<SeptumRepository["boundarySnapshots"]["getSnapshot"]>>;
+  scope: "all" | "domain" | "staged";
+  domain?: string;
+  enforcementMode: string;
+  violations: BoundaryViolation[];
+  warnings: BoundaryViolation[];
+  includeResolved: boolean;
+  incompleteEvidencePresent?: boolean;
+  extra?: Record<string, unknown>;
+}) {
+  const diff = diffAgainstBoundarySnapshot(
+    params.violations,
+    params.warnings,
+    params.snapshot,
+    params.includeResolved
+  );
+  const newCount = diff.new_violations.length;
+  const baselineCount = diff.baseline_violations.length;
+  const resolvedCount = diff.resolved_violations?.length ?? 0;
+  const newWarnCount = diff.new_warnings.length;
+  const baselineWarnCount = diff.baseline_warnings.length;
+  const status: "approved" | "rejected" | "unknown" =
+    newCount > 0 ? "rejected" : params.incompleteEvidencePresent ? "unknown" : "approved";
+
+  const resolvedSuffix = params.includeResolved ? `, ${resolvedCount} resolved` : "";
+  const warnSuffix =
+    newWarnCount > 0 || baselineWarnCount > 0
+      ? ` Warnings: ${newWarnCount} new, ${baselineWarnCount} baseline.`
+      : "";
+  const message =
+    status === "rejected"
+      ? `Rejected against baseline '${params.snapshot.snapshot_key}': ${newCount} new violation(s) introduced (${baselineCount} baseline unchanged${resolvedSuffix}).${warnSuffix}`
+      : status === "unknown"
+      ? `0 new violation(s) detected against baseline '${params.snapshot.snapshot_key}' (${baselineCount} baseline unchanged), but relevant import evidence is incomplete.${warnSuffix}`
+      : `Approved against baseline '${params.snapshot.snapshot_key}': 0 new violation(s) (${baselineCount} baseline violation(s) remain as advisory tech debt${resolvedSuffix}).${warnSuffix}`;
+
+  const payload = {
+    status,
+    scope: params.scope,
+    enforcement_mode: params.enforcementMode,
+    ...(params.domain ? { domain: params.domain } : {}),
+    snapshot_action: "diff",
+    snapshot_key: params.snapshot.snapshot_key,
+    baseline_metadata: {
+      snapshot_key: params.snapshot.snapshot_key,
+      saved_at: params.snapshot.created_at,
+      workspace_revision: params.snapshot.workspace_revision,
+      enforcement_mode: params.snapshot.enforcement_mode,
+      is_partial: params.snapshot.is_partial,
+      ...(params.snapshot.partial_reasons.length > 0
+        ? { partial_reasons: params.snapshot.partial_reasons }
+        : {}),
+    },
+    ...summarizeViolations(diff.new_violations),
+    violations: diff.new_violations,
+    total_violations: newCount,
+    new_violations: diff.new_violations,
+    new_violations_count: newCount,
+    baseline_violations: diff.baseline_violations,
+    baseline_violations_count: baselineCount,
+    ...(diff.resolved_violations !== undefined
+      ? {
+          resolved_violations: diff.resolved_violations,
+          resolved_violations_count: resolvedCount,
+        }
+      : {}),
+    warnings: diff.new_warnings,
+    total_warnings: newWarnCount,
+    new_warnings: diff.new_warnings,
+    new_warnings_count: newWarnCount,
+    baseline_warnings: diff.baseline_warnings,
+    baseline_warnings_count: baselineWarnCount,
+    ...(diff.resolved_warnings !== undefined
+      ? {
+          resolved_warnings: diff.resolved_warnings,
+          resolved_warnings_count: diff.resolved_warnings.length,
+        }
+      : {}),
+    ...(params.extra ?? {}),
+    message,
+  };
+
+  return status === "unknown" ? incompleteEvidence(payload) : evaluated(payload);
+}
+
 export async function evaluateBoundary(
   evaluator: BoundaryEvaluator,
   loadedConfig: ValidatedSeptumConfig,
@@ -81,6 +249,46 @@ export async function evaluateBoundary(
   const effectiveScope = requested.length > 0
     ? "file"
     : (args.scope ?? (args.staged ? "staged" : args.domain ? "domain" : "all"));
+  const snapshotAction = args.snapshot;
+  const snapshotScope = effectiveScope === "domain" ? "domain" : effectiveScope === "staged" ? "staged" : "all";
+  const snapshotKey = snapshotAction ? resolveBoundarySnapshotKey(snapshotScope, args.domain) : undefined;
+
+  if (snapshotAction === "clear") {
+    if (!repo || !snapshotKey) {
+      return incompleteEvidence({
+        status: "unknown",
+        scope: effectiveScope,
+        ...(args.domain ? { domain: args.domain } : {}),
+        message: "Cannot clear baseline snapshot without an initialized SQLite repository.",
+      });
+    }
+    const cleared = repo.boundarySnapshots.deleteSnapshot(snapshotKey);
+    return evaluated({
+      status: "approved",
+      scope: effectiveScope,
+      ...(args.domain ? { domain: args.domain } : {}),
+      snapshot_action: "clear",
+      snapshot_key: snapshotKey,
+      snapshot_cleared: cleared,
+      total_violations: 0,
+      violations: [],
+      message: cleared
+        ? `Cleared baseline snapshot '${snapshotKey}'.`
+        : `No baseline snapshot found for '${snapshotKey}'.`,
+    });
+  }
+
+  const existingSnapshot =
+    snapshotAction === "diff" && repo && snapshotKey
+      ? repo.boundarySnapshots.getSnapshot(snapshotKey)
+      : null;
+  if (snapshotAction === "diff" && !existingSnapshot && effectiveScope !== "file") {
+    return buildMissingBaselineResult(snapshotScope, snapshotKey!, args.domain);
+  }
+  const allowPartialSnapshot =
+    (snapshotAction === "save" && Boolean(args.force_baseline)) ||
+    (snapshotAction === "diff" && Boolean(existingSnapshot?.is_partial));
+  const partialReasons: string[] = [];
 
   const syncState = repo?.getMeta("sync_state");
   const syncError = repo?.getMeta("sync_error");
@@ -105,10 +313,16 @@ export async function evaluateBoundary(
     (requested.length === 0 || requested.includes(file.path))
   );
   if (relevantSkipped.length > 0 && args.scope !== "staged" && !args.staged) {
-    return incompleteEvidence({status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), skipped_files: relevantSkipped, message: "Boundary audit is incomplete because source files exceed resource limits."});
+    if (!allowPartialSnapshot) {
+      return incompleteEvidence({status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), skipped_files: relevantSkipped, message: "Boundary audit is incomplete because source files exceed resource limits."});
+    }
+    partialReasons.push(`${relevantSkipped.length} skipped file(s)`);
   }
   if (relevantUnsupported.length > 0 && args.scope !== "staged" && !args.staged) {
-    return incompleteEvidence({ status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), unsupported_files: relevantUnsupported, message: "Boundary audit is incomplete because source files have no supported parser." });
+    if (!allowPartialSnapshot) {
+      return incompleteEvidence({ status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), unsupported_files: relevantUnsupported, message: "Boundary audit is incomplete because source files have no supported parser." });
+    }
+    partialReasons.push(`${relevantUnsupported.length} unsupported file(s)`);
   }
 
   let evidence: ImportEvidence | undefined;
@@ -121,8 +335,10 @@ export async function evaluateBoundary(
     const allProposed = requested.flatMap(file => proposedImports.map(target => evaluator.getResolver().resolveImport(target, file)));
     const proposed = allProposed.filter(result => !isAccountedResolutionStatus(result.status) || result.coverage === "conditional");
     if (incomplete.length || proposed.length || staleFiles.length) {
-      const known = evaluator.auditCodebase(config, evidence).filter(violation => relevant(violation.file));
+      const knownAudit = evaluator.auditCodebaseWithWarnings(config, evidence);
+      const known = knownAudit.violations.filter(violation => relevant(violation.file));
       known.push(...requested.flatMap(file => evaluator.evaluate(file, proposedImports, config, evidence)));
+      const knownWarnings = knownAudit.warnings.filter(warning => relevant(warning.file));
       const incompleteReasons = {
         target_not_fully_indexed: incomplete.filter(edge => edge.index_coverage === "partial").length,
         stale_source: incomplete.filter(edge => edge.freshness !== "current").length,
@@ -131,6 +347,7 @@ export async function evaluateBoundary(
         multiple_domains: incomplete.filter(edge => edge.target_domains.length > 1).length,
       };
       const reasonParts = [
+        ...partialReasons,
         incompleteReasons.target_not_fully_indexed > 0 ? `${incompleteReasons.target_not_fully_indexed} target(s) not fully indexed` : "",
         incompleteReasons.stale_source > 0 ? `${incompleteReasons.stale_source} stale source import(s)` : "",
         incompleteReasons.unresolved_or_unsupported > 0 ? `${incompleteReasons.unresolved_or_unsupported} unresolved/unsupported import(s)` : "",
@@ -139,6 +356,60 @@ export async function evaluateBoundary(
         proposed.length > 0 ? `${proposed.length} unresolved/conditional proposed import(s)` : "",
         staleFiles.length > 0 ? `${staleFiles.length} stale indexed file(s)` : "",
       ].filter(Boolean);
+
+      const canBypassIncomplete = allowPartialSnapshot && staleFiles.length === 0 && proposed.length === 0;
+      if (snapshotAction === "save" && canBypassIncomplete && snapshotKey && (effectiveScope === "all" || effectiveScope === "domain")) {
+        const domainCount = Object.keys(config?.domains || {}).length;
+        if (domainCount === 0) {
+          return incompleteEvidence({
+            status: "unknown",
+            scope: effectiveScope,
+            ...(args.domain ? { domain: args.domain } : {}),
+            message: "Cannot save baseline snapshot: no domain policies are available.",
+          });
+        }
+        return saveSnapshotAndBuildPayload({
+          repo,
+          snapshotKey,
+          scope: effectiveScope,
+          domain: args.domain,
+          enforcementMode: config?.settings?.enforcement ?? "strict",
+          domainCount,
+          violations: known,
+          warnings: knownWarnings,
+          isPartial: true,
+          partialReasons: reasonParts,
+          extra: {
+            incomplete_reasons: incompleteReasons,
+            relationships: incomplete.slice(0, 10),
+            diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
+          },
+        });
+      }
+
+      if (snapshotAction === "diff" && existingSnapshot && (effectiveScope === "all" || effectiveScope === "domain")) {
+        const incompleteBlocking = !canBypassIncomplete;
+        return buildDiffPayload({
+          snapshot: existingSnapshot,
+          scope: effectiveScope,
+          domain: args.domain,
+          enforcementMode: config?.settings?.enforcement ?? "strict",
+          violations: known,
+          warnings: knownWarnings,
+          includeResolved: false,
+          incompleteEvidencePresent: incompleteBlocking,
+          extra: {
+            total_domains_checked: Object.keys(config?.domains || {}).length,
+            is_partial: true,
+            partial_reasons: reasonParts,
+            incomplete_reasons: incompleteReasons,
+            relationships: incomplete.slice(0, 10),
+            diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
+            stale_files: staleFiles,
+          },
+        });
+      }
+
       const reasonSummary = reasonParts.length > 0 ? reasonParts.join(", ") : "incomplete import evidence";
       const message = known.length > 0
         ? `${known.length} boundary violation(s) detected, and relevant import evidence is incomplete (${reasonSummary}).`
@@ -154,12 +425,16 @@ export async function evaluateBoundary(
         ...unclassifiedFolders.slice(0, 3).map((folder) =>
           `Register '${folder.path}' as a domain via septum_map(action='register') or classify it with 'septum classify ${folder.path} <label>'.`
         ),
+        ...(snapshotAction === "save" && staleFiles.length === 0
+          ? ["Pass force_baseline: true ('septum check --save-baseline --force') to save known violations as a partial baseline snapshot despite incomplete resolution."]
+          : []),
         "Inspect the listed source imports; register/index uncovered target roots or narrow scope to a file/domain. Unknown is not approval.",
       ];
       return incompleteEvidence({
         status: known.length ? "rejected" : "unknown",
         scope: effectiveScope,
         ...(args.domain ? { domain: args.domain } : {}),
+        ...(snapshotAction === "save" ? { snapshot_action: "save", snapshot_saved: false } : {}),
         violations: known, total_violations: known.length,
         circular_dependencies: known.filter(v => v.rule === "circular_dependency"), circular_dependencies_count: known.filter(v => v.rule === "circular_dependency").length,
         relationships: incomplete.slice(0, 10), proposed_resolutions: allProposed,
@@ -225,6 +500,25 @@ export async function evaluateBoundary(
       const stagedSourceFiles = stagedFiles.filter(f => ASTParserEngine.isSourceFile(f));
       const stagedManifestFiles = stagedFiles.filter(f => !ASTParserEngine.isSourceFile(f) && isResolutionInput(f));
       const noSourceStaged = stagedSourceFiles.length === 0;
+      if (snapshotAction === "diff" && existingSnapshot) {
+        return buildDiffPayload({
+          snapshot: existingSnapshot,
+          scope: "staged",
+          domain: args.domain,
+          enforcementMode,
+          violations: filteredViolations,
+          warnings: [],
+          includeResolved: false,
+          incompleteEvidencePresent: resolutionIssues.length > 0 && !existingSnapshot.is_partial,
+          extra: {
+            total_checked: stagedFiles.length,
+            resolution_issues: resolutionIssues,
+            ...(backgroundResolutionIssuesCount > 0
+              ? { background_resolution_issues_count: backgroundResolutionIssuesCount }
+              : {}),
+          },
+        });
+      }
       const stagedMessage = resolutionIssues.length && !hasViolations
         ? (noSourceStaged && stagedManifestFiles.length > 0
             ? `No source files staged (config/manifest changed: ${stagedManifestFiles.join(", ")}); workspace import resolution is incomplete (${resolutionIssues.length} issue(s)); approval is unknown.`
@@ -285,6 +579,60 @@ export async function evaluateBoundary(
       ? summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {}).unclassified_file_count
       : 0;
     const hasUncoveredWorkspaceFiles = !args.domain && unclassifiedCount > 0;
+
+    if (snapshotAction === "save" && repo && snapshotKey) {
+      if (emptyScopedDomain || emptyWorkspace || domainCount === 0) {
+        return incompleteEvidence({
+          status: "unknown",
+          scope: args.domain ? "domain" : "all",
+          ...(args.domain ? { domain: args.domain } : {}),
+          message: emptyScopedDomain
+            ? `Cannot save baseline snapshot: domain '${args.domain}' has 0 indexed files.`
+            : emptyWorkspace
+            ? "Cannot save baseline snapshot: 0 source files are indexed across the workspace."
+            : "Cannot save baseline snapshot: no domain policies are available.",
+        });
+      }
+      return saveSnapshotAndBuildPayload({
+        repo,
+        snapshotKey,
+        scope: args.domain ? "domain" : "all",
+        domain: args.domain,
+        enforcementMode: config?.settings?.enforcement ?? "strict",
+        domainCount,
+        violations,
+        warnings,
+        isPartial: partialReasons.length > 0,
+        partialReasons,
+        extra: {
+          ...(hasUncoveredWorkspaceFiles ? { uncovered_files_count: unclassifiedCount } : {}),
+        },
+      });
+    }
+
+    if (snapshotAction === "diff" && existingSnapshot) {
+      if (emptyScopedDomain || emptyWorkspace || domainCount === 0) {
+        return incompleteEvidence({
+          status: "unknown",
+          scope: args.domain ? "domain" : "all",
+          ...(args.domain ? { domain: args.domain } : {}),
+          message: "Cannot diff against baseline snapshot because indexed workspace/domain data is empty.",
+        });
+      }
+      return buildDiffPayload({
+        snapshot: existingSnapshot,
+        scope: args.domain ? "domain" : "all",
+        domain: args.domain,
+        enforcementMode: config?.settings?.enforcement ?? "strict",
+        violations,
+        warnings,
+        includeResolved: true,
+        extra: {
+          total_domains_checked: domainCount,
+          ...(hasUncoveredWorkspaceFiles ? { uncovered_files_count: unclassifiedCount } : {}),
+        },
+      });
+    }
 
     return evaluated({
       status: hasViolations ? "rejected" : emptyScopedDomain || emptyWorkspace || domainCount === 0 ? "unknown" : "approved",

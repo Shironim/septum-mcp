@@ -348,6 +348,16 @@ export const TOOL_CATALOG = [
           type: "boolean",
           description: "Convenience flag equivalent to scope='staged'.",
         },
+        snapshot: {
+          type: "string",
+          enum: ["save", "diff", "clear"],
+          description: "Baseline snapshot policy diff: 'save' stores current violations/warnings as baseline (scope='all'|'domain'), 'diff' reports only new violations vs baseline while keeping pre-existing ones as advisory debt, 'clear' deletes the saved snapshot.",
+        },
+        force_baseline: {
+          type: "boolean",
+          default: false,
+          description: "When snapshot='save' encounters incomplete/unresolved import evidence, save known evaluated violations/warnings as a partial baseline instead of rejecting.",
+        },
         format: {
           type: "string",
           enum: ["text", "json"],

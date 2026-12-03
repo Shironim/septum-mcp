@@ -463,10 +463,40 @@ export function formatBoundaryAsText(payload: Record<string, any>): string {
     lines.push(`Violations: ${payload.total_violations ?? payload.violations_count ?? 0}`);
   }
 
+  if (payload.snapshot_action === "diff") {
+    const resolvedPart = payload.resolved_violations_count !== undefined
+      ? ` | Resolved: ${payload.resolved_violations_count}`
+      : "";
+    lines.push(`Snapshot (${payload.snapshot_key}): New=${payload.new_violations_count ?? 0} | Baseline=${payload.baseline_violations_count ?? 0}${resolvedPart}`);
+  }
+
   if (Array.isArray(payload.violations) && payload.violations.length) {
-    lines.push("", `## Violations (${payload.violations.length})`);
+    const heading = payload.snapshot_action === "diff"
+      ? `## New Violations (${payload.violations.length})`
+      : `## Violations (${payload.violations.length})`;
+    lines.push("", heading);
     for (const v of payload.violations) {
       lines.push(`- [${v.rule}] ${v.file}:${v.line ?? 1} (${v.source_domain} -> ${v.target_domain}): ${v.message}`);
+    }
+  }
+
+  if (Array.isArray(payload.baseline_violations) && payload.baseline_violations.length && payload.snapshot_action === "diff") {
+    lines.push("", `## Baseline Violations (advisory, ${payload.baseline_violations.length})`);
+    for (const v of payload.baseline_violations.slice(0, 5)) {
+      lines.push(`- [${v.rule}] ${v.file}:${v.line ?? 1} (${v.source_domain} -> ${v.target_domain}): ${v.message}`);
+    }
+    if (payload.baseline_violations.length > 5) {
+      lines.push(`  ... and ${payload.baseline_violations.length - 5} more baseline violations.`);
+    }
+  }
+
+  if (Array.isArray(payload.resolved_violations) && payload.resolved_violations.length) {
+    lines.push("", `## Resolved Violations (${payload.resolved_violations.length})`);
+    for (const v of payload.resolved_violations.slice(0, 5)) {
+      lines.push(`- [${v.rule}] ${v.file}:${v.line ?? 1} (${v.source_domain} -> ${v.target_domain})`);
+    }
+    if (payload.resolved_violations.length > 5) {
+      lines.push(`  ... and ${payload.resolved_violations.length - 5} more resolved violations.`);
     }
   }
 
