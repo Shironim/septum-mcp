@@ -44,7 +44,26 @@ export function handleTraceVerticalSlice(
   const tracer = new VerticalSliceTracer(repo, root, config.settings.ignore_patterns, false);
 
   return tracer.traceAsync(query, maxDepth, signal, args.controller_file).then((result: VerticalSliceTraceResponse) => {
-    const chain = result.chain || result.slice || [];
+    const rawChain = result.chain || result.slice || [];
+    const fileDomainMap = new Map<string, string>();
+    if (rawChain.length > 0 && typeof repo.getNavigationFiles === "function") {
+      for (const file of repo.getNavigationFiles()) {
+        const normalized = file.path.replace(/\\/g, "/").replace(/^\.\//, "");
+        if (file.domain) fileDomainMap.set(normalized, file.domain);
+      }
+    }
+    const chain = rawChain.map((node) => {
+      const resolvedFile = node.file_path ?? node.file;
+      const normalizedFile = resolvedFile ? resolvedFile.replace(/\\/g, "/").replace(/^\.\//, "") : undefined;
+      const resolvedDomain = node.domain ?? (normalizedFile ? fileDomainMap.get(normalizedFile) : undefined);
+      const resolvedStartLine = node.start_line ?? node.line;
+      return {
+        ...node,
+        ...(resolvedDomain !== undefined ? { domain: resolvedDomain } : {}),
+        ...(resolvedFile !== undefined ? { file_path: resolvedFile } : {}),
+        ...(resolvedStartLine !== undefined ? { start_line: resolvedStartLine } : {}),
+      };
+    });
 
     let summary = "";
     if (result.found && chain.length > 0) {

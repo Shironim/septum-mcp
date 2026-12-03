@@ -21,6 +21,16 @@ import type { LocateSymbolArgs, SymbolToolArgs } from "../schemas.ts";
 
 export type { LocateSymbolArgs, SymbolToolArgs };
 
+export interface LocateResultItem {
+  name: string;
+  kind: string;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  match_type: "exact" | "candidate" | "suggestion";
+  symbol_ref?: SymbolToolArgs["symbol_ref"];
+}
+
 function applySymbolFormat<T extends { content: Array<{ type: "text"; text: string }>; metadata?: unknown; structuredContent?: unknown }>(
   result: T,
   format: "json" | "text" | undefined,
@@ -392,11 +402,20 @@ export async function handleLocateSymbol(
         start_line: s.line_start,
         end_line: s.line_end,
       }));
+      const items: LocateResultItem[] = sliced.map((s) => ({
+        name: s.name,
+        kind: s.kind,
+        file_path: s.file_path,
+        start_line: s.start_line,
+        end_line: s.end_line,
+        match_type: "candidate",
+      }));
       const filePayload = {
         status: sliced.length > 0 ? "success" : "not_found",
         found: sliced.length > 0,
         query: query || null,
         file_path: normalizedPath,
+        items,
         candidates: sliced,
         total_candidates: allSymbols.length,
         omitted_candidates: Math.max(0, allSymbols.length - sliced.length),
@@ -505,8 +524,40 @@ export async function handleLocateSymbol(
 
   const allCandidates = result.candidates || [];
   const boundedCandidates = allCandidates.slice(0, limit);
+  const items: LocateResultItem[] =
+    result.found && result.exact_symbol && result.file_path
+      ? [{
+          name: result.exact_symbol.name,
+          kind: result.exact_symbol.kind,
+          file_path: result.file_path,
+          start_line: result.exact_symbol.start_line ?? result.exact_symbol.line_start,
+          end_line: result.exact_symbol.end_line ?? result.exact_symbol.line_end,
+          match_type: "exact",
+          ...(result.symbol_ref ? { symbol_ref: result.symbol_ref } : {}),
+        }]
+      : boundedCandidates.length > 0
+      ? boundedCandidates.map((c) => ({
+          name: c.name,
+          kind: c.symbol_ref?.kind ?? "symbol",
+          file_path: c.file_path,
+          start_line: c.symbol_ref?.start_line ?? 0,
+          end_line: c.symbol_ref?.end_line ?? 0,
+          match_type: "candidate" as const,
+          ...(c.symbol_ref ? { symbol_ref: c.symbol_ref } : {}),
+        }))
+      : suggestions.length > 0
+      ? suggestions.map((s) => ({
+          name: s.name,
+          kind: s.kind,
+          file_path: s.file_path ?? result.file_path ?? "",
+          start_line: s.start_line ?? s.line_start,
+          end_line: s.end_line ?? s.line_end,
+          match_type: "suggestion" as const,
+        }))
+      : [];
   const payload = {
     status: result.status ?? (result.found ? "success" : "not_found"),
+    items,
     candidates: result.candidates ? boundedCandidates : undefined,
     ...(allCandidates.length > boundedCandidates.length
       ? { total_candidates: allCandidates.length, omitted_candidates: allCandidates.length - boundedCandidates.length }

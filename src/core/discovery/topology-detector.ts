@@ -258,10 +258,14 @@ export class TopologyDetector {
           }
         }
       }
+      if (Object.keys(domains).length > 0) {
+        this.registerSiblingCodeDomains(projectRoot, domains);
+      }
     }
 
     // 3. Layered Monolith / Clean Architecture in standard code directories (src, app, lib)
     if (Object.keys(domains).length === 0) {
+      let matchedStandardDir: string | undefined;
       for (const standardDirName of ["src", "app", "lib"]) {
         const standardDir = path.join(projectRoot, standardDirName);
         if (fs.existsSync(standardDir) && fs.statSync(standardDir).isDirectory()) {
@@ -333,6 +337,7 @@ export class TopologyDetector {
                 archetypes: this.inferDefaultArchetypes(standardDir),
               };
             }
+            matchedStandardDir = standardDirName;
             break;
           } else if (hasDirectFiles) {
             // Flat source folder with multi-nested code files
@@ -344,9 +349,14 @@ export class TopologyDetector {
               forbidden_dependencies: [],
               archetypes: this.inferDefaultArchetypes(standardDir),
             };
+            matchedStandardDir = standardDirName;
             break;
           }
         }
+      }
+
+      if (matchedStandardDir) {
+        this.registerSiblingCodeDomains(projectRoot, domains);
       }
     }
 
@@ -644,6 +654,59 @@ export class TopologyDetector {
     }
 
     return "generic";
+  }
+
+  private static registerSiblingCodeDomains(
+    projectRoot: string,
+    domains: Record<string, DomainConfig>,
+  ): void {
+    const siblingCandidates = ["shared", "common", "server", "backend", "api", "lib"];
+    const claimedRoots = new Set(Object.values(domains).map((d) => d.root.replace(/\\/g, "/")));
+    const detectedSiblings: string[] = [];
+
+    for (const siblingName of siblingCandidates) {
+      if (siblingName in domains) continue;
+      const alreadyCovered = [...claimedRoots].some(
+        (root) => root === siblingName || root.startsWith(`${siblingName}/`)
+      );
+      if (alreadyCovered) continue;
+
+      const siblingDir = path.join(projectRoot, siblingName);
+      if (
+        fs.existsSync(siblingDir) &&
+        fs.statSync(siblingDir).isDirectory() &&
+        !isIgnoredDirectory(siblingName) &&
+        !this.IGNORED_DIRS.has(siblingName) &&
+        this.hasSourceFiles(siblingDir)
+      ) {
+        detectedSiblings.push(siblingName);
+      }
+    }
+
+    const sharedSiblings = detectedSiblings.filter((n) => n === "shared" || n === "common");
+    for (const siblingName of detectedSiblings) {
+      const siblingDir = path.join(projectRoot, siblingName);
+      const isShared = siblingName === "shared" || siblingName === "common";
+      domains[siblingName] = {
+        root: siblingName,
+        description: isShared
+          ? `Shared cross-layer module (${siblingName})`
+          : `Sibling ${siblingName} module`,
+        allowed_dependencies: isShared ? [] : [...sharedSiblings],
+        forbidden_dependencies: [],
+        archetypes: this.inferDefaultArchetypes(siblingDir),
+      };
+    }
+
+    if (sharedSiblings.length > 0) {
+      const sharedSiblingSet = new Set<string>(sharedSiblings);
+      for (const [domainName, domainCfg] of Object.entries(domains)) {
+        if (sharedSiblingSet.has(domainName)) continue;
+        domainCfg.allowed_dependencies = Array.from(
+          new Set([...(domainCfg.allowed_dependencies ?? []), ...sharedSiblings])
+        );
+      }
+    }
   }
 
   private static inferDefaultArchetypes(fullDir: string): Record<string, string> {

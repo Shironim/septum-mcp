@@ -25,6 +25,7 @@ type NavEdge = {
   is_cross_domain?: boolean;
   policy_status?: EdgePolicyStatus;
   violation_reason?: string;
+  violation_count?: number;
 };
 type NavUnresolved = { file: string; target: string; reason: string };
 
@@ -36,6 +37,7 @@ function aggregateImportEdges(
   paths: Set<string>,
   workspace: boolean,
   fileLevel: boolean,
+  includeAnalysis: boolean,
   config: ValidatedSeptumConfig
 ) {
   const byPath = new Map(files.map(file => [file.path, file]));
@@ -94,6 +96,8 @@ function aggregateImportEdges(
           if (prior.statements && stmt && prior.statements.length < 3 && !prior.statements.includes(stmt)) {
             prior.statements.push(stmt);
           }
+        } else if (includeAnalysis && prior.policy_status === "forbidden") {
+          prior.violation_count = (prior.violation_count ?? 0) + 1;
         }
       } else if (fileLevel) {
         const policy = fromDomain && toDomain
@@ -113,6 +117,20 @@ function aggregateImportEdges(
           count: 1,
           lines: [edge.source.line],
           statements: edge.source.statement.trim() ? [edge.source.statement.trim()] : [],
+        });
+      } else if (includeAnalysis) {
+        const policy = fromDomain && toDomain
+          ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
+          : { policy_status: "unconfigured" as const };
+        edges.set(key, {
+          from,
+          to,
+          relation: "imports",
+          count: 1,
+          is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+          policy_status: policy.policy_status,
+          ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+          violation_count: policy.policy_status === "forbidden" ? 1 : 0,
         });
       } else {
         edges.set(key, { from, to, relation: "imports", count: 1 });
@@ -222,8 +240,9 @@ export function buildNavigation(
   const paths = new Set(matching.map(file => file.path));
   const workspace = !domain && !filter && !archetype;
   const fileLevel = args.dependency_granularity === "file";
+  const includeAnalysis = Boolean(args.include_analysis);
 
-  const { byPath, degree, edges, incomplete, unresolvedCount, relationshipList } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel, activeConfig);
+  const { byPath, degree, edges, incomplete, unresolvedCount, relationshipList } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel, includeAnalysis, activeConfig);
   const entries = repo.getNavigationEntrypoints().filter(entry => entry.file && paths.has(entry.file));
   const entryFiles = new Set(entries.map(entry => entry.file).filter((f): f is string => Boolean(f)));
   matching.sort((a, b) =>
@@ -299,8 +318,30 @@ export function buildNavigation(
         if (from === to) continue;
         const key = JSON.stringify([from, to]);
         const prior = grouped.get(key);
-        if (prior) prior.count += edge.count;
-        else grouped.set(key, { from, to, relation: "imports", count: edge.count });
+        if (!includeAnalysis) {
+          if (prior) prior.count += edge.count;
+          else grouped.set(key, { from, to, relation: "imports", count: edge.count });
+          continue;
+        }
+        const policy = fromDomain && toDomain
+          ? evaluateDomainEdgePolicy(fromDomain, toDomain, activeConfig)
+          : { policy_status: "unconfigured" as const };
+        const addedViolations = policy.policy_status === "forbidden" ? edge.count : 0;
+        if (prior) {
+          prior.count += edge.count;
+          prior.violation_count = (prior.violation_count ?? 0) + addedViolations;
+        } else {
+          grouped.set(key, {
+            from,
+            to,
+            relation: "imports",
+            count: edge.count,
+            is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+            policy_status: policy.policy_status,
+            ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+            violation_count: addedViolations,
+          });
+        }
       }
       return [...grouped.values()]
         .sort((a, b) => b.count - a.count || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))

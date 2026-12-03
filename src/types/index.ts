@@ -294,8 +294,11 @@ export interface ExecutionChainNode {
     | "repository"
     | string;
   symbol: string;
+  domain?: string;
   file?: string;
+  file_path?: string;
   line?: number;
+  start_line?: number;
   description?: string;
   table?: string;
   schema_file?: string;

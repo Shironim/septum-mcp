@@ -143,6 +143,19 @@ export async function evaluateBoundary(
       const message = known.length > 0
         ? `${known.length} boundary violation(s) detected, and relevant import evidence is incomplete (${reasonSummary}).`
         : `Boundary approval is unknown because relevant import evidence is incomplete (${reasonSummary}).`;
+      const uncoveredFiles = incompleteReasons.target_not_fully_indexed > 0 && repo
+        ? (JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[])
+        : [];
+      const uncoveredSummary = uncoveredFiles.length > 0
+        ? summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {})
+        : undefined;
+      const unclassifiedFolders = uncoveredSummary?.unclassified_folders ?? [];
+      const nextHints = [
+        ...unclassifiedFolders.slice(0, 3).map((folder) =>
+          `Register '${folder.path}' as a domain via septum_map(action='register') or classify it with 'septum classify ${folder.path} <label>'.`
+        ),
+        "Inspect the listed source imports; register/index uncovered target roots or narrow scope to a file/domain. Unknown is not approval.",
+      ];
       return incompleteEvidence({
         status: known.length ? "rejected" : "unknown",
         scope: effectiveScope,
@@ -152,7 +165,8 @@ export async function evaluateBoundary(
         relationships: incomplete.slice(0, 10), proposed_resolutions: allProposed,
         diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
         incomplete_reasons: incompleteReasons,
-        next: ["Inspect the listed source imports; register/index uncovered target roots or narrow scope to a file/domain. Unknown is not approval."],
+        ...(unclassifiedFolders.length > 0 ? { unclassified_folders: unclassifiedFolders } : {}),
+        next: nextHints,
         stale_files: staleFiles,
         message,
       });
