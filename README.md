@@ -2,7 +2,7 @@
 
 > **Local codebase intelligence and architecture boundary guard for AI coding agents.**
 
-[![Version: 0.5.4](https://img.shields.io/badge/Version-0.5.4-blue)](package.json)
+[![Version: 0.6.0](https://img.shields.io/badge/Version-0.6.0-blue)](package.json)
 [![Runtime: Bun](https://img.shields.io/badge/Runtime-Bun-black?logo=bun)](https://bun.sh)
 [![Protocol: Model Context Protocol](https://img.shields.io/badge/Protocol-MCP-green)](https://modelcontextprotocol.io/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Database-SQLite%20(bun:sqlite)-003B57?logo=sqlite)](https://sqlite.org/)
@@ -107,10 +107,30 @@ If your MCP client is not configured via `septum init`, add Septum to `.mcp.json
 |---|---|
 | `septum init [--force]` | Scaffold agent integrations and build the initial symbol catalog. `--force` regenerates Septum-managed configs while preserving the existing database and user git hooks |
 | `septum sync [--json]` | Synchronize AST and update the symbol catalog in `.septum/septum.db` (full or incremental) |
-| `septum check [--strict] [--staged] [--json]` | Verify boundary rules and detect cross-domain or circular dependency violations |
+| `septum check [--strict] [--staged] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots |
 | `septum stats [workspace] [--json]` | Summarize recent MCP tool calls, error rates, and latency/size percentiles from `.septum/septum.log` |
 | `septum hook pre-write` | Reconstruct supported candidate edits from stdin and evaluate their imports (interception depends on client hook configuration) |
 | `septum serve` | Start the stdio Model Context Protocol (MCP) server |
+
+---
+
+## Programmatic API (`createSeptumEngine`)
+
+Embed Septum in-process without spawning an MCP stdio child process:
+
+```ts
+import { createSeptumEngine } from "@dimassetoid/septum-mcp";
+
+const engine = createSeptumEngine({ workspacePath: process.cwd() });
+try {
+  await engine.sync();
+  const catalog = await engine.map({ dependency_granularity: "file", include_analysis: true });
+  const boundary = await engine.checkBoundary({ scope: "all" });
+  console.log(catalog.health, boundary.status);
+} finally {
+  await engine.close();
+}
+```
 
 ---
 
