@@ -3,6 +3,32 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { initializeDatabaseSchema } from "./schema.ts";
 
+const BUSY_TIMEOUT_MS = 5000;
+const BUSY_RETRY_SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function isSqliteBusyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string };
+  return err.code === "SQLITE_BUSY" || /database is locked/i.test(err.message ?? "");
+}
+
+function runWithBusyRetry<T>(fn: () => T, timeoutMs = BUSY_TIMEOUT_MS): T {
+  const deadline = Date.now() + timeoutMs;
+  let delayMs = 5;
+  while (true) {
+    try {
+      return fn();
+    } catch (error) {
+      if (!isSqliteBusyError(error) || Date.now() >= deadline) {
+        throw error;
+      }
+      const jitter = Math.floor(Math.random() * 5);
+      Atomics.wait(BUSY_RETRY_SLEEP_BUF, 0, 0, delayMs + jitter);
+      delayMs = Math.min(delayMs * 2, 50);
+    }
+  }
+}
+
 export class SeptumDatabase {
   private db: Database;
   private dbPath: string;
@@ -28,8 +54,15 @@ export class SeptumDatabase {
   }
 
   private configurePragmas(): void {
-    this.db.run("PRAGMA journal_mode = WAL;");
-    this.db.run("PRAGMA busy_timeout = 5000;");
+    // Install busy_timeout first so subsequent pragmas wait instead of failing immediately with SQLITE_BUSY.
+    this.db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+    // Switching DELETE -> WAL can still return SQLITE_BUSY immediately under concurrent DB creation.
+    runWithBusyRetry(() => {
+      const journalMode = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get()?.journal_mode;
+      if (journalMode?.toLowerCase() !== "wal") {
+        this.db.run("PRAGMA journal_mode = WAL;");
+      }
+    });
     this.db.run("PRAGMA foreign_keys = ON;");
     this.db.run("PRAGMA synchronous = NORMAL;");
     this.db.run("PRAGMA temp_store = MEMORY;");
@@ -37,7 +70,7 @@ export class SeptumDatabase {
   }
 
   private initSchema(): void {
-    initializeDatabaseSchema(this.db);
+    runWithBusyRetry(() => initializeDatabaseSchema(this.db));
   }
 
   public get raw(): Database {

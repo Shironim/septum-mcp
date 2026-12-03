@@ -122,43 +122,85 @@ const DROP_ALL_TABLES = `
   DROP TABLE IF EXISTS domains;
 `;
 
-export function initializeDatabaseSchema(db: Database): void {
+const EXPECTED_TABLES = TABLE_STATEMENTS.map((sql) => {
+  const match = sql.match(/CREATE TABLE IF NOT EXISTS\s+(\w+)/i);
+  if (!match) throw new Error(`Unable to extract table name from statement: ${sql}`);
+  return match[1];
+});
+
+const EXPECTED_INDEXES = INDEX_STATEMENTS.map((sql) => {
+  const match = sql.match(/CREATE INDEX IF NOT EXISTS\s+(\w+)/i);
+  if (!match) throw new Error(`Unable to extract index name from statement: ${sql}`);
+  return match[1];
+});
+
+function isSchemaCurrent(db: Database): boolean {
   const versionRow = db.query<{ user_version: number }, []>("PRAGMA user_version;").get();
-  const userVersion = versionRow?.user_version ?? 0;
-
-  if (userVersion !== 0 && userVersion !== CURRENT_SCHEMA_VERSION) {
-    // Outdated schema versions are cleanly dropped and recreated
-    db.run(DROP_ALL_TABLES);
+  if ((versionRow?.user_version ?? 0) !== CURRENT_SCHEMA_VERSION) {
+    return false;
   }
 
-  for (const tableSql of TABLE_STATEMENTS) {
-    db.run(tableSql);
-  }
+  const existingObjects = db
+    .query<{ type: string; name: string }, []>(
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')"
+    )
+    .all();
+  const existingTables = new Set(existingObjects.filter((o) => o.type === "table").map((o) => o.name));
+  const existingIndexes = new Set(existingObjects.filter((o) => o.type === "index").map((o) => o.name));
 
-  // Additive migration for existing v5 databases without resolved_target_file column
+  if (EXPECTED_TABLES.some((name) => !existingTables.has(name))) return false;
+  if (EXPECTED_INDEXES.some((name) => !existingIndexes.has(name))) return false;
+
   const depCols = db.query<{ name: string }, []>("PRAGMA table_info(dependencies);").all();
-  if (!depCols.some(col => col.name === "resolved_target_file")) {
-    db.run("ALTER TABLE dependencies ADD COLUMN resolved_target_file TEXT;");
+  if (!depCols.some((col) => col.name === "resolved_target_file")) return false;
+
+  const symCols = db.query<{ name: string }, []>("PRAGMA table_info(symbols);").all();
+  if (!symCols.some((col) => col.name === "leaf_name")) return false;
+
+  return true;
+}
+
+export function initializeDatabaseSchema(db: Database): void {
+  if (isSchemaCurrent(db)) {
+    return;
   }
 
-  // Additive migration for existing v5 databases without symbols.leaf_name column
-  const symCols = db.query<{ name: string }, []>("PRAGMA table_info(symbols);").all();
-  if (!symCols.some(col => col.name === "leaf_name")) {
-    db.run("ALTER TABLE symbols ADD COLUMN leaf_name TEXT NOT NULL DEFAULT '';");
-    const rows = db.query<{ id: number; name: string }, []>("SELECT id, name FROM symbols WHERE leaf_name = ''").all();
-    if (rows.length > 0) {
-      const updateStmt = db.query("UPDATE symbols SET leaf_name = ? WHERE id = ?");
-      db.transaction(() => {
+  db.transaction(() => {
+    const versionRow = db.query<{ user_version: number }, []>("PRAGMA user_version;").get();
+    const userVersion = versionRow?.user_version ?? 0;
+
+    if (userVersion !== 0 && userVersion !== CURRENT_SCHEMA_VERSION) {
+      // Outdated schema versions are cleanly dropped and recreated
+      db.run(DROP_ALL_TABLES);
+    }
+
+    for (const tableSql of TABLE_STATEMENTS) {
+      db.run(tableSql);
+    }
+
+    // Additive migration for existing v5 databases without resolved_target_file column
+    const depCols = db.query<{ name: string }, []>("PRAGMA table_info(dependencies);").all();
+    if (!depCols.some(col => col.name === "resolved_target_file")) {
+      db.run("ALTER TABLE dependencies ADD COLUMN resolved_target_file TEXT;");
+    }
+
+    // Additive migration for existing v5 databases without symbols.leaf_name column
+    const symCols = db.query<{ name: string }, []>("PRAGMA table_info(symbols);").all();
+    if (!symCols.some(col => col.name === "leaf_name")) {
+      db.run("ALTER TABLE symbols ADD COLUMN leaf_name TEXT NOT NULL DEFAULT '';");
+      const rows = db.query<{ id: number; name: string }, []>("SELECT id, name FROM symbols WHERE leaf_name = ''").all();
+      if (rows.length > 0) {
+        const updateStmt = db.query("UPDATE symbols SET leaf_name = ? WHERE id = ?");
         for (const row of rows) {
           updateStmt.run(computeSymbolLeafName(row.name), row.id);
         }
-      })();
+      }
     }
-  }
 
-  for (const indexSql of INDEX_STATEMENTS) {
-    db.run(indexSql);
-  }
+    for (const indexSql of INDEX_STATEMENTS) {
+      db.run(indexSql);
+    }
 
-  db.run(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
+    db.run(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
+  }).immediate();
 }

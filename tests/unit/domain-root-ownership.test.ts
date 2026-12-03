@@ -90,6 +90,28 @@ describe("single domain owner per physical root", () => {
     finally { reopened.close(); }
   });
 
+  it("serializes concurrent WAL and schema initialization on a brand-new database from two processes", async () => {
+    const file = join(root, ".septum/uninit-race.db");
+    const databaseModule = pathToFileURL(join(import.meta.dir, "../../src/core/database/client.ts")).href;
+    const repositoryModule = pathToFileURL(join(import.meta.dir, "../../src/core/database/repository.ts")).href;
+    const code = `import {SeptumDatabase} from ${JSON.stringify(databaseModule)};
+      import {SeptumRepository} from ${JSON.stringify(repositoryModule)};
+      const timer = setTimeout(() => process.exit(3), 8000); timer.unref();
+      const db = new SeptumDatabase(process.env.OWNER_TEST_DB);
+      try { new SeptumRepository(db.raw).upsertDomain(process.env.OWNER_TEST_NAME, {root:'.'}, process.env.OWNER_TEST_ROOT); }
+      catch(error) { if (error.code === 'DOMAIN_ROOT_CONFLICT') process.exitCode=2; else throw error; }
+      finally { db.close(); }`;
+    const children = ["first", "second"].map(name => Bun.spawn([process.execPath, "--eval", code], {
+      env: { ...process.env, OWNER_TEST_DB: file, OWNER_TEST_NAME: name, OWNER_TEST_ROOT: root }, stdout: "pipe", stderr: "pipe",
+    }));
+    const outcomes = await Promise.all(children.map(async child => ({ code: await child.exited, stderr: await new Response(child.stderr).text() })));
+    expect(outcomes.map(result => result.code).sort(), JSON.stringify(outcomes)).toEqual([0, 2]);
+    expect(outcomes.every(result => result.stderr === "")).toBe(true);
+    const reopened = new SeptumDatabase(file);
+    try { expect(new SeptumRepository(reopened.raw).getAllDomains()).toHaveLength(1); }
+    finally { reopened.close(); }
+  });
+
   it("does not let auto-discovery create another owner for an explicitly registered root", () => {
     put("package.json", '{"name":"fixture"}'); put("src/core/run.ts", "export const run = 1;");
     repo.upsertDomain("custom", { root: "src/core", forbidden_dependencies: ["billing"] });
