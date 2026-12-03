@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ConfigLoader } from "../../src/core/config/loader.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
@@ -343,7 +343,11 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     put("package.json", '{"name":"dist-smoke"}\n');
     put("src/core/index.ts", "export const version = 1;\n");
 
-    const distEntry = join(process.cwd(), "dist/index.js");
+    const repoRoot = resolve(import.meta.dir, "../..");
+    const distEntry = join(repoRoot, "dist/index.js");
+    if (!existsSync(distEntry)) {
+      execFileSync("bun", ["run", "build:lib"], { cwd: repoRoot, stdio: "inherit" });
+    }
     const out = execFileSync(
       "bun",
       [
@@ -362,5 +366,5 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     expect(parsed.status).toBe("success");
     expect(parsed.domains).toBe(1);
     expect(parsed.rev).toBeGreaterThanOrEqual(1);
-  });
+  }, 30_000);
 });

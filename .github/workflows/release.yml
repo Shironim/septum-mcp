@@ -25,6 +25,9 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build Library Bundle
+        run: bun run build:lib
+
       - name: Run Test Suite
         run: bun test
 
