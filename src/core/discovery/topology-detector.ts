@@ -190,17 +190,41 @@ export class TopologyDetector {
         };
       }
 
-      // Also include top-level monorepo workspace apps (e.g. Directus api/, app/, sdk/)
-      for (const topApp of ["api", "app", "server", "web", "sdk"]) {
-        const fullTop = path.join(projectRoot, topApp);
-        if (!domains[topApp] && fs.existsSync(fullTop) && fs.statSync(fullTop).isDirectory() && this.hasSourceFiles(fullTop)) {
-          const isSdk = topApp === "sdk";
-          domains[topApp] = {
-            root: topApp,
-            description: `Monorepo top-level workspace: ${topApp}`,
+      // Polyglot monorepo backend/service sub-projects (e.g., backend/go.mod, services/*/go.mod)
+      const polyglotCandidates: Array<{ name: string; relRoot: string; fullPath: string }> = [];
+      for (const topDir of ["backend", "api", "app", "server", "web", "sdk"]) {
+        const fullTop = path.join(projectRoot, topDir);
+        if (fs.existsSync(fullTop) && fs.statSync(fullTop).isDirectory() && this.hasSourceFiles(fullTop)) {
+          polyglotCandidates.push({ name: topDir, relRoot: topDir, fullPath: fullTop });
+        }
+      }
+      const servicesParent = path.join(projectRoot, "services");
+      if (fs.existsSync(servicesParent) && fs.statSync(servicesParent).isDirectory()) {
+        for (const sub of this.getSubdirectories(servicesParent)) {
+          const fullSub = path.join(servicesParent, sub);
+          if (this.hasSourceFiles(fullSub)) {
+            polyglotCandidates.push({ name: `services-${sub.toLowerCase()}`, relRoot: path.join("services", sub), fullPath: fullSub });
+          }
+        }
+      }
+
+      for (const cand of polyglotCandidates) {
+        if (fs.existsSync(path.join(cand.fullPath, "go.mod"))) {
+          const addedGo = this.discoverGoLayout(projectRoot, cand.relRoot, domains, `${cand.name}-`);
+          if (addedGo) continue;
+        }
+        if (fs.existsSync(path.join(cand.fullPath, "artisan"))) {
+          const addedLaravel = this.discoverLaravelLayout(projectRoot, domains, cand.relRoot, `${cand.name}-`);
+          if (addedLaravel) continue;
+        }
+        if (!domains[cand.name] && !Object.values(domains).some((d) => d.root === cand.relRoot || d.root.startsWith(`${cand.relRoot}/`))) {
+          const isSdk = cand.name === "sdk";
+          domains[cand.name] = {
+            root: cand.relRoot,
+            description: `Monorepo top-level workspace: ${cand.relRoot}`,
             allowed_dependencies: isSdk ? [] : packageDomains,
             forbidden_dependencies: isSdk ? appDomains : [],
-            archetypes: this.inferDefaultArchetypes(fullTop),
+            archetypes: this.inferDefaultArchetypes(cand.fullPath),
           };
         }
       }
@@ -260,6 +284,20 @@ export class TopologyDetector {
       }
       if (Object.keys(domains).length > 0) {
         this.registerSiblingCodeDomains(projectRoot, domains);
+      }
+    }
+
+    // 2.5. Laravel structural layers before generic src/app/lib fallback so app/ + routes/ + database/ are classified accurately
+    const isLaravelRoot =
+      language === "php" && (framework.includes("laravel") || fs.existsSync(path.join(projectRoot, "artisan")));
+    if (isLaravelRoot) {
+      if (Object.keys(domains).length === 0) {
+        if (this.discoverLaravelLayout(projectRoot, domains)) {
+          architectureStyle = "layered-monolith";
+        }
+      } else {
+        // Modular DDD Laravel (e.g. app/Domains/*): ensure routes/database/views are still registered
+        this.registerLaravelSupportRoots(projectRoot, domains, "", "");
       }
     }
 
@@ -363,157 +401,12 @@ export class TopologyDetector {
     // 4. Framework-specific structural patterns (Laravel, Go)
     if (Object.keys(domains).length === 0) {
       if (language === "php" || framework.includes("laravel") || fs.existsSync(path.join(projectRoot, "artisan"))) {
-        const appDir = path.join(projectRoot, "app");
-        if (fs.existsSync(appDir)) {
+        if (this.discoverLaravelLayout(projectRoot, domains)) {
           architectureStyle = "layered-monolith";
-          const subdirs = this.getSubdirectories(appDir).filter((s) =>
-            this.hasSourceFiles(path.join(appDir, s))
-          );
-          if (subdirs.length > 0) {
-            for (const sub of subdirs) {
-              domains[sub.toLowerCase()] = {
-                root: path.join("app", sub),
-                description: `Laravel layer: ${sub}`,
-                allowed_dependencies: [],
-                forbidden_dependencies: [],
-                archetypes: this.inferDefaultArchetypes(path.join(projectRoot, "app", sub)),
-              };
-            }
-            if (this.hasDirectSourceFiles(appDir)) {
-              domains["root"] = {
-                root: "app",
-                description: "Laravel application root",
-                allowed_dependencies: subdirs.map((s) => s.toLowerCase()),
-                forbidden_dependencies: [],
-                archetypes: this.inferDefaultArchetypes(appDir),
-              };
-            }
-          } else {
-            domains["app"] = {
-              root: "app",
-              description: "Core Laravel Application (auto-discovered)",
-              allowed_dependencies: [],
-              forbidden_dependencies: [],
-              archetypes: {
-                controller: "app/Http/Controllers/**",
-                service: "app/Services/**",
-                model: "app/Models/**",
-                repository: "app/Repositories/**",
-              },
-            };
-          }
-        }
-
-        const routesDir = path.join(projectRoot, "routes");
-        if (fs.existsSync(routesDir)) {
-          domains["routes"] = {
-            root: "routes",
-            description: "Laravel HTTP Route Definitions (auto-discovered)",
-            allowed_dependencies: [],
-            forbidden_dependencies: [],
-            archetypes: {
-              route: "routes/**/*.php",
-            },
-          };
-        }
-
-        const databaseDir = path.join(projectRoot, "database");
-        if (fs.existsSync(databaseDir)) {
-          domains["database"] = {
-            root: "database",
-            description: "Laravel Migrations and Database Schemas (auto-discovered)",
-            allowed_dependencies: [],
-            forbidden_dependencies: [],
-            archetypes: {
-              migration: "database/migrations/**/*.php",
-            },
-          };
-        }
-
-        const viewsDir = path.join(projectRoot, "resources", "views");
-        if (fs.existsSync(viewsDir)) {
-          domains["views"] = {
-            root: "resources/views",
-            description: "Laravel Blade Templates and UI Views (auto-discovered)",
-            allowed_dependencies: [],
-            forbidden_dependencies: [],
-            archetypes: {
-              view: "resources/views/**/*.blade.php",
-            },
-          };
         }
       } else if (language === "go" || fs.existsSync(path.join(projectRoot, "go.mod"))) {
-        architectureStyle = "clean-architecture";
-        const pkgDir = path.join(projectRoot, "pkg");
-        const hasPkg = fs.existsSync(pkgDir) && this.hasSourceFiles(pkgDir);
-
-        const internalDir = path.join(projectRoot, "internal");
-        const internalSubs = fs.existsSync(internalDir)
-          ? this.getSubdirectories(internalDir).filter((s) => this.hasSourceFiles(path.join(internalDir, s))).sort()
-          : [];
-        const hasFlatInternal = !internalSubs.length && fs.existsSync(internalDir) && this.hasSourceFiles(internalDir);
-        const internalNames = internalSubs.length > 0
-          ? internalSubs.map((s) => s.toLowerCase())
-          : hasFlatInternal ? ["internal"] : [];
-
-        const cmdDir = path.join(projectRoot, "cmd");
-        const cmdSubs = fs.existsSync(cmdDir)
-          ? this.getSubdirectories(cmdDir).filter((s) => this.hasSourceFiles(path.join(cmdDir, s))).sort()
-          : [];
-        const hasFlatCmd = !cmdSubs.length && fs.existsSync(cmdDir) && this.hasSourceFiles(cmdDir);
-        const cmdNames = cmdSubs.length > 0
-          ? cmdSubs.map((s) => `cmd-${s.toLowerCase()}`)
-          : hasFlatCmd ? ["cmd"] : [];
-
-        if (hasPkg) {
-          domains["pkg"] = {
-            root: "pkg",
-            description: "Go public library pkg",
-            allowed_dependencies: [],
-            forbidden_dependencies: [...internalNames, ...cmdNames],
-            archetypes: this.inferDefaultArchetypes(pkgDir),
-          };
-        }
-
-        if (internalSubs.length > 0) {
-          for (const sub of internalSubs) {
-            domains[sub.toLowerCase()] = {
-              root: path.join("internal", sub),
-              description: `Internal ${sub} domain`,
-              allowed_dependencies: hasPkg ? ["pkg"] : [],
-              forbidden_dependencies: [...cmdNames],
-              archetypes: this.inferDefaultArchetypes(path.join(internalDir, sub)),
-            };
-          }
-        } else if (hasFlatInternal) {
-          domains["internal"] = {
-            root: "internal",
-            description: "Go internal layer",
-            allowed_dependencies: hasPkg ? ["pkg"] : [],
-            forbidden_dependencies: [...cmdNames],
-            archetypes: this.inferDefaultArchetypes(internalDir),
-          };
-        }
-
-        const cmdAllowed = [...(hasPkg ? ["pkg"] : []), ...internalNames];
-        if (cmdSubs.length > 0) {
-          for (const sub of cmdSubs) {
-            domains[`cmd-${sub.toLowerCase()}`] = {
-              root: path.join("cmd", sub),
-              description: `Go entrypoint: ${sub}`,
-              allowed_dependencies: [...cmdAllowed],
-              forbidden_dependencies: [],
-              archetypes: this.inferDefaultArchetypes(path.join(cmdDir, sub)),
-            };
-          }
-        } else if (hasFlatCmd) {
-          domains["cmd"] = {
-            root: "cmd",
-            description: "Go entrypoint cmd",
-            allowed_dependencies: [...cmdAllowed],
-            forbidden_dependencies: [],
-            archetypes: this.inferDefaultArchetypes(cmdDir),
-          };
+        if (this.discoverGoLayout(projectRoot, "", domains, "")) {
+          architectureStyle = "clean-architecture";
         }
       }
     }
@@ -707,6 +600,296 @@ export class TopologyDetector {
         );
       }
     }
+  }
+
+  private static inferLaravelLayerAllowedDependencies(
+    layerName: string,
+    availableLayers: ReadonlySet<string>,
+    domainPrefix: string,
+  ): string[] {
+    const prefix = (name: string) => `${domainPrefix}${name}`;
+    const pick = (candidates: string[]) =>
+      candidates.filter((c) => c !== layerName && availableLayers.has(c)).map(prefix);
+
+    const leafAllowed = pick(["support", "enums", "traits", "casts", "contracts", "valueobjects", "exceptions", "helpers"]);
+    switch (layerName) {
+      case "support":
+      case "enums":
+      case "traits":
+      case "casts":
+      case "contracts":
+      case "valueobjects":
+      case "helpers":
+        return pick(["support", "enums", "traits", "contracts", "exceptions"]);
+      case "exceptions":
+        return pick(["support", "enums"]);
+      case "models":
+        return pick(["support", "enums", "traits", "casts", "contracts", "valueobjects", "observers", "events", "scopes"]);
+      case "repositories":
+      case "queries":
+        return pick(["models", "support", "enums", "contracts", "dto", "data", "exceptions"]);
+      case "actions":
+        return pick(["models", "services", "repositories", "queries", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts"]);
+      case "services":
+        return pick(["models", "actions", "repositories", "queries", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts"]);
+      case "http":
+      case "controllers":
+        return pick(["services", "actions", "repositories", "queries", "models", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts", "rules", "policies"]);
+      case "console":
+      case "commands":
+        return pick(["services", "actions", "repositories", "queries", "models", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data"]);
+      case "observers":
+      case "listeners":
+      case "jobs":
+      case "notifications":
+      case "mail":
+        return pick(["models", "services", "actions", "repositories", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data"]);
+      case "policies":
+      case "rules":
+        return pick(["models", "support", "enums"]);
+      case "providers":
+        return [...availableLayers].filter((c) => c !== "providers").map(prefix);
+      case "routes":
+        return pick(["http", "controllers", "models", "services", "actions", "support", "middleware"]);
+      case "database":
+        return pick(["models", "support", "enums"]);
+      default:
+        return Array.from(new Set([...leafAllowed, ...pick(["models", "services", "actions", "dto", "data"])]));
+    }
+  }
+
+  private static registerLaravelSupportRoots(
+    projectRoot: string,
+    domains: Record<string, DomainConfig>,
+    subRootRel: string,
+    domainPrefix: string,
+    availableLayers?: Set<string>,
+  ): void {
+    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
+    const layers = availableLayers ?? new Set(Object.keys(domains));
+
+    const routesDir = path.join(baseRoot, "routes");
+    if (fs.existsSync(routesDir) && !domains[`${domainPrefix}routes`]) {
+      layers.add("routes");
+      domains[`${domainPrefix}routes`] = {
+        root: relJoin("routes"),
+        description: "Laravel HTTP Route Definitions (auto-discovered)",
+        allowed_dependencies: this.inferLaravelLayerAllowedDependencies("routes", layers, domainPrefix),
+        forbidden_dependencies: [],
+        archetypes: { route: `${relJoin("routes").replace(/\\/g, "/")}/**/*.php` },
+      };
+    }
+
+    const databaseDir = path.join(baseRoot, "database");
+    if (fs.existsSync(databaseDir) && !domains[`${domainPrefix}database`]) {
+      layers.add("database");
+      domains[`${domainPrefix}database`] = {
+        root: relJoin("database"),
+        description: "Laravel Migrations and Database Schemas (auto-discovered)",
+        allowed_dependencies: this.inferLaravelLayerAllowedDependencies("database", layers, domainPrefix),
+        forbidden_dependencies: [],
+        archetypes: { migration: `${relJoin("database").replace(/\\/g, "/")}/migrations/**/*.php` },
+      };
+    }
+
+    const viewsDir = path.join(baseRoot, "resources", "views");
+    if (fs.existsSync(viewsDir) && !domains[`${domainPrefix}views`]) {
+      layers.add("views");
+      domains[`${domainPrefix}views`] = {
+        root: relJoin(path.join("resources", "views")),
+        description: "Laravel Blade Templates and UI Views (auto-discovered)",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: { view: `${relJoin("resources/views").replace(/\\/g, "/")}/**/*.blade.php` },
+      };
+    }
+  }
+
+  private static discoverLaravelLayout(
+    projectRoot: string,
+    domains: Record<string, DomainConfig>,
+    subRootRel: string = "",
+    domainPrefix: string = "",
+  ): boolean {
+    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
+    const appDir = path.join(baseRoot, "app");
+    const hasApp = fs.existsSync(appDir) && fs.statSync(appDir).isDirectory();
+    if (!hasApp && !fs.existsSync(path.join(baseRoot, "routes"))) return false;
+
+    const availableLayers = new Set<string>();
+    const subdirs = hasApp
+      ? this.getSubdirectories(appDir).filter((s) => this.hasSourceFiles(path.join(appDir, s)))
+      : [];
+    for (const sub of subdirs) availableLayers.add(sub.toLowerCase());
+    if (fs.existsSync(path.join(baseRoot, "routes"))) availableLayers.add("routes");
+    if (fs.existsSync(path.join(baseRoot, "database"))) availableLayers.add("database");
+
+    if (hasApp) {
+      if (subdirs.length > 0) {
+        for (const sub of subdirs) {
+          const lower = sub.toLowerCase();
+          domains[`${domainPrefix}${lower}`] = {
+            root: relJoin(path.join("app", sub)),
+            description: `Laravel layer: ${sub}`,
+            allowed_dependencies: this.inferLaravelLayerAllowedDependencies(lower, availableLayers, domainPrefix),
+            forbidden_dependencies: [],
+            archetypes: this.inferDefaultArchetypes(path.join(appDir, sub)),
+          };
+        }
+        if (this.hasDirectSourceFiles(appDir)) {
+          domains[`${domainPrefix}root`] = {
+            root: relJoin("app"),
+            description: "Laravel application root",
+            allowed_dependencies: subdirs.map((s) => `${domainPrefix}${s.toLowerCase()}`),
+            forbidden_dependencies: [],
+            archetypes: this.inferDefaultArchetypes(appDir),
+          };
+        }
+      } else {
+        domains[`${domainPrefix}app`] = {
+          root: relJoin("app"),
+          description: "Core Laravel Application (auto-discovered)",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {
+            controller: "app/Http/Controllers/**",
+            service: "app/Services/**",
+            model: "app/Models/**",
+            repository: "app/Repositories/**",
+          },
+        };
+      }
+    }
+
+    this.registerLaravelSupportRoots(projectRoot, domains, subRootRel, domainPrefix, availableLayers);
+    return Object.keys(domains).length > 0;
+  }
+
+  private static discoverGoLayout(
+    projectRoot: string,
+    subRootRel: string,
+    domains: Record<string, DomainConfig>,
+    domainPrefix: string,
+  ): boolean {
+    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
+    const domainName = (name: string) => `${domainPrefix}${name}`;
+
+    const pkgDir = path.join(baseRoot, "pkg");
+    const hasPkg = fs.existsSync(pkgDir) && this.hasSourceFiles(pkgDir);
+
+    const internalDir = path.join(baseRoot, "internal");
+    const internalSubs = fs.existsSync(internalDir)
+      ? this.getSubdirectories(internalDir).filter((s) => this.hasSourceFiles(path.join(internalDir, s))).sort()
+      : [];
+
+    // Expand internal/modules/* into individual feature domains when present
+    const modulesDir = path.join(internalDir, "modules");
+    const moduleSubs = fs.existsSync(modulesDir)
+      ? this.getSubdirectories(modulesDir).filter((s) => this.hasSourceFiles(path.join(modulesDir, s))).sort()
+      : [];
+
+    const internalEntries: Array<{ key: string; relPath: string; fullPath: string; isFeatureModule: boolean }> = [];
+    for (const sub of internalSubs) {
+      if (sub.toLowerCase() === "modules" && moduleSubs.length > 0) {
+        for (const mod of moduleSubs) {
+          internalEntries.push({
+            key: domainName(mod.toLowerCase()),
+            relPath: relJoin(path.join("internal", "modules", mod)),
+            fullPath: path.join(modulesDir, mod),
+            isFeatureModule: true,
+          });
+        }
+        continue;
+      }
+      internalEntries.push({
+        key: domainName(sub.toLowerCase()),
+        relPath: relJoin(path.join("internal", sub)),
+        fullPath: path.join(internalDir, sub),
+        isFeatureModule: false,
+      });
+    }
+
+    const hasFlatInternal = !internalEntries.length && fs.existsSync(internalDir) && this.hasSourceFiles(internalDir);
+    const internalNames = internalEntries.length > 0
+      ? internalEntries.map((e) => e.key)
+      : hasFlatInternal ? [domainName("internal")] : [];
+
+    const cmdDir = path.join(baseRoot, "cmd");
+    const cmdSubs = fs.existsSync(cmdDir)
+      ? this.getSubdirectories(cmdDir).filter((s) => this.hasSourceFiles(path.join(cmdDir, s))).sort()
+      : [];
+    const hasFlatCmd = !cmdSubs.length && fs.existsSync(cmdDir) && this.hasSourceFiles(cmdDir);
+    const cmdNames = cmdSubs.length > 0
+      ? cmdSubs.map((s) => domainName(`cmd-${s.toLowerCase()}`))
+      : hasFlatCmd ? [domainName("cmd")] : [];
+
+    if (!hasPkg && internalNames.length === 0 && cmdNames.length === 0) {
+      return false;
+    }
+
+    const pkgKey = domainName("pkg");
+    if (hasPkg) {
+      domains[pkgKey] = {
+        root: relJoin("pkg"),
+        description: "Go public library pkg",
+        allowed_dependencies: [],
+        forbidden_dependencies: [...internalNames, ...cmdNames],
+        archetypes: this.inferDefaultArchetypes(pkgDir),
+      };
+    }
+
+    const sharedInternalNames = internalEntries
+      .filter((e) => !e.isFeatureModule)
+      .map((e) => e.key);
+    const baseAllowedForModules = [...(hasPkg ? [pkgKey] : []), ...sharedInternalNames];
+
+    if (internalEntries.length > 0) {
+      for (const entry of internalEntries) {
+        domains[entry.key] = {
+          root: entry.relPath,
+          description: entry.isFeatureModule ? `Internal module ${entry.key}` : `Internal ${entry.key} domain`,
+          allowed_dependencies: entry.isFeatureModule
+            ? baseAllowedForModules.filter((k) => k !== entry.key)
+            : (hasPkg ? [pkgKey] : []),
+          forbidden_dependencies: [...cmdNames],
+          archetypes: this.inferDefaultArchetypes(entry.fullPath),
+        };
+      }
+    } else if (hasFlatInternal) {
+      domains[domainName("internal")] = {
+        root: relJoin("internal"),
+        description: "Go internal layer",
+        allowed_dependencies: hasPkg ? [pkgKey] : [],
+        forbidden_dependencies: [...cmdNames],
+        archetypes: this.inferDefaultArchetypes(internalDir),
+      };
+    }
+
+    const cmdAllowed = [...(hasPkg ? [pkgKey] : []), ...internalNames];
+    if (cmdSubs.length > 0) {
+      for (const sub of cmdSubs) {
+        domains[domainName(`cmd-${sub.toLowerCase()}`)] = {
+          root: relJoin(path.join("cmd", sub)),
+          description: `Go entrypoint: ${sub}`,
+          allowed_dependencies: [...cmdAllowed],
+          forbidden_dependencies: [],
+          archetypes: this.inferDefaultArchetypes(path.join(cmdDir, sub)),
+        };
+      }
+    } else if (hasFlatCmd) {
+      domains[domainName("cmd")] = {
+        root: relJoin("cmd"),
+        description: "Go entrypoint cmd",
+        allowed_dependencies: [...cmdAllowed],
+        forbidden_dependencies: [],
+        archetypes: this.inferDefaultArchetypes(cmdDir),
+      };
+    }
+
+    return true;
   }
 
   private static inferDefaultArchetypes(fullDir: string): Record<string, string> {

@@ -15,6 +15,8 @@ export function normalizeBoundaryArgs(raw: unknown): unknown {
     "project_root",
     "projectRoot",
     "scope",
+    "severity",
+    "staged",
     "snapshot",
     "baseline",
     "save_baseline",
@@ -109,6 +111,9 @@ export function normalizeBoundaryArgs(raw: unknown): unknown {
       obj.snapshot = "diff";
     }
   }
+  if (obj.scope === "changed") {
+    obj.scope = "working_tree";
+  }
   if (obj.scope === undefined) {
     if (obj.staged === true) {
       obj.scope = "staged";
@@ -126,9 +131,10 @@ export const CheckBoundarySchema = z.preprocess(
     file_paths: z.array(z.string().trim().min(1, "file_paths cannot contain blank paths")).optional(),
     proposed_imports: z.array(z.string()).optional().default([]),
     proposed_imports_supplied: z.boolean().optional().default(false),
-    scope: z.enum(["file", "all", "staged", "domain"]).optional(),
+    scope: z.enum(["file", "all", "staged", "working_tree", "domain"]).optional(),
     domain: z.string().trim().min(1, "domain cannot be blank").optional(),
     staged: z.boolean().optional(),
+    severity: z.enum(["all", "violations_only"]).optional(),
     snapshot: z.enum(["save", "diff", "clear"]).optional(),
     force_baseline: z.boolean().optional(),
     format: z.enum(["json", "text"]).optional().default("text"),
@@ -159,7 +165,7 @@ export const CheckBoundarySchema = z.preprocess(
     if (scope !== "file" && args.proposed_imports.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["proposed_imports"], message: "proposed_imports requires a file target and scope='file'." });
     }
-    if (args.snapshot && scope === "file") {
+    if (args.snapshot && (scope === "file" || scope === "working_tree")) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["snapshot"], message: "snapshot ('save' | 'diff' | 'clear') is supported only for scope='all', 'domain', or 'staged' (diff only)." });
     }
     if ((args.snapshot === "save" || args.snapshot === "clear") && scope === "staged") {

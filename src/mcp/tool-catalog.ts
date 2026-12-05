@@ -322,9 +322,15 @@ export const TOOL_CATALOG = [
         },
         scope: {
           type: "string",
-          enum: ["file", "staged", "all", "domain"],
+          enum: ["file", "staged", "working_tree", "all", "domain"],
           default: "file",
-          description: "'file' evaluates proposed imports against domain policies; 'staged' audits git index changes; 'domain' checks a specific domain's violations; 'all' audits the entire workspace.",
+          description: "'file' evaluates proposed imports against domain policies; 'staged' audits git index changes; 'working_tree' (or 'changed') audits uncommitted staged, unstaged, and untracked changes; 'domain' checks a specific domain's violations; 'all' audits the entire workspace.",
+        },
+        severity: {
+          type: "string",
+          enum: ["all", "violations_only"],
+          default: "all",
+          description: "Filter boundary audit output: 'all' (default) includes violations and unlisted dependency warnings; 'violations_only' suppresses warning lists while keeping total_warnings count.",
         },
         file_path: {
           type: "string",

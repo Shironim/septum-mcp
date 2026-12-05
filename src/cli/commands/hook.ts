@@ -160,6 +160,7 @@ function isAntigravityArtifactPath(resolvedTarget: string): boolean {
   const allowedPrefixes = [
     path.resolve(homeDir, ".gemini", "antigravity", "brain") + path.sep,
     path.resolve(homeDir, ".gemini", "antigravity-cli", "brain") + path.sep,
+    path.resolve(homeDir, ".gemini", "config") + path.sep,
   ];
   return allowedPrefixes.some((prefix) => resolvedTarget.startsWith(prefix));
 }
@@ -232,23 +233,44 @@ async function runPreWriteHook(): Promise<void> {
   let edits: HookEdit[] = [];
   try {
     const patchEdits = normalizeApplyPatchEdits(payload);
+    const shouldSkipTarget = (target: string): boolean => {
+      const resolved = path.resolve(targetBaseDir, target);
+      if (isAntigravityArtifactPath(resolved)) return true;
+      // Only skip non-source reconstruction after verifying containment inside workspaceRoot.
+      assertPathContained(resolved, workspaceRoot, "Hook source");
+      return !ASTParserEngine.isSourceFile(resolved);
+    };
     const single = patchEdits.length ? undefined : normalizeHookEdit(payload, target => {
       const file = path.resolve(targetBaseDir, target);
-      if (isAntigravityArtifactPath(file)) return "";
       assertPathContained(file, workspaceRoot, "Hook source");
       return readSourceFile(file);
+    }, {
+      shouldSkipReconstruction: shouldSkipTarget,
+      allowFragmentFallback: true,
     });
-    edits = patchEdits.length ? patchEdits : single ? [single] : [];
-    for (const e of edits) {
+    const rawEdits = patchEdits.length ? patchEdits : single ? [single] : [];
+    const sourceEdits: HookEdit[] = [];
+    let skippedReason: string | undefined;
+    for (const e of rawEdits) {
       const resolvedTarget = path.resolve(targetBaseDir, e.target);
       if (isAntigravityArtifactPath(resolvedTarget)) {
-        emitPassOrDefer(workspaceRoot, {
-          decision: "allow",
-          coverage: "unknown",
-          evaluated: "skipped_harness_artifact",
-        });
+        skippedReason ??= "skipped_harness_artifact";
+        continue;
       }
       assertPathContained(resolvedTarget, workspaceRoot, "Hook target");
+      if (!ASTParserEngine.isSourceFile(resolvedTarget)) {
+        skippedReason ??= "skipped_non_source";
+        continue;
+      }
+      sourceEdits.push(e);
+    }
+    edits = sourceEdits;
+    if (rawEdits.length > 0 && edits.length === 0) {
+      emitPassOrDefer(workspaceRoot, {
+        decision: "allow",
+        coverage: "unknown",
+        evaluated: skippedReason ?? "skipped_non_source",
+      });
     }
   } catch (error) { blockHook(null, error instanceof Error ? error.message : String(error)); }
   if (edits.length === 0) {

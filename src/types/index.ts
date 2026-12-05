@@ -271,7 +271,7 @@ export interface NavigationEntrypoint {
 }
 
 export interface ExecutionChainNode {
-  relationship?: { kind: "imports" | "declares" | "member_of" | "calls" | "route_binding" | "schema_binding"; derivation: "source" | "inferred"; source?: { file: string; line: number; statement?: string }; reason: string };
+  relationship?: { kind: "imports" | "declares" | "member_of" | "calls" | "route_binding" | "schema_binding" | "implements"; derivation: "source" | "inferred"; source?: { file: string; line: number; statement?: string }; reason: string };
   parent_symbol?: string;
   depth?: number;
 
@@ -309,7 +309,15 @@ export interface ExecutionChainNode {
   dispatches?: string[];
   semantic_analysis?: "lexical_heuristic";
   transactions?: boolean;
+  locking?: boolean;
+  n_plus_one_hints?: string[];
+  observers?: string[];
   payload_props?: string[];
+  response_contract?: {
+    kind: "inertia" | "json" | "view";
+    target?: string;
+    props?: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+  };
 }
 
 export interface VerticalSliceRecord {

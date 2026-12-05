@@ -1,5 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import type { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
@@ -338,6 +338,9 @@ function inspectImpact(
     resolution: { status: edge.resolution.status, reason: edge.resolution.reason, targets: edge.resolution.targets },
   }));
 
+  const effectiveRoot = workspaceRoot || args.workspace_path;
+  const relatedTests = findRelatedTests(effectiveRoot, resolvedSymbol, targetFiles, repo);
+
   const payload = {
     ...impact,
     impact_summary: {
@@ -348,6 +351,7 @@ function inspectImpact(
     },
     symbol_ref: selectedCandidate?.symbol_ref,
     ...(suggestions ? { suggestions } : {}),
+    ...(relatedTests.length > 0 ? { related_tests: relatedTests } : {}),
     coverage: "partial",
     inbound_callers_complete: false,
     call_sites: callSites,
@@ -628,4 +632,75 @@ function findCandidateFiles(root: string, term: string): string[] {
   }
 
   return matched;
+}
+
+function findRelatedTests(
+  root: string | undefined,
+  symbol: string,
+  targetFiles: string[],
+  repo: SeptumRepository
+): string[] {
+  if (!root || !existsSync(root)) return [];
+  const rawContainer = symbol.split(/::|@|\./)[0]?.split(/[\\/]/).pop()?.trim() ?? "";
+  const rawMethod = symbol.includes("::") ? symbol.split("::").pop()?.trim() : undefined;
+  if (!rawContainer || rawContainer.length < 3) return [];
+
+  const routeUris: string[] = [];
+  if (targetFiles.length > 0 && typeof repo.getAllVerticalSlices === "function") {
+    const fileSet = new Set(targetFiles);
+    for (const s of repo.getAllVerticalSlices()) {
+      if (s.controller_file && fileSet.has(s.controller_file) && s.route_uri.startsWith("/")) {
+        routeUris.push(s.route_uri);
+      }
+    }
+  }
+
+  const escapedContainer = rawContainer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const containerRegex = new RegExp(`\\b${escapedContainer}\\b`);
+  const methodRegex = rawMethod && rawMethod.length >= 3
+    ? new RegExp(`\\b${rawMethod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`)
+    : null;
+  const isTestFile = (name: string, rel: string) =>
+    /(?:^|\/)(?:tests?|__tests__)\//.test(rel) ||
+    /(?:\.test\.|\.spec\.|_test\.go$|Test\.php$)/i.test(name);
+
+  const testFiles: string[] = [];
+  const scan = (dir: string, depth = 0) => {
+    if (depth > 6 || testFiles.length >= 500) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (testFiles.length >= 500) break;
+      if (isIgnoredDirectory(e.name)) continue;
+      const full = join(dir, e.name);
+      if (e.isDirectory()) {
+        scan(full, depth + 1);
+      } else if (e.isFile()) {
+        const rel = relative(root, full).replace(/\\/g, "/");
+        if (isTestFile(e.name, rel)) testFiles.push(full);
+      }
+    }
+  };
+
+  scan(root);
+  const related: string[] = [];
+  for (const full of testFiles) {
+    if (related.length >= 15) break;
+    try {
+      if (statSync(full).size > 512 * 1024) continue;
+      const content = readFileSync(full, "utf-8");
+      const matchesSymbol = containerRegex.test(content) && (!methodRegex || methodRegex.test(content) || content.includes(rawContainer));
+      const matchesRoute = routeUris.some((uri) => content.includes(uri));
+      if (matchesSymbol || matchesRoute) {
+        related.push(relative(root, full).replace(/\\/g, "/"));
+      }
+    } catch {
+      // Ignore unreadable test files
+    }
+  }
+  return related.sort();
 }

@@ -95,6 +95,8 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
     });
     const handlers = new Map<string, GoDeclaration>();
     const structs = new Map<string, GoStruct>();
+    const interfaces = new Map<string, Set<string>>();
+    const structMethods = new Map<string, Set<string>>();
     const fileContents = new Map<string, string>();
     const readCached = (file: string): string | undefined => {
       if (!fileContents.has(file)) {
@@ -130,6 +132,16 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
               const type = spec.childForFieldName("type");
               if (!name || !type || !["struct_type", "interface_type"].includes(type.type)) continue;
               const key = goKey(owner, name);
+              if (type.type === "interface_type") {
+                const ifaceMethods = new Set<string>();
+                for (const child of type.namedChildren) {
+                  if (child.type === "method_spec" || child.type === "method_elem") {
+                    const mName = child.childForFieldName("name")?.text ?? child.namedChild(0)?.text;
+                    if (mName) ifaceMethods.add(mName);
+                  }
+                }
+                interfaces.set(key, ifaceMethods);
+              }
               const fields = new Map<string, GoType>();
               for (const field of type.descendantsOfType("field_declaration")) {
                 const fieldType = routing.readType(field.childForFieldName("type"), imports, owner);
@@ -146,6 +158,15 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
           const type = routing.readType(receiver?.childForFieldName("type") ?? null, imports, owner);
           const body = node.childForFieldName("body");
           if (!name || !body || (receiver && !type)) continue;
+          if (type) {
+            const structKey = goKey(owner, type.name);
+            let mSet = structMethods.get(structKey);
+            if (!mSet) {
+              mSet = new Set<string>();
+              structMethods.set(structKey, mSet);
+            }
+            mSet.add(name);
+          }
           const key = goKey(owner, type ? `${type.name}.${name}` : name);
           const duplicate = routing.functions.has(key);
           routing.registerFunction(key, node, imports, owner);
@@ -175,10 +196,73 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
     for (const { file, route } of routes) {
       const handler = route.handler.key ? handlers.get(route.handler.key) : undefined;
       for (const uri of goRouteUris(route)) {
-        this.pushSlice(slices, relative(file), uri, route, handler, structs, handlers, domainId);
+        this.pushSlice(slices, relative(file), uri, route, handler, structs, handlers, interfaces, structMethods, domainId);
       }
     }
     return slices;
+  }
+
+  private resolveMethodTarget(
+    typeRef: GoType,
+    methodName: string,
+    structs: Map<string, GoStruct>,
+    declarations: Map<string, GoDeclaration>,
+    interfaces: Map<string, Set<string>>,
+    structMethods: Map<string, Set<string>>,
+  ): { owner: string; structName: string; declaration?: GoDeclaration; structInfo?: GoStruct; viaInterface?: string } | undefined {
+    const directDecl = declarations.get(goKey(typeRef.owner, `${typeRef.name}.${methodName}`));
+    const directStruct = structs.get(goKey(typeRef.owner, typeRef.name));
+    if (directDecl) {
+      return { owner: typeRef.owner, structName: typeRef.name, declaration: directDecl, structInfo: directStruct };
+    }
+
+    const ifaceKey = goKey(typeRef.owner, typeRef.name);
+    const ifaceMethods = interfaces.get(ifaceKey);
+    if (!ifaceMethods || !ifaceMethods.has(methodName)) {
+      return directStruct ? { owner: typeRef.owner, structName: typeRef.name, structInfo: directStruct } : undefined;
+    }
+
+    const candidates: Array<{ owner: string; structName: string; declaration: GoDeclaration; structInfo?: GoStruct }> = [];
+    for (const [sKey, methods] of structMethods.entries()) {
+      const sepIdx = sKey.indexOf("\0");
+      if (sepIdx === -1) continue;
+      const sOwner = sKey.slice(0, sepIdx);
+      const sName = sKey.slice(sepIdx + 1);
+      let satisfies = true;
+      for (const req of ifaceMethods) {
+        if (!methods.has(req)) {
+          satisfies = false;
+          break;
+        }
+      }
+      if (!satisfies) continue;
+      const decl = declarations.get(goKey(sOwner, `${sName}.${methodName}`));
+      if (!decl) continue;
+      candidates.push({ owner: sOwner, structName: sName, declaration: decl, structInfo: structs.get(sKey) });
+    }
+
+    if (candidates.length === 0) {
+      return undefined;
+    }
+    if (candidates.length === 1) {
+      return { ...candidates[0]!, viaInterface: typeRef.name };
+    }
+
+    const sameOwner = candidates.filter((c) => c.owner === typeRef.owner);
+    if (sameOwner.length === 1) {
+      return { ...sameOwner[0]!, viaInterface: typeRef.name };
+    }
+    const lowerIface = typeRef.name.toLowerCase();
+    const nameMatched = candidates.filter(
+      (c) => {
+        const lowerStruct = c.structName.toLowerCase();
+        return lowerStruct === lowerIface || lowerStruct === `${lowerIface}impl` || lowerStruct.endsWith(lowerIface);
+      }
+    );
+    if (nameMatched.length === 1) {
+      return { ...nameMatched[0]!, viaInterface: typeRef.name };
+    }
+    return undefined;
   }
 
   private pushSlice(
@@ -189,6 +273,8 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
     handler: GoDeclaration | undefined,
     structs: Map<string, GoStruct>,
     declarations: Map<string, GoDeclaration>,
+    interfaces: Map<string, Set<string>>,
+    structMethods: Map<string, Set<string>>,
     domainId?: number,
   ): void {
     const { line: routeLine, method: httpMethod } = route;
@@ -236,11 +322,31 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
       });
     }
 
-    const service = serviceCall && declarations.get(goKey(serviceCall.type.owner, `${serviceCall.type.name}.${serviceCall.method}`));
+    const resolvedService = serviceCall && this.resolveMethodTarget(
+      serviceCall.type,
+      serviceCall.method,
+      structs,
+      declarations,
+      interfaces,
+      structMethods,
+    );
+    const service = resolvedService?.declaration;
     if (serviceCall) {
       chain.push({
-        stage: "service", symbol: `${serviceCall.field}::${serviceCall.method}`,
+        stage: "service",
+        symbol: resolvedService?.viaInterface
+          ? `${resolvedService.structName}::${serviceCall.method}`
+          : `${serviceCall.field}::${serviceCall.method}`,
         ...(service ? { file: service.relPath, line: service.line } : {}),
+        ...(resolvedService?.viaInterface
+          ? {
+              relationship: {
+                kind: "implements",
+                derivation: "inferred",
+                reason: `go_interface_impl: ${resolvedService.viaInterface} -> ${resolvedService.structName}`,
+              },
+            }
+          : {}),
         description: "Go Service / Business Logic",
       });
     }
@@ -250,13 +356,33 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
     const databaseCall = persistence ? undefined : [body, service?.body ?? ""]
       .map(text => text.match(/\bdb\s*\.\s*(?:Create|Save|Find|First|Update|Delete)\s*\(\s*&?([A-Z]\w*)\s*\)/)?.[1])
       .find(Boolean);
-    const repository = persistence && declarations.get(goKey(persistence.type.owner, `${persistence.type.name}.${persistence.method}`));
-    const repoStruct = persistence && structs.get(goKey(persistence.type.owner, persistence.type.name));
+    const resolvedRepo = persistence && this.resolveMethodTarget(
+      persistence.type,
+      persistence.method,
+      structs,
+      declarations,
+      interfaces,
+      structMethods,
+    );
+    const repository = resolvedRepo?.declaration;
+    const repoStruct = resolvedRepo?.structInfo ?? (persistence && structs.get(goKey(persistence.type.owner, persistence.type.name)));
     if (persistence) {
       const location = repository ?? repoStruct;
       chain.push({
-        stage: "repository", symbol: `${persistence.field}::${persistence.method}`,
+        stage: "repository",
+        symbol: resolvedRepo?.viaInterface
+          ? `${resolvedRepo.structName}::${persistence.method}`
+          : `${persistence.field}::${persistence.method}`,
         ...(location ? { file: location.relPath, line: location.line } : {}),
+        ...(resolvedRepo?.viaInterface
+          ? {
+              relationship: {
+                kind: "implements",
+                derivation: "inferred",
+                reason: `go_interface_impl: ${resolvedRepo.viaInterface} -> ${resolvedRepo.structName}`,
+              },
+            }
+          : {}),
         description: "Go Repository / Persistence Layer",
       });
     } else if (databaseCall) {

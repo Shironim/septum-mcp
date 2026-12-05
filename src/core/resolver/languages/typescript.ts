@@ -183,6 +183,15 @@ export function resolveTypeScript(
 
   const pkg = parseJsonManifest(io, path.join(io.root, "package.json"));
   const localPkg = nearestPkgDir !== io.root ? parseJsonManifest(io, path.join(nearestPkgDir, "package.json")) : {};
+  if (
+    /^#(?:imports|app|components|build|internal|head)(?:\/|$)/.test(target) &&
+    (Boolean(localPkg.dependencies?.nuxt || localPkg.devDependencies?.nuxt || pkg.dependencies?.nuxt || pkg.devDependencies?.nuxt) ||
+      probe(path.resolve(path.dirname(nearestTsConfig), ".nuxt")) !== "missing" ||
+      probe(path.resolve(nearestPkgDir, "nuxt.config.ts")) !== "missing" ||
+      probe(path.resolve(nearestPkgDir, "nuxt.config.js")) !== "missing")
+  ) {
+    return io.finish("external", "nuxt_virtual_module");
+  }
   const workspacePatterns = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? [];
   const roots = [...packageRoots];
 

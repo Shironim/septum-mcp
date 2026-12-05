@@ -15,32 +15,63 @@ function replace(source: string, old: string, replacement: string, all = false):
   return all ? source.split(old).join(replacement) : source.replace(old, () => replacement);
 }
 
+export interface NormalizeHookEditOptions {
+  shouldSkipReconstruction?: (target: string) => boolean;
+  allowFragmentFallback?: boolean;
+}
+
 /** Normalize supported harness payloads; reconstruct replacements before parsing imports. */
-export function normalizeHookEdit(payload: unknown, readCurrent: (target: string) => string): HookEdit | undefined {
+export function normalizeHookEdit(
+  payload: unknown,
+  readCurrent: (target: string) => string,
+  options: NormalizeHookEditOptions = {}
+): HookEdit | undefined {
   const outer = record(payload);
   const input = record(outer.tool_input ?? outer.arguments ?? record(outer.toolCall).args ?? outer);
   const target = firstString(input, ["TargetFile", "targetFile", "file_path", "filePath", "file", "path", "Path"]) ?? firstString(outer, ["TargetFile", "targetFile", "file_path", "filePath", "file", "path", "Path"]);
   if (!target) return;
+  if (options.shouldSkipReconstruction?.(target)) {
+    return { target, content: "", coverage: "replacement_fragment" };
+  }
   const full = firstString(input, ["CodeContent", "content", "Content"]) ?? firstString(outer, ["CodeContent", "content", "Content"]);
   if (full !== undefined) return { target, content: full, coverage: "complete_candidate" };
   const edits = Array.isArray(input.edits) ? input.edits : Array.isArray(input.ReplacementChunks) ? input.ReplacementChunks : undefined;
   if (edits) {
-    let content = readCurrent(target);
-    for (const value of edits) {
-      const edit = record(value);
-      const old = firstString(edit, ["old_string", "oldString", "TargetContent", "Target", "target"]);
-      const next = firstString(edit, ["new_string", "newString", "ReplacementContent", "Replacement", "replacement"]);
-      if (old === undefined || next === undefined) return { target, content: edits.map(value => firstString(record(value), ["new_string", "newString", "ReplacementContent"]) ?? "").join("\n"), coverage: "replacement_fragment" };
-      content = replace(content, old, next, edit.replace_all === true || edit.replaceAll === true);
+    const fragmentContent = edits
+      .map(value => firstString(record(value), ["new_string", "newString", "ReplacementContent", "Replacement", "replacement"]) ?? "")
+      .join("\n");
+    try {
+      let content = readCurrent(target);
+      for (const value of edits) {
+        const edit = record(value);
+        const old = firstString(edit, ["old_string", "oldString", "TargetContent", "Target", "target"]);
+        const next = firstString(edit, ["new_string", "newString", "ReplacementContent", "Replacement", "replacement"]);
+        if (old === undefined || next === undefined) return { target, content: fragmentContent, coverage: "replacement_fragment" };
+        content = replace(content, old, next, edit.replace_all === true || edit.replaceAll === true);
+      }
+      return { target, content, coverage: "complete_candidate" };
+    } catch (error) {
+      if (options.allowFragmentFallback) {
+        return { target, content: fragmentContent, coverage: "replacement_fragment" };
+      }
+      throw error;
     }
-    return { target, content, coverage: "complete_candidate" };
   }
   const replacement = firstString(input, ["ReplacementContent", "new_string", "newString", "Replacement"]) ?? firstString(outer, ["ReplacementContent", "new_string", "newString", "Replacement"]);
   if (replacement === undefined) return;
   const old = firstString(input, ["old_string", "oldString", "TargetContent", "Target", "target"]) ?? firstString(outer, ["old_string", "oldString", "TargetContent", "Target", "target"]);
   const replaceAll = input.replace_all === true || input.replaceAll === true || outer.replace_all === true || outer.replaceAll === true;
-  return { target, content: old === undefined ? replacement : replace(readCurrent(target), old, replacement, replaceAll),
-    coverage: old === undefined ? "replacement_fragment" : "complete_candidate" };
+  if (old === undefined) {
+    return { target, content: replacement, coverage: "replacement_fragment" };
+  }
+  try {
+    return { target, content: replace(readCurrent(target), old, replacement, replaceAll), coverage: "complete_candidate" };
+  } catch (error) {
+    if (options.allowFragmentFallback) {
+      return { target, content: replacement, coverage: "replacement_fragment" };
+    }
+    throw error;
+  }
 }
 
 /** Codex `apply_patch` sends the patch text as `command`; return one candidate per touched file. */

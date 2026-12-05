@@ -7,6 +7,7 @@ export type ParsedRoute = Controller & {
   httpMethod: string;
   uri: string;
   routeName?: string;
+  middleware?: string[];
   actionName: string;
   line: number;
   handlerLine?: number;
@@ -64,7 +65,7 @@ function actionList(args: Array<Node | undefined>): string[] | undefined {
   return names.every((name): name is string => name !== undefined) ? names : undefined;
 }
 
-type Group = { prefix: string; name: string; controller?: Controller };
+type Group = { prefix: string; name: string; controller?: Controller; middleware: string[] };
 
 export function readLaravelRoutes(
   root: Node,
@@ -95,9 +96,20 @@ export function readLaravelRoutes(
     };
     const emit = (
       call: Call, group: Group, uri: string, httpMethod: string, target: Controller,
-      actionName: string, routeName?: string, handlerLine?: number,
-    ) => routes.push({ ...target, httpMethod, uri: uriJoin(group.prefix, uri), actionName,
-      routeName: routeName === undefined ? undefined : group.name + routeName, line: call.line, handlerLine });
+      actionName: string, routeName?: string, handlerLine?: number, extraMiddleware: string[] = []
+    ) => {
+      const middleware = [...new Set([...group.middleware, ...extraMiddleware])];
+      routes.push({
+        ...target,
+        httpMethod,
+        uri: uriJoin(group.prefix, uri),
+        actionName,
+        routeName: routeName === undefined ? undefined : group.name + routeName,
+        ...(middleware.length > 0 ? { middleware } : {}),
+        line: call.line,
+        handlerLine,
+      });
+    };
 
     const visit = (node: Node, group: Group, depth = 0): void => {
       signal?.throwIfAborted();
@@ -127,7 +139,7 @@ export function readLaravelRoutes(
       if (groupCall.name === "group") {
         const [options, callback] = groupCall.args;
         const closure = groupCall.args.length === 1 ? options : callback;
-        const next = { ...group };
+        const next: Group = { ...group, middleware: [...group.middleware] };
         const apply = (name: string, arg?: Node): boolean => {
           if (name === "namespace") return false;
           if (name === "prefix" || name === "name" || name === "as") {
@@ -138,6 +150,9 @@ export function readLaravelRoutes(
           } else if (name === "controller") {
             next.controller = controller(arg) ?? (literal(arg) ? classTarget(literal(arg)!) : undefined);
             if (!next.controller) return false;
+          } else if (name === "middleware" && arg) {
+            const mw = phpStringArray(arg)?.filter((s): s is string => typeof s === "string");
+            if (mw?.length) next.middleware.push(...mw);
           }
           return true;
         };
@@ -145,7 +160,7 @@ export function readLaravelRoutes(
           const values = arrayOptions(options);
           if (!values || ![...values].every(([name, value]) => apply(name, value))) return;
         }
-        if (!calls.slice(0, -1).every(call => groupModifiers.has(call.name) && apply(call.name, call.args[0]))) return;
+        if (!calls.slice(0, -1).every(call => groupModifiers.has(call.name) && apply(call.name, ...[call.args[0]]))) return;
         if (closure?.type === "anonymous_function_creation_expression") {
           const body = closure.childForFieldName("body");
           if (body) visit(body, next, depth + 1);
@@ -155,6 +170,14 @@ export function readLaravelRoutes(
         return;
       }
 
+      const routeMiddleware = calls
+        .slice(1)
+        .filter((c) => c.name === "middleware")
+        .flatMap((c) =>
+          c.args.flatMap((arg) =>
+            arg ? (phpStringArray(arg) ?? []).filter((s): s is string => typeof s === "string") : []
+          )
+        );
       const [uriNode, targetNode] = first.args;
       const uri = literal(uriNode);
       if (uri === undefined) return;
@@ -180,7 +203,7 @@ export function readLaravelRoutes(
           (!only || only.includes(action)) && !except?.includes(action));
         for (const [method, suffix, action] of actions) {
           const base = uri.replace(/^\/+|\/+$/g, "");
-          emit(first, group, base + suffix, method, target, action, base + "." + action);
+          emit(first, group, base + suffix, method, target, action, base + "." + action, undefined, routeMiddleware);
         }
         return;
       }
@@ -188,7 +211,7 @@ export function readLaravelRoutes(
       const name = literal(calls.findLast(call => call.name === "name")?.args[0]);
       const text = literal(targetNode);
       if (first.name === "view" && text !== undefined) {
-        emit(first, group, uri, "GET", { controllerClass: "View" }, text, name);
+        emit(first, group, uri, "GET", { controllerClass: "View" }, text, name, undefined, routeMiddleware);
         return;
       }
       if (!methods.has(first.name) || !targetNode) return;
@@ -216,10 +239,10 @@ export function readLaravelRoutes(
         action = "__invoke";
       }
       if (target && action && /^[a-z_]\w*$/i.test(action)) {
-        emit(first, group, uri, first.name.toUpperCase(), target, action, name, handlerLine);
+        emit(first, group, uri, first.name.toUpperCase(), target, action, name, handlerLine, routeMiddleware);
       }
     };
-    for (const statement of statements) visit(statement, { prefix: "", name: "" });
+    for (const statement of statements) visit(statement, { prefix: "", name: "", middleware: [] });
   }
   return routes;
 }

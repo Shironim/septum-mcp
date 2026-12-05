@@ -104,11 +104,21 @@ export class SeptumRepository {
     `).all();
   }
 
-  public getNavigationEntrypoints(): NavigationEntrypoint[] {
-    return this.db.query<NavigationEntrypoint, []>(`
+  public getNavigationEntrypoints(): Array<NavigationEntrypoint & { route_file?: string | null }> {
+    return this.db.query<NavigationEntrypoint & { route_file?: string | null }, []>(`
       SELECT DISTINCT http_method AS method, route_uri AS target,
-        controller_file AS file, action_name AS handler
-      FROM vertical_slices ORDER BY controller_file, http_method, route_uri, action_name
+        controller_file AS file, action_name AS handler,
+        json_extract(execution_chain_json, '$[0].file') AS route_file
+      FROM vertical_slices
+      ORDER BY
+        CASE
+          WHEN entry_kind IN ('http_route', 'graphql', 'mcp_tool') THEN 0
+          WHEN entry_kind = 'inferred_http_route' THEN 1
+          WHEN entry_kind = 'queue_job' THEN 2
+          WHEN entry_kind = 'event_listener' THEN 3
+          ELSE 4
+        END,
+        controller_file, http_method, route_uri, action_name
     `).all();
   }
 

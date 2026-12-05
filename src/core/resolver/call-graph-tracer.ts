@@ -95,11 +95,16 @@ export class CallGraphTracer {
       // Do not synthesize speculative HTTP endpoints on Python view/handler files by convention.
       if (normPath.endsWith(".py")) continue;
 
+      const isFrontendUiOrComposable =
+        /(?:^|\/)(?:composables|components|pages|layouts|stores|plugins|hooks)\//i.test(normPath) ||
+        /(?:^|\/)use[a-z0-9_]*controller\.[cm]?[jt]sx?$/i.test(normPath) ||
+        /\.(?:vue|svelte|astro)$/i.test(normPath);
       const isController =
-        file.archetype === "controller" ||
-        /controller/i.test(normPath) ||
-        normPath.endsWith("Controller.ts") ||
-        normPath.endsWith("Controller.js");
+        !isFrontendUiOrComposable &&
+        (file.archetype === "controller" ||
+          /controller/i.test(normPath) ||
+          normPath.endsWith("Controller.ts") ||
+          normPath.endsWith("Controller.js"));
 
       if (!isController || coveredFiles?.has(file.path)) continue;
 

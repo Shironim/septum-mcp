@@ -52,10 +52,11 @@ export function normalizeClientRoots(roots: ReadonlyArray<{ uri?: string }>): st
 
 export function resolveServerWorkspace(options: {workspacePath?: string; filePath?: string; fallbackRoot?: string; knownRoots?: string[]; clientRoots?: string[]; initial?: boolean; cwd?: string} = {}): string {
   const cwd = options.cwd || process.cwd();
-  const explicit = options.workspacePath || (!options.filePath ? process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT : undefined);
+  const envExplicit = !options.filePath ? process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT : undefined;
+  const clientRoots = options.clientRoots ?? [];
   let root: string;
-  if (explicit) {
-    root = resolve(cwd, explicit);
+  if (options.workspacePath) {
+    root = resolve(cwd, options.workspacePath);
   } else if (options.filePath && (isAbsolute(options.filePath) || /[\\/]/.test(options.filePath))) {
     const absTarget = resolve(options.fallbackRoot || cwd, options.filePath);
     // SV-04: Prefer known/registered workspace roots that already contain this file before falling back to nested markers
@@ -65,8 +66,19 @@ export function resolveServerWorkspace(options: {workspacePath?: string; filePat
     } else {
       root = findProjectRoot(absTarget);
     }
-  } else if (options.clientRoots && options.clientRoots.length > 0) {
-    root = options.clientRoots.find(isWorkspaceInitialized) ?? options.clientRoots[0]!;
+  } else if (clientRoots.length === 1) {
+    root = clientRoots[0]!;
+  } else if (clientRoots.length > 1) {
+    const normalizedEnv = envExplicit ? (() => { try { return realpathSync(resolve(cwd, envExplicit)); } catch { return resolve(cwd, envExplicit); } })() : undefined;
+    if (normalizedEnv && clientRoots.includes(normalizedEnv)) {
+      root = normalizedEnv;
+    } else {
+      throw new Error(
+        `Ambiguous workspace: multiple client roots are active (${clientRoots.join(", ")}). Pass workspace_path or file_path to target a specific workspace.`
+      );
+    }
+  } else if (envExplicit) {
+    root = resolve(cwd, envExplicit);
   } else if (options.fallbackRoot) {
     root = options.fallbackRoot;
   } else {

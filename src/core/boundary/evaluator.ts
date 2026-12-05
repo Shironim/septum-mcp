@@ -440,7 +440,7 @@ export class BoundaryEvaluator {
     return this.evaluateDependencyRuleWithWarning(params).violation;
   }
 
-  private evaluateDependencyRuleWithWarning(params: {
+  public evaluateDependencyRuleWithWarning(params: {
     sourceFile: string;
     sourceDomain: string;
     line: number;

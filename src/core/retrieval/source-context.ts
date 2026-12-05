@@ -7,6 +7,7 @@ import { assertPathContained, isPathContained } from "../resolver/path-resolver.
 import { SymbolLocator } from "../resolver/symbol-locator.ts";
 import { indexLineOffsets, sliceSourceLines } from "./source-slice-io.ts";
 import { probeSourcePath, readSourceFile } from "../resources/source-files.ts";
+import { LaravelSemanticExtractor } from "../parser/extractors/laravel-semantic.ts";
 import type { GetSymbolArgs, SymbolReference } from "../../types/index.ts";
 
 export interface SymbolContextModeSelection {
@@ -349,6 +350,17 @@ export function inspectSourceContext(
                   sliceText,
                   details
                 );
+              }
+
+              if (details.file_path.endsWith(".php")) {
+                const contract = LaravelSemanticExtractor.extractPhpResponseContract(sliceText, root);
+                if (contract && (contract.kind === "inertia" || contract.kind === "json")) {
+                  payload.response_contract = {
+                    kind: contract.kind,
+                    target: contract.target,
+                    ...(contract.propContracts ? { props: contract.propContracts } : {}),
+                  };
+                }
               }
 
               payload.source_slice = {

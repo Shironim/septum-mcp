@@ -92,6 +92,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
 
     const resolver = new ImportResolver(root);
     const declarations = new Map<string, ControllerDeclarations>();
+    const observersByModel = this.collectObservers(root);
     for (const route of parsedRoutes) {
       signal?.throwIfAborted();
       const controllerInfo = await this.resolveController(route, resolver, declarations);
@@ -111,14 +112,18 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
       } | null = null;
 
       let frontendInfo: {
+        kind: "inertia" | "json" | "view";
         target: string;
         props: string[];
+        propContracts?: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
       } | null = null;
 
       let actionServices: Array<{
         className: string;
+        fqn?: string;
         filePath?: string;
         isService: boolean;
+        calledMethod?: string;
       }> = [];
 
       let behavioralInfo: MethodBehavioralSummary | null = null;
@@ -130,7 +135,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         // 1. Detect FormRequest in method signature
         const requestClassName = this.detectFormRequestClass(controllerCode, route.actionName);
         if (requestClassName) {
-          const reqFile = this.findClassFile("Requests", requestClassName);
+          const reqFile = this.findClassFile("Requests", requestClassName, undefined, resolver);
           const rules = reqFile && fs.existsSync(reqFile) ? this.extractValidationRules(readOptionalSourceFile(reqFile, "utf-8")) : {};
           formRequestInfo = {
             className: requestClassName,
@@ -142,7 +147,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         // 2. Detect Model referenced in parameters or action body
         const modelClassName = this.detectModelClass(controllerCode, route.actionName, actionBody);
         if (modelClassName) {
-          const modFile = this.findClassFile("Models", modelClassName);
+          const modFile = this.findClassFile("Models", modelClassName, undefined, resolver);
           const modMetadata = modFile && fs.existsSync(modFile) ? this.extractModelMetadata(readOptionalSourceFile(modFile, "utf-8")) : { fillable: [], casts: {} };
           modelInfo = {
             className: modelClassName,
@@ -152,7 +157,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
           };
         }
 
-        // 3. Detect Inertia Render / View Target
+        // 3. Detect Inertia Render / JSON / View Target
         frontendInfo = this.detectFrontendTarget(actionBody);
 
         // 4. Detect Action & Service invocations
@@ -161,7 +166,8 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
           route.actionName,
           actionBody,
           controllerInfo.constructorSource,
-          controllerInfo.fileSource
+          controllerInfo.fileSource,
+          resolver
         );
       }
 
@@ -172,16 +178,18 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
           file: route.file,
           line: route.line,
           description: `HTTP Route: ${route.routeName || route.uri}`,
+          ...(route.middleware && route.middleware.length > 0 ? { guards: route.middleware } : {}),
           relationship: { kind: "declares", derivation: "source", reason: "Laravel facade call" },
         },
       ];
 
-      if (behavioralInfo && behavioralInfo.guards.length > 0) {
+      const combinedGuards = [...new Set([...(route.middleware ?? []), ...(behavioralInfo?.guards ?? [])])];
+      if (combinedGuards.length > 0) {
         chain.push({
           stage: "guard",
-          symbol: behavioralInfo.guards.join(", "),
-          description: "Authorization / Security Guard",
-          guards: behavioralInfo.guards,
+          symbol: combinedGuards.join(", "),
+          description: "Authorization / Middleware Guard",
+          guards: combinedGuards,
         });
       }
 
@@ -194,10 +202,11 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         });
       }
 
+      const controllerRelFile = controllerInfo.filePath ? path.relative(this.projectRoot, controllerInfo.filePath).replace(/\\/g, "/") : undefined;
       chain.push({
         stage: "controller",
         symbol: `${route.controllerClass}::${route.actionName}`,
-        file: controllerInfo.filePath ? path.relative(this.projectRoot, controllerInfo.filePath) : undefined,
+        file: controllerRelFile,
         line: controllerInfo.line,
         description: controllerInfo.action || route.handlerLine ? "Controller Action" : "Declared Route Target",
         ...(controllerInfo.action || route.handlerLine ? {
@@ -206,55 +215,77 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         guards: behavioralInfo && behavioralInfo.guards.length > 0 ? behavioralInfo.guards : undefined,
         mutations: behavioralInfo && behavioralInfo.mutations.length > 0 ? behavioralInfo.mutations : undefined,
         transactions: behavioralInfo?.hasTransaction,
+        ...(behavioralInfo?.hasLocking ? { locking: true } : {}),
+        ...(behavioralInfo && behavioralInfo.queryInLoopHints.length > 0 ? { n_plus_one_hints: behavioralInfo.queryInLoopHints } : {}),
       });
 
+      let deepHasTransaction = Boolean(behavioralInfo?.hasTransaction);
+      let deepHasLocking = Boolean(behavioralInfo?.hasLocking);
+      const deepLoopHints = new Set<string>(behavioralInfo?.queryInLoopHints ?? []);
+      const deepModels = new Map<string, string | undefined>();
+      if (modelInfo) {
+        deepModels.set(modelInfo.className, modelInfo.filePath);
+      }
+
       if (actionServices && actionServices.length > 0) {
-        for (const asItem of actionServices) {
-          chain.push({
-            stage: asItem.isService ? "service" : "action",
-            symbol: asItem.className,
-            file: asItem.filePath,
-            description: asItem.isService ? "Domain Service Invocation" : "Action Invocation",
-          });
+        const expanded = await this.expandCollaboratorChain(
+          actionServices,
+          `${route.controllerClass}::${route.actionName}`,
+          controllerRelFile ?? route.file ?? "routes/web.php",
+          controllerInfo.line || route.line,
+          resolver,
+          declarations,
+          signal
+        );
+        chain.push(...expanded.nodes);
+        if (expanded.hasTransaction) deepHasTransaction = true;
+        if (expanded.hasLocking) deepHasLocking = true;
+        for (const hint of expanded.queryInLoopHints) deepLoopHints.add(hint);
+        for (const [mName, mPath] of expanded.models) {
+          if (!deepModels.has(mName)) deepModels.set(mName, mPath);
         }
       }
 
-      if (behavioralInfo && behavioralInfo.hasTransaction) {
+      if (deepHasTransaction) {
         chain.push({
           stage: "transaction",
           symbol: "DB::transaction",
-          description: "Database Transaction Scope",
+          description: deepHasLocking ? "Database Transaction Scope (with row locking)" : "Database Transaction Scope",
           transactions: true,
+          ...(deepHasLocking ? { locking: true } : {}),
         });
       }
 
-      if (modelInfo) {
-        const schema = SchemaProviderRegistry.resolveSchema(
-          root,
-          modelInfo.className,
-          modelInfo.filePath
-        );
+      if (deepLoopHints.size > 0) {
+        const ctrlNode = chain.find((n) => n.stage === "controller");
+        if (ctrlNode && (!ctrlNode.n_plus_one_hints || ctrlNode.n_plus_one_hints.length === 0)) {
+          ctrlNode.n_plus_one_hints = Array.from(deepLoopHints);
+        }
+      }
 
+      for (const [mName, mPath] of deepModels) {
+        const schema = SchemaProviderRegistry.resolveSchema(root, mName, mPath);
         const columnsSummary =
           schema && schema.fields.length > 0
             ? schema.fields.map((f) => `${f.name}:${f.type}${f.nullable ? "?" : ""}`).join(", ")
             : undefined;
-
+        const obs = observersByModel.get(mName.toLowerCase());
         chain.push({
           stage: "entity",
-          symbol: modelInfo.className,
-          file: modelInfo.filePath,
+          symbol: mName,
+          file: mPath,
           description: schema?.tableName ? `Eloquent Model (${schema.tableName})` : "Eloquent Model",
           table: schema?.tableName,
           schema_file: schema?.schemaSourceFile,
           columns_summary: columnsSummary,
-          mutations: behavioralInfo && behavioralInfo.mutations.length > 0 ? behavioralInfo.mutations : undefined,
+          ...(mName === modelInfo?.className && behavioralInfo && behavioralInfo.mutations.length > 0 ? { mutations: behavioralInfo.mutations } : {}),
+          ...(obs && obs.length > 0 ? { observers: obs } : {}),
         });
       }
 
       if (behavioralInfo && behavioralInfo.dispatchedJobs.length > 0) {
         for (const job of behavioralInfo.dispatchedJobs) {
-          const jobFile = this.findClassFile("Jobs", job);
+          const jobFile = this.findClassFile("Jobs", job, undefined, resolver);
           chain.push({
             stage: "job",
             symbol: job,
@@ -267,7 +298,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
 
       if (behavioralInfo && behavioralInfo.emittedEvents.length > 0) {
         for (const evt of behavioralInfo.emittedEvents) {
-          const evtFile = this.findClassFile("Events", evt);
+          const evtFile = this.findClassFile("Events", evt, undefined, resolver);
           chain.push({
             stage: "event",
             symbol: evt,
@@ -282,8 +313,22 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         chain.push({
           stage: "egress",
           symbol: frontendInfo.target,
-          description: "Inertia / Frontend Target",
+          description:
+            frontendInfo.kind === "json"
+              ? "JSON API Response Contract"
+              : frontendInfo.kind === "inertia"
+                ? "Inertia / Frontend Target"
+                : "Blade View Target",
           payload_props: frontendInfo.props.length > 0 ? frontendInfo.props : undefined,
+          ...(frontendInfo.propContracts || frontendInfo.kind !== "view"
+            ? {
+                response_contract: {
+                  kind: frontendInfo.kind,
+                  target: frontendInfo.target,
+                  ...(frontendInfo.propContracts ? { props: frontendInfo.propContracts } : {}),
+                },
+              }
+            : {}),
         });
       }
 
@@ -484,47 +529,83 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     return null;
   }
 
-  private detectFrontendTarget(actionBody: string): { target: string; props: string[] } | null {
-    // 1. Inertia::render('Orders/Show', ['order' => $order])
-    const inertiaMatch = actionBody.match(/Inertia::render\s*\(\s*['"]([^'"]+)['"](?:\s*,\s*\[([\s\S]*?)\])?\s*\)/);
-    if (inertiaMatch) {
-      const pageComponent = inertiaMatch[1]; // e.g. "Orders/Show"
-      const rawProps = inertiaMatch[2] || "";
+  private extractBalancedBracketContent(text: string, openIndex: number): string {
+    return LaravelSemanticExtractor.extractBalancedBrackets(text, openIndex);
+  }
 
-      // Extract prop keys: 'order' => ... or "order" => ... or order => ...
-      const propMatches = rawProps.matchAll(/['"]?([A-Za-z0-9_]+)['"]?\s*=>/g);
-      const props: string[] = [];
-      for (const pm of propMatches) {
-        if (!props.includes(pm[1])) {
-          props.push(pm[1]);
-        }
+  private extractPhpArrayPropContracts(rawArrayBody: string): {
+    props: string[];
+    propContracts: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+  } {
+    return LaravelSemanticExtractor.parsePhpArrayPropContracts(rawArrayBody);
+  }
+
+  private detectFrontendTarget(actionBody: string): {
+    kind: "inertia" | "json" | "view";
+    target: string;
+    props: string[];
+    propContracts?: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+  } | null {
+    return LaravelSemanticExtractor.extractPhpResponseContract(actionBody, this.projectRoot);
+  }
+
+  public static extractPhpResponseContract(actionBody: string, projectRoot?: string): {
+    kind: "inertia" | "json" | "view";
+    target: string;
+    props: string[];
+    propContracts?: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+  } | null {
+    const inertiaHead = /Inertia::render\s*\(\s*['"]([^'"]+)['"](?:\s*,\s*\[)?/m.exec(actionBody);
+    if (inertiaHead) {
+      const pageComponent = inertiaHead[1]!;
+      let rawProps = "";
+      if (inertiaHead[0]!.trimEnd().endsWith("[")) {
+        const bracketIdx = inertiaHead.index + inertiaHead[0]!.length - 1;
+        rawProps = LaravelSemanticExtractor.extractBalancedBrackets(actionBody, bracketIdx);
       }
+      const { props, propContracts } = LaravelSemanticExtractor.parsePhpArrayPropContracts(rawProps);
 
-      // Check for Vue, TSX, JSX files in resources/js/Pages
       const possibleExtensions = [".vue", ".tsx", ".jsx", ".svelte"];
       let frontendPath = `resources/js/Pages/${pageComponent}`;
-      for (const ext of possibleExtensions) {
-        const fullCandidate = path.join(this.projectRoot, `resources/js/Pages/${pageComponent}${ext}`);
-        if (fs.existsSync(fullCandidate)) {
-          frontendPath = `resources/js/Pages/${pageComponent}${ext}`;
-          break;
+      if (projectRoot) {
+        for (const ext of possibleExtensions) {
+          const fullCandidate = path.join(projectRoot, `resources/js/Pages/${pageComponent}${ext}`);
+          if (fs.existsSync(fullCandidate)) {
+            frontendPath = `resources/js/Pages/${pageComponent}${ext}`;
+            break;
+          }
         }
       }
       if (!frontendPath.includes(".")) {
-        frontendPath += ".vue"; // Default inertia convention
+        frontendPath += ".vue";
       }
 
       return {
+        kind: "inertia",
         target: frontendPath,
         props,
+        propContracts: propContracts.length > 0 ? propContracts : undefined,
       };
     }
 
-    // 2. view('orders.show', compact('order'))
+    const jsonHead = /(?:response\s*\(\s*\)\s*->\s*json|Response::json|new\s+JsonResponse)\s*\(\s*\[/m.exec(actionBody);
+    if (jsonHead) {
+      const bracketIdx = jsonHead.index + jsonHead[0]!.length - 1;
+      const rawJson = LaravelSemanticExtractor.extractBalancedBrackets(actionBody, bracketIdx);
+      const { props, propContracts } = LaravelSemanticExtractor.parsePhpArrayPropContracts(rawJson);
+      return {
+        kind: "json",
+        target: "JsonResponse",
+        props,
+        propContracts: propContracts.length > 0 ? propContracts : undefined,
+      };
+    }
+
     const viewMatch = actionBody.match(/view\s*\(\s*['"]([^'"]+)['"]/);
     if (viewMatch) {
-      const viewPath = viewMatch[1].replace(/\./g, "/");
+      const viewPath = viewMatch[1]!.replace(/\./g, "/");
       return {
+        kind: "view",
         target: `resources/views/${viewPath}.blade.php`,
         props: [],
       };
@@ -533,18 +614,162 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     return null;
   }
 
+  private static extractBalancedBrackets(text: string, openIndex: number): string {
+    let depth = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+    const start = openIndex + 1;
+    for (let i = openIndex; i < text.length; i++) {
+      const ch = text[i]!;
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if ((inSingle || inDouble) && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (!inDouble && ch === "'") {
+        inSingle = !inSingle;
+        continue;
+      }
+      if (!inSingle && ch === '"') {
+        inDouble = !inDouble;
+        continue;
+      }
+      if (inSingle || inDouble) continue;
+      if (ch === "[") depth++;
+      else if (ch === "]") {
+        depth--;
+        if (depth === 0) return text.slice(start, i);
+      }
+    }
+    return text.slice(start);
+  }
+
+  private static parsePhpArrayPropContracts(rawArrayBody: string): {
+    props: string[];
+    propContracts: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+  } {
+    const props: string[] = [];
+    const propContracts: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }> = [];
+    let depth = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+    const entries: string[] = [];
+    let current = "";
+    for (let i = 0; i < rawArrayBody.length; i++) {
+      const ch = rawArrayBody[i]!;
+      current += ch;
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if ((inSingle || inDouble) && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (!inDouble && ch === "'") {
+        inSingle = !inSingle;
+        continue;
+      }
+      if (!inSingle && ch === '"') {
+        inDouble = !inDouble;
+        continue;
+      }
+      if (inSingle || inDouble) continue;
+      if (ch === "[" || ch === "(" || ch === "{") depth++;
+      else if (ch === "]" || ch === ")" || ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        entries.push(current.slice(0, -1).trim());
+        current = "";
+      }
+    }
+    if (current.trim()) entries.push(current.trim());
+
+    for (const entry of entries) {
+      const kv = /^['"]([A-Za-z0-9_.-]+)['"]\s*=>\s*([\s\S]+)$/.exec(entry);
+      if (!kv) continue;
+      const key = kv[1]!;
+      const valueExpr = kv[2]!.trim();
+      const evaluation: "eager" | "closure" | "lazy" | "defer" =
+        /\bInertia::lazy\s*\(/.test(valueExpr)
+          ? "lazy"
+          : /\bInertia::defer\s*\(/.test(valueExpr)
+            ? "defer"
+            : /^(?:fn\s*\(|function\s*\()/.test(valueExpr)
+              ? "closure"
+              : "eager";
+      if (!props.includes(key)) {
+        props.push(key);
+        propContracts.push({ key, evaluation });
+      }
+    }
+    return { props, propContracts };
+  }
+
+  private parsePhpUseMap(fileSource: string): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const m of fileSource.matchAll(/^\s*use\s+([A-Za-z0-9_\\]+)(?:\s+as\s+([A-Za-z0-9_]+))?\s*;/gm)) {
+      const fqn = m[1]!.replace(/^\\/, "");
+      const alias = m[2] ?? fqn.split("\\").pop() ?? fqn;
+      map.set(alias, fqn);
+    }
+    return map;
+  }
+
+  private detectCalledMethod(actionBody: string, varOrPropNames: string[], className: string): string | undefined {
+    for (const v of varOrPropNames) {
+      if (!v) continue;
+      const escaped = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const propCall = new RegExp(`(?:\\$this->${escaped}|\\$${escaped})->([A-Za-z0-9_]+)\\s*\\(`).exec(actionBody);
+      if (propCall?.[1]) return propCall[1];
+    }
+    const staticCall = new RegExp(`\\b${className}::([A-Za-z0-9_]+)\\s*\\(`).exec(actionBody);
+    if (staticCall?.[1] && !["class", "make", "resolve"].includes(staticCall[1])) return staticCall[1];
+    const resolvedCall = new RegExp(`app\\(\\s*${className}::class\\s*\\)->([A-Za-z0-9_]+)\\s*\\(`).exec(actionBody);
+    if (resolvedCall?.[1]) return resolvedCall[1];
+    return undefined;
+  }
+
   private detectActionAndServiceInvocations(
     controllerCode: string,
     actionName: string,
     actionBody: string,
     constructorSource?: string,
-    fileSource: string = controllerCode
+    fileSource: string = controllerCode,
+    resolver?: ImportResolver
   ): Array<{
     className: string;
+    fqn?: string;
     filePath?: string;
     isService: boolean;
+    calledMethod?: string;
   }> {
-    const detected = new Map<string, { className: string; filePath?: string; isService: boolean }>();
+    const detected = new Map<string, { className: string; fqn?: string; filePath?: string; isService: boolean; calledMethod?: string }>();
+    const useMap = this.parsePhpUseMap(fileSource);
+    const activeResolver = resolver ?? new ImportResolver(this.projectRoot);
+    const registerHit = (shortName: string, folderHint: string, explicitFqn?: string, varNames: string[] = []) => {
+      const fqn = explicitFqn ?? useMap.get(shortName);
+      const isService = folderHint === "Services" || /(?:Service|Repository|Query)$/i.test(shortName);
+      const calledMethod = this.detectCalledMethod(actionBody, varNames, shortName);
+      const existing = detected.get(shortName);
+      if (existing) {
+        if (!existing.calledMethod && calledMethod) existing.calledMethod = calledMethod;
+        if (!existing.fqn && fqn) existing.fqn = fqn;
+        return;
+      }
+      const file = this.findClassFile(folderHint, shortName, fqn, activeResolver);
+      detected.set(shortName, {
+        className: shortName,
+        ...(fqn ? { fqn } : {}),
+        filePath: file ? path.relative(this.projectRoot, file).replace(/\\/g, "/") : undefined,
+        isService,
+        ...(calledMethod ? { calledMethod } : {}),
+      });
+    };
 
     // 1. Check method parameters of actionName
     const methodRegex = new RegExp(
@@ -558,17 +783,12 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         const cleanParam = param.trim().replace(/^(?:public|protected|private)?\s*(?:readonly)?\s*/i, "").trim();
         const parts = cleanParam.split(/\s+/);
         if (parts.length >= 2) {
-          const typehint = parts[0].replace(/^\\/, "").trim();
-          if (/(Action|Service|UseCase)$/i.test(typehint)) {
+          const typehint = parts[0]!.replace(/^\\/, "").trim();
+          const varName = parts[1]!.replace(/^\$/, "").trim();
+          if (/(Action|Service|UseCase|Repository|Query)$/i.test(typehint)) {
             const shortName = typehint.split("\\").pop() || typehint;
-            const isService = /Service$/i.test(shortName);
-            const folder = isService ? "Services" : "Actions";
-            const file = this.findClassFile(folder, shortName);
-            detected.set(shortName, {
-              className: shortName,
-              filePath: file ? path.relative(this.projectRoot, file) : undefined,
-              isService,
-            });
+            const folder = /Service$/i.test(shortName) ? "Services" : /Repository$/i.test(shortName) ? "Repositories" : "Actions";
+            registerHit(shortName, folder, typehint.includes("\\") ? typehint : undefined, [varName]);
           }
         }
       }
@@ -582,81 +802,293 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
         const cleanParam = param.trim().replace(/^(?:public|protected|private)?\s*(?:readonly)?\s*/i, "").trim();
         const parts = cleanParam.split(/\s+/);
         if (parts.length >= 2) {
-          const typehint = parts[0].replace(/^\\/, "").trim();
-          if (/(Action|Service|UseCase)$/i.test(typehint)) {
+          const typehint = parts[0]!.replace(/^\\/, "").trim();
+          const paramVar = parts[1]!.replace(/^\$/, "").trim();
+          if (/(Action|Service|UseCase|Repository|Query)$/i.test(typehint)) {
             const shortName = typehint.split("\\").pop() || typehint;
-            const isService = /Service$/i.test(shortName);
             const propName = shortName.charAt(0).toLowerCase() + shortName.slice(1);
             if (
               actionBody.includes(shortName) ||
+              actionBody.includes(`$this->${paramVar}`) ||
               actionBody.includes(`$this->${propName}`) ||
               actionBody.toLowerCase().includes(propName.toLowerCase())
             ) {
-              const folder = isService ? "Services" : "Actions";
-              const file = this.findClassFile(folder, shortName);
-              detected.set(shortName, {
-                className: shortName,
-                filePath: file ? path.relative(this.projectRoot, file) : undefined,
-                isService,
-              });
+              const folder = /Service$/i.test(shortName) ? "Services" : /Repository$/i.test(shortName) ? "Repositories" : "Actions";
+              registerHit(shortName, folder, typehint.includes("\\") ? typehint : undefined, [paramVar, propName]);
             }
           }
         }
       }
     }
 
-    // 3. Check static calls or class instantiations inside actionBody
-    const actionServicePattern = /\b([A-Z][a-zA-Z0-9_]*(?:Action|Service|UseCase))\b(?:::|::class|\s*\(|\s*;)/g;
+    // 3. Check static calls, variable assignments (`$x = app(FooAction::class)` / `new FooAction`), or class invocations inside actionBody
+    const varTypeAssignments = new Map<string, string>();
+    for (const assign of actionBody.matchAll(/\$([A-Za-z0-9_]+)\s*=\s*(?:app\s*\(\s*|new\s+)([A-Z][A-Za-z0-9_]*(?:Action|Service|UseCase|Repository|Query))\b/g)) {
+      varTypeAssignments.set(assign[2]!, assign[1]!);
+    }
+    const actionServicePattern = /\b([A-Z][a-zA-Z0-9_]*(?:Action|Service|UseCase|Repository|Query))\b(?:::|::class|\s*\(|\s*;)/g;
     let match: RegExpExecArray | null;
     while ((match = actionServicePattern.exec(actionBody)) !== null) {
-      const cls = match[1];
-      if (!detected.has(cls)) {
-        const isService = /Service$/i.test(cls);
-        const folder = isService ? "Services" : "Actions";
-        const file = this.findClassFile(folder, cls);
-        detected.set(cls, {
-          className: cls,
-          filePath: file ? path.relative(this.projectRoot, file) : undefined,
-          isService,
-        });
-      }
+      const cls = match[1]!;
+      const folder = /Service$/i.test(cls) ? "Services" : /Repository$/i.test(cls) ? "Repositories" : "Actions";
+      const assignedVar = varTypeAssignments.get(cls);
+      registerHit(cls, folder, undefined, assignedVar ? [assignedVar] : []);
     }
 
-    // 4. Also scan 'use' imports in controller for App\Actions\... or App\Services\...
-    const usePattern = /use\s+App\\(Actions|Services)\\(?:[a-zA-Z0-9_\\]+\\)?([A-Z][a-zA-Z0-9_]*);/g;
+    // 4. Also scan 'use' imports for App\Actions\..., App\Services\..., App\Repositories\..., App\Queries\...
+    const usePattern = /use\s+(App\\(Actions|Services|Repositories|Queries)\\(?:[a-zA-Z0-9_\\]+\\)?([A-Z][a-zA-Z0-9_]*))(?:\s+as\s+([A-Za-z0-9_]+))?;/g;
     while ((match = usePattern.exec(fileSource)) !== null) {
-      const folder = match[1];
-      const cls = match[2];
-      if (actionBody.includes(cls) && !detected.has(cls)) {
-        const isService = folder === "Services" || /Service$/i.test(cls);
-        const file = this.findClassFile(folder, cls);
-        detected.set(cls, {
-          className: cls,
-          filePath: file ? path.relative(this.projectRoot, file) : undefined,
-          isService,
-        });
+      const fqn = match[1]!;
+      const folder = match[2]!;
+      const cls = match[4] ?? match[3]!;
+      const camelProp = cls.charAt(0).toLowerCase() + cls.slice(1);
+      if (actionBody.includes(cls) || actionBody.includes(`$this->${camelProp}`)) {
+        registerHit(cls, folder, fqn, [camelProp]);
       }
     }
 
     return Array.from(detected.values());
   }
 
+  private async expandCollaboratorChain(
+    initialCollaborators: Array<{
+      className: string;
+      fqn?: string;
+      filePath?: string;
+      isService: boolean;
+      calledMethod?: string;
+    }>,
+    parentSymbol: string,
+    parentFile: string,
+    parentLine: number,
+    resolver: ImportResolver,
+    declarations: Map<string, ControllerDeclarations>,
+    signal?: AbortSignal,
+    maxDepth: number = 4
+  ): Promise<{
+    nodes: ExecutionChainNode[];
+    hasTransaction: boolean;
+    hasLocking: boolean;
+    queryInLoopHints: string[];
+    models: Map<string, string | undefined>;
+  }> {
+    const nodes: ExecutionChainNode[] = [];
+    let hasTransaction = false;
+    let hasLocking = false;
+    const queryInLoopHints = new Set<string>();
+    const models = new Map<string, string | undefined>();
+    const visited = new Set<string>();
+
+    const visit = async (
+      collaborator: { className: string; fqn?: string; filePath?: string; isService: boolean; calledMethod?: string },
+      currentParentSymbol: string,
+      currentParentFile: string,
+      currentParentLine: number,
+      depth: number
+    ): Promise<void> => {
+      if (depth > maxDepth || nodes.length >= 20) return;
+      signal?.throwIfAborted();
+
+      let targetMethod = collaborator.calledMethod;
+      let targetLine: number | undefined;
+      let calleeBody: string | undefined;
+      let calleeClassSource: string | undefined;
+      let calleeConstructor: string | undefined;
+      let calleeFileSource: string | undefined;
+
+      if (collaborator.filePath) {
+        const absFile = path.resolve(this.projectRoot, collaborator.filePath);
+        if (probeSourcePath(absFile) === "file") {
+          let declaration = declarations.get(absFile);
+          if (!declaration) {
+            const source = readOptionalSourceFile(absFile, "utf-8");
+            const classes = await parseWithTreeSitter("php", source, readLaravelActions);
+            if (classes) {
+              declaration = { classes, source };
+              declarations.set(absFile, declaration);
+            }
+          }
+          if (declaration) {
+            calleeFileSource = declaration.source;
+            const targetClassKey = collaborator.fqn?.toLowerCase();
+            const matchedClass = targetClassKey && declaration.classes.has(targetClassKey)
+              ? declaration.classes.get(targetClassKey)
+              : [...declaration.classes.entries()].find(([k]) => k.split("\\").at(-1) === collaborator.className.toLowerCase())?.[1];
+            if (matchedClass) {
+              const candidateMethodName =
+                targetMethod?.toLowerCase() ??
+                (["execute", "handle", "__invoke"].find((m) => matchedClass.has(m)) ?? [...matchedClass.keys()].find((m) => m !== "__construct"));
+              const actionMethod = candidateMethodName ? matchedClass.get(candidateMethodName) : undefined;
+              if (actionMethod) {
+                targetMethod = candidateMethodName;
+                targetLine = actionMethod.line;
+                calleeBody = actionMethod.body;
+                calleeClassSource = actionMethod.source;
+                calleeConstructor = matchedClass.get("__construct")?.source;
+              }
+            }
+          }
+        }
+      }
+
+      const visitKey = `${collaborator.filePath ?? collaborator.className}::${targetMethod ?? "*"}`;
+      if (visited.has(visitKey)) return;
+      visited.add(visitKey);
+
+      const stage = collaborator.isService
+        ? (/Repository$/i.test(collaborator.className) ? "repository" : "service")
+        : "action";
+      const nodeBehavior = calleeBody ? BehavioralAnalyzer.analyzeMethod(calleeBody) : undefined;
+      if (nodeBehavior?.hasTransaction) hasTransaction = true;
+      if (nodeBehavior?.hasLocking) hasLocking = true;
+      for (const h of nodeBehavior?.queryInLoopHints ?? []) queryInLoopHints.add(h);
+
+      nodes.push({
+        stage,
+        symbol: collaborator.className,
+        ...(collaborator.filePath ? { file: collaborator.filePath } : {}),
+        ...(targetLine ? { line: targetLine } : {}),
+        ...(depth > 1 ? { depth, parent_symbol: currentParentSymbol } : {}),
+        description: targetMethod
+          ? `${collaborator.isService ? "Domain Service" : "Action"} Invocation (${collaborator.className}::${targetMethod})`
+          : collaborator.isService ? "Domain Service Invocation" : "Action Invocation",
+        relationship: {
+          kind: "calls",
+          derivation: "source",
+          source: { file: currentParentFile, line: currentParentLine || 1 },
+          reason: targetMethod ? `php_method_invocation: ${targetMethod}` : "php_collaborator",
+        },
+        ...(nodeBehavior?.hasTransaction ? { transactions: true } : {}),
+        ...(nodeBehavior?.hasLocking ? { locking: true } : {}),
+        ...(nodeBehavior && nodeBehavior.queryInLoopHints.length > 0 ? { n_plus_one_hints: nodeBehavior.queryInLoopHints } : {}),
+      });
+
+      if (!calleeBody || !calleeFileSource) return;
+
+      // Detect Models touched inside this Service/Action method
+      const modelMatches = calleeBody.matchAll(/\b([A-Z][A-Za-z0-9_]+)::(?:find|findOrFail|create|where|query|first|firstOrFail|updateOrCreate|lockForUpdate)\s*\(/g);
+      for (const mm of modelMatches) {
+        const mName = mm[1]!;
+        if (["Inertia", "Route", "DB", "Auth", "Log", "Response", "Event", "Cache", "Queue"].includes(mName)) continue;
+        if (!models.has(mName)) {
+          const useMap = this.parsePhpUseMap(calleeFileSource);
+          const mFile = this.findClassFile("Models", mName, useMap.get(mName), resolver);
+          models.set(mName, mFile ? path.relative(this.projectRoot, mFile).replace(/\\/g, "/") : undefined);
+        }
+      }
+
+      const nested = this.detectActionAndServiceInvocations(
+        calleeClassSource ?? calleeFileSource,
+        targetMethod ?? "execute",
+        calleeBody,
+        calleeConstructor,
+        calleeFileSource,
+        resolver
+      );
+      for (const nextItem of nested) {
+        await visit(
+          nextItem,
+          targetMethod ? `${collaborator.className}::${targetMethod}` : collaborator.className,
+          collaborator.filePath ?? currentParentFile,
+          targetLine ?? currentParentLine,
+          depth + 1
+        );
+      }
+    };
+
+    for (const item of initialCollaborators) {
+      await visit(item, parentSymbol, parentFile, parentLine, 1);
+    }
+
+    return {
+      nodes,
+      hasTransaction,
+      hasLocking,
+      queryInLoopHints: Array.from(queryInLoopHints),
+      models,
+    };
+  }
+
+  private collectObservers(root: string): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    const addObserver = (modelName: string, observerName: string) => {
+      const key = modelName.toLowerCase();
+      const existing = map.get(key) ?? [];
+      if (!existing.includes(observerName)) {
+        existing.push(observerName);
+        map.set(key, existing);
+      }
+    };
+
+    const modelsDir = path.join(root, "app/Models");
+    if (fs.existsSync(modelsDir)) {
+      for (const file of listSourceFiles(modelsDir, /\.php$/, this.inventory)) {
+        const content = readOptionalSourceFile(file, "utf-8");
+        const modelName = path.basename(file, ".php");
+        for (const attr of content.matchAll(/#\[\s*ObservedBy\s*\(\s*\[?([^\])]+)\]?\s*\)\s*\]/g)) {
+          for (const cls of attr[1]!.matchAll(/([A-Z][A-Za-z0-9_]*)::class/g)) {
+            addObserver(modelName, cls[1]!);
+          }
+        }
+      }
+    }
+
+    const providersDir = path.join(root, "app/Providers");
+    if (fs.existsSync(providersDir)) {
+      for (const file of listSourceFiles(providersDir, /\.php$/, this.inventory)) {
+        const content = readOptionalSourceFile(file, "utf-8");
+        for (const obs of content.matchAll(/([A-Z][A-Za-z0-9_]*)::observe\s*\(\s*([A-Z][A-Za-z0-9_]*)::class\s*\)/g)) {
+          addObserver(obs[1]!, obs[2]!);
+        }
+      }
+    }
+
+    const observersDir = path.join(root, "app/Observers");
+    if (fs.existsSync(observersDir)) {
+      for (const file of listSourceFiles(observersDir, /\.php$/, this.inventory)) {
+        const observerName = path.basename(file, ".php");
+        if (observerName.endsWith("Observer")) {
+          const inferredModel = observerName.slice(0, -"Observer".length);
+          if (inferredModel) addObserver(inferredModel, observerName);
+        }
+      }
+    }
+
+    return map;
+  }
+
   private findClassFile(
     subDir: "Requests" | "Models" | "Jobs" | "Events" | "Listeners" | "Console/Commands" | "Actions" | "Services" | string,
-    className: string
+    className: string,
+    fqnHint?: string,
+    resolver?: ImportResolver
   ): string | null {
-    const directPath = path.join(this.projectRoot, `app/${subDir}/${className}.php`);
-    if (fs.existsSync(directPath)) return directPath;
-
-    // Direct app/ fallback for older Laravel
-    const flatPath = path.join(this.projectRoot, `app/${className}.php`);
-    if (fs.existsSync(flatPath)) return flatPath;
-
-    if (className.includes("\\")) {
-      const res = new ImportResolver(this.projectRoot).resolve(className, path.join(this.projectRoot, "routes/web.php"));
+    const activeResolver = resolver ?? new ImportResolver(this.projectRoot);
+    const lookupFqn = fqnHint ?? (className.includes("\\") ? className : undefined);
+    if (lookupFqn) {
+      const res = activeResolver.resolve(lookupFqn, path.join(this.projectRoot, "routes/web.php"));
       if (res.status === "resolved" && res.targets[0]?.files?.[0]) {
         return path.resolve(this.projectRoot, res.targets[0].files[0]);
       }
+    }
+
+    const directPath = path.join(this.projectRoot, `app/${subDir}/${className}.php`);
+    if (fs.existsSync(directPath)) return directPath;
+
+    const flatPath = path.join(this.projectRoot, `app/${className}.php`);
+    if (fs.existsSync(flatPath)) return flatPath;
+
+    // Recursive search across nested subfolders (e.g. app/Actions/Penjualan/ApplyServiceDepositsAction.php)
+    const appDir = path.join(this.projectRoot, "app");
+    const phpFiles = this.inventory
+      ? this.inventory.files.filter((f) => f.endsWith(`/${className}.php`))
+      : fs.existsSync(appDir)
+        ? listSourceFiles(appDir, /\.php$/).filter((f) => f.endsWith(`/${className}.php`))
+        : [];
+    if (phpFiles.length > 0) {
+      const preferred = phpFiles.find((f) => f.replace(/\\/g, "/").includes(`/app/${subDir}/`));
+      if (preferred) return preferred;
+      if (phpFiles.length === 1) return phpFiles[0]!;
     }
 
     return null;

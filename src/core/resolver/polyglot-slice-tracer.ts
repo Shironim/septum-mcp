@@ -173,7 +173,9 @@ export function traversePolyglotMethodDependencies(
         const existingNode = chain.find(
           (c) =>
             c.file === resolvedFile.path &&
-            (c.symbol === symbolDisplay || c.symbol.split(/[\\:]/).pop() === shortSymbolDisplay)
+            (c.relationship?.kind === "calls" ||
+              c.symbol === symbolDisplay ||
+              c.symbol.split(/[\\:]/).pop() === shortSymbolDisplay)
         );
 
         if (!existingNode) {

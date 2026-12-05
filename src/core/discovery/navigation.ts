@@ -243,7 +243,9 @@ export function buildNavigation(
   const includeAnalysis = Boolean(args.include_analysis);
 
   const { byPath, degree, edges, incomplete, unresolvedCount, relationshipList } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel, includeAnalysis, activeConfig);
-  const entries = repo.getNavigationEntrypoints().filter(entry => entry.file && paths.has(entry.file));
+  const entries = repo.getNavigationEntrypoints().filter(
+    entry => (entry.file && paths.has(entry.file)) || (entry.route_file && paths.has(entry.route_file))
+  );
   const entryFiles = new Set(entries.map(entry => entry.file).filter((f): f is string => Boolean(f)));
   matching.sort((a, b) =>
     Number(entryFiles.has(b.path)) - Number(entryFiles.has(a.path)) ||
@@ -349,7 +351,11 @@ export function buildNavigation(
     }
     return filteredEdges.slice(0, fileLevel ? 200 : 100);
   })();
-  const entrypoints = entries.filter(entry => workspace || selectedPaths.has(entry.file!)).slice(0, 20);
+  const entrypointLimit = args.detail_level === "full" ? 100 : 25;
+  const entrypoints = entries
+    .filter(entry => workspace || (entry.file ? selectedPaths.has(entry.file) : false) || (entry.route_file ? selectedPaths.has(entry.route_file) : false))
+    .slice(0, entrypointLimit)
+    .map(({ route_file: _rf, ...publicEntry }) => publicEntry);
   const scopedDomains = workspace ? domains : domain ? [domain] : [];
   const emptyDomainsCount = scopedDomains.filter(d => (domainCounts.get(d.name) ?? 0) === 0).length;
   const uncoveredFiles = JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[];

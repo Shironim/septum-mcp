@@ -3,6 +3,8 @@ export interface MethodBehavioralSummary {
   analysis: "lexical_heuristic";
   guards: string[];
   hasTransaction: boolean;
+  hasLocking: boolean;
+  queryInLoopHints: string[];
   emittedEvents: string[];
   dispatchedJobs: string[];
   mutations: string[];
@@ -11,17 +13,22 @@ export interface MethodBehavioralSummary {
 export class BehavioralAnalyzer {
   /**
    * Analyzes the body of a method or function to extract semantic side-effects,
-   * authorization guards, database transactions, emitted events, and background job dispatches.
+   * authorization guards, database transactions, locking, query-in-loop hints,
+   * emitted events, and background job dispatches.
    */
   public static analyzeMethod(code: string): MethodBehavioralSummary {
     const guards = new Set<string>();
     let hasTransaction = false;
+    let hasLocking = false;
+    const queryInLoopHints = new Set<string>();
     const emittedEvents = new Set<string>();
     const dispatchedJobs = new Set<string>();
     const mutations = new Set<string>();
 
     const originalLines = code.split("\n");
     const lines = blankCommentsAndStrings(code, { hashComments: true }).split("\n");
+    const loopDepthStack: number[] = [];
+    let braceDepth = 0;
 
     for (const [index, line] of lines.entries()) {
       const rawLine = originalLines[index]!;
@@ -32,9 +39,25 @@ export class BehavioralAnalyzer {
       };
       if (!line || line.startsWith("//") || line.startsWith("#")) continue;
 
-      // 1. Transaction Boundaries
+      if (/\b(?:foreach|for|while)\s*\(|->(?:each|map)\s*\(/.test(line)) {
+        loopDepthStack.push(braceDepth);
+      }
+
+      // 1. Transaction Boundaries & Locking
       if (/(?:\bDB::(?:transaction|beginTransaction)|\bthis\.db\.transaction|\.transaction)\s*\(/.test(line)) {
         hasTransaction = true;
+      }
+      if (/->\s*(?:lockForUpdate|sharedLock)\s*\(/.test(line)) {
+        hasLocking = true;
+      }
+
+      if (loopDepthStack.length > 0) {
+        const loopQueryMatch = matchCode(
+          /\b([A-Z][A-Za-z0-9_]*::(?:find|findOrFail|first|firstOrFail|where|create|updateOrCreate|query)|\$[a-zA-Z0-9_]+->(?:save|update|delete|create|load|fresh|refresh|first|get))\s*\(/
+        );
+        if (loopQueryMatch) {
+          queryInLoopHints.add(`${loopQueryMatch[1]} (L${index + 1})`);
+        }
       }
 
       // 2. Authorization Guards
@@ -109,12 +132,24 @@ export class BehavioralAnalyzer {
       if (assignMatch && !["this", "request"].includes(assignMatch[1])) {
         mutations.add(`${assignMatch[1]}.${assignMatch[2]}`);
       }
+
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") {
+          braceDepth = Math.max(0, braceDepth - 1);
+          while (loopDepthStack.length > 0 && loopDepthStack[loopDepthStack.length - 1]! >= braceDepth) {
+            loopDepthStack.pop();
+          }
+        }
+      }
     }
 
     return {
       analysis: "lexical_heuristic",
       guards: Array.from(guards),
       hasTransaction,
+      hasLocking,
+      queryInLoopHints: Array.from(queryInLoopHints),
       emittedEvents: Array.from(emittedEvents),
       dispatchedJobs: Array.from(dispatchedJobs),
       mutations: Array.from(mutations),

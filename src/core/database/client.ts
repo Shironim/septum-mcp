@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { initializeDatabaseSchema } from "./schema.ts";
 
 const BUSY_TIMEOUT_MS = 5000;
@@ -35,9 +35,21 @@ export class SeptumDatabase {
 
   constructor(dbPath: string = ".septum/septum.db") {
     this.dbPath = dbPath;
-    const dir = dirname(dbPath);
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true });
+    if (dbPath !== ":memory:") {
+      const dir = dirname(dbPath);
+      if (!existsSync(dir)) {
+        mkdirSync(dir, { recursive: true });
+      }
+      if (basename(dir) === ".septum") {
+        const localGitignore = join(dir, ".gitignore");
+        if (!existsSync(localGitignore)) {
+          try {
+            writeFileSync(localGitignore, "*\n", "utf-8");
+          } catch {
+            // Non-fatal if directory is read-only; DB creation will surface real I/O errors.
+          }
+        }
+      }
     }
 
     try {

@@ -52,6 +52,13 @@ export function detectProjectLanguage(projectRoot: string): DetectedLanguage {
   ) {
     return "typescript";
   }
+  if (fs.existsSync(path.join(projectRoot, "backend", "go.mod"))) return "go";
+  if (
+    fs.existsSync(path.join(projectRoot, "backend", "composer.json")) ||
+    fs.existsSync(path.join(projectRoot, "backend", "artisan"))
+  ) {
+    return "php";
+  }
   return "generic";
 }
 

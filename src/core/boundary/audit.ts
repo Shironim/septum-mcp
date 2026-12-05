@@ -1,6 +1,6 @@
 import type { ImportEvidence } from "../resolver/import-evidence.ts";
 import { relative, resolve } from "node:path";
-import { auditStagedFiles } from "../boundary/staged-auditor.ts";
+import { auditStagedFiles, auditWorkingTreeFiles } from "../boundary/staged-auditor.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
 import { isResolutionInput } from "../resolver/interpretation-inputs.ts";
 import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
@@ -21,9 +21,10 @@ export interface BoundaryAuditRequest {
   file_paths?: string[];
   proposed_imports?: string[];
   proposed_imports_supplied?: boolean;
-  scope?: "file" | "all" | "staged" | "domain";
+  scope?: "file" | "all" | "staged" | "working_tree" | "domain";
   domain?: string;
   staged?: boolean;
+  severity?: "all" | "violations_only";
   snapshot?: "save" | "diff" | "clear";
   force_baseline?: boolean;
 }
@@ -312,13 +313,13 @@ export async function evaluateBoundary(
     (!args.domain || evaluator.resolveSourceDomain(file.path, config) === args.domain) &&
     (requested.length === 0 || requested.includes(file.path))
   );
-  if (relevantSkipped.length > 0 && args.scope !== "staged" && !args.staged) {
+  if (relevantSkipped.length > 0 && args.scope !== "staged" && args.scope !== "working_tree" && !args.staged) {
     if (!allowPartialSnapshot) {
       return incompleteEvidence({status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), skipped_files: relevantSkipped, message: "Boundary audit is incomplete because source files exceed resource limits."});
     }
     partialReasons.push(`${relevantSkipped.length} skipped file(s)`);
   }
-  if (relevantUnsupported.length > 0 && args.scope !== "staged" && !args.staged) {
+  if (relevantUnsupported.length > 0 && args.scope !== "staged" && args.scope !== "working_tree" && !args.staged) {
     if (!allowPartialSnapshot) {
       return incompleteEvidence({ status: "unknown", scope: effectiveScope, ...(args.domain ? { domain: args.domain } : {}), unsupported_files: relevantUnsupported, message: "Boundary audit is incomplete because source files have no supported parser." });
     }
@@ -326,7 +327,7 @@ export async function evaluateBoundary(
   }
 
   let evidence: ImportEvidence | undefined;
-  if (args.scope !== "staged" && !args.staged && repo) {
+  if (args.scope !== "staged" && args.scope !== "working_tree" && !args.staged && repo) {
     const relevant = (file: string) => (!args.domain || evaluator.resolveSourceDomain(file,config) === args.domain) && (requested.length === 0 || requested.includes(file));
     evidence = repo.getImportEvidence(root, repo.getMeta("workspace_root") ? relevant : undefined);
     const staleFiles = evidence.staleFiles;
@@ -545,6 +546,78 @@ export async function evaluateBoundary(
       });
     }
 
+    if (effectiveScope === "working_tree") {
+      const {
+        files: changedFiles,
+        violations: workingViolations,
+        warnings: workingWarnings,
+        resolution_issues: resolutionIssues,
+      } = await auditWorkingTreeFiles(evaluator, config, root, repo);
+      const enforcementMode = config?.settings?.enforcement ?? "strict";
+
+      if (changedFiles.length === 0) {
+        return evaluated({
+          status: "approved",
+          scope: "working_tree",
+          enforcement_mode: enforcementMode,
+          total_checked: 0,
+          total_violations: 0,
+          total_warnings: 0,
+          circular_dependencies_count: 0,
+          circular_dependencies: [],
+          domain_violation_breakdown: {},
+          violations: [],
+          message: "No modified or untracked files found in working tree. Boundary check passed.",
+        });
+      }
+
+      const filteredViolations = args.domain
+        ? workingViolations.filter(
+            (v) =>
+              v.source_domain.toLowerCase() === args.domain!.toLowerCase() ||
+              v.target_domain.toLowerCase() === args.domain!.toLowerCase()
+          )
+        : workingViolations;
+      const filteredWarnings = args.domain
+        ? workingWarnings.filter(
+            (w) =>
+              w.source_domain.toLowerCase() === args.domain!.toLowerCase() ||
+              w.target_domain.toLowerCase() === args.domain!.toLowerCase()
+          )
+        : workingWarnings;
+      const suppressWarnings = args.severity === "violations_only";
+      const hasViolations = filteredViolations.length > 0;
+      const hasWarnings = filteredWarnings.length > 0;
+      const workingSourceFiles = changedFiles.filter((f) => ASTParserEngine.isSourceFile(f));
+      const noSourceChanged = workingSourceFiles.length === 0;
+
+      const workingMessage = resolutionIssues.length && !hasViolations
+        ? "Working-tree import resolution is incomplete; approval is unknown."
+        : hasViolations
+          ? `${filteredViolations.length} boundary violation(s) detected across ${changedFiles.length} working-tree file(s).`
+          : noSourceChanged
+            ? `No source files changed in working tree (${changedFiles.length} non-source file(s)); boundary check skipped.`
+            : hasWarnings
+              ? `0 blocking violations across ${changedFiles.length} working-tree file(s) (${filteredWarnings.length} warning(s) in 'warn' mode).`
+              : `All ${changedFiles.length} working-tree file(s) approved. No boundary violations detected.`;
+
+      return evaluated({
+        status: hasViolations ? "rejected" : resolutionIssues.length ? "unknown" : "approved",
+        scope: "working_tree",
+        enforcement_mode: enforcementMode,
+        total_checked: changedFiles.length,
+        changed_files: changedFiles,
+        total_violations: filteredViolations.length,
+        total_warnings: filteredWarnings.length,
+        ...(hasWarnings && !suppressWarnings ? { warnings: filteredWarnings } : {}),
+        ...(hasWarnings && suppressWarnings ? { warnings_omitted_count: filteredWarnings.length } : {}),
+        resolution_issues: resolutionIssues,
+        ...summarizeViolations(filteredViolations),
+        violations: filteredViolations,
+        message: workingMessage,
+      });
+    }
+
     // Scope: "all" or "domain"
     const auditResult = evaluator.auditCodebaseWithWarnings(config, evidence);
     let violations = auditResult.violations;
@@ -634,6 +707,7 @@ export async function evaluateBoundary(
       });
     }
 
+    const suppressWarnings = args.severity === "violations_only";
     return evaluated({
       status: hasViolations ? "rejected" : emptyScopedDomain || emptyWorkspace || domainCount === 0 ? "unknown" : "approved",
       scope: args.domain ? "domain" : "all",
@@ -644,7 +718,8 @@ export async function evaluateBoundary(
       total_warnings: warnings.length,
       ...summary,
       violations,
-      ...(hasWarnings ? { warnings } : {}),
+      ...(hasWarnings && !suppressWarnings ? { warnings } : {}),
+      ...(hasWarnings && suppressWarnings ? { warnings_omitted_count: warnings.length } : {}),
       ...(hasUncoveredWorkspaceFiles ? { uncovered_files_count: unclassifiedCount } : {}),
       message: hasViolations
         ? `${violations.length} boundary violation(s) (${summary.circular_dependencies_count} circular) detected${

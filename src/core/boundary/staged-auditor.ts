@@ -1,5 +1,7 @@
-import { mkdtempSync, mkdirSync, rmSync, openSync, closeSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { assertPathContained } from "../resolver/path-resolver.ts";
+import { readSourceFile } from "../resources/source-files.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
 import type { BoundaryEvaluator } from "./evaluator.ts";
 import { RESOURCE_LIMITS } from "../resources/limits.ts";
@@ -216,4 +218,126 @@ export async function auditStagedFiles(
       background_resolution_issues_count: backgroundResolutionIssuesCount,
     };
   } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+export async function auditWorkingTreeFiles(
+  evaluator: BoundaryEvaluator,
+  config: ValidatedSeptumConfig,
+  workspaceRoot: string,
+  repo?: SeptumRepository
+): Promise<{
+  files: string[];
+  violations: BoundaryViolation[];
+  warnings: BoundaryViolation[];
+  resolution_issues: ImportResolution[];
+}> {
+  const gitRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workspaceRoot, encoding: "utf8" }).trim();
+  const rawPrefix = relative(gitRoot, workspaceRoot).replace(/\\/g, "/");
+  const prefix = rawPrefix === "." ? "" : rawPrefix;
+  const inside = (file: string) => !prefix || file === prefix || file.startsWith(prefix + "/");
+  const toWorkspaceRel = (gitRel: string) => (prefix ? relative(prefix, gitRel) : gitRel).replace(/\\/g, "/");
+
+  const runGitNullPaths = (args: string[]) =>
+    execFileSync("git", args, { cwd: gitRoot, encoding: "utf8", timeout: 5000, maxBuffer: 10 * 1024 * 1024 })
+      .split("\0")
+      .filter(Boolean)
+      .map((f) => f.replace(/\\/g, "/"))
+      .filter(inside)
+      .map(toWorkspaceRel);
+
+  const hasHead = (() => {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: gitRoot, stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  const trackedChanged = hasHead
+    ? runGitNullPaths(["diff", "--name-only", "--diff-filter=ACMR", "-z", "HEAD"])
+    : runGitNullPaths(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]);
+  const unstagedModified = runGitNullPaths(["diff", "--name-only", "--diff-filter=ACMR", "-z"]);
+  const untracked = runGitNullPaths(["ls-files", "--others", "--exclude-standard", "-z"]);
+
+  const changedFiles = Array.from(new Set([...trackedChanged, ...unstagedModified, ...untracked])).sort();
+  if (changedFiles.length === 0) {
+    return { files: [], violations: [], warnings: [], resolution_issues: [] };
+  }
+
+  const sourceFiles = changedFiles.filter((file) => {
+    const abs = resolve(workspaceRoot, file);
+    return ASTParserEngine.isSourceFile(file) && existsSync(abs);
+  });
+  if (sourceFiles.length === 0) {
+    return { files: changedFiles, violations: [], warnings: [], resolution_issues: [] };
+  }
+
+  const parser = new ASTParserEngine();
+  const diskEvaluator = evaluator.withResolver(new ModuleResolver(workspaceRoot, repo, { batchCache: true }));
+  const violations: BoundaryViolation[] = [];
+  const warnings: BoundaryViolation[] = [];
+  const resolutionIssues: ImportResolution[] = [];
+  const workingDeps: ReturnType<SeptumRepository["getAllDependenciesWithDomains"]> = [];
+  const resolutionsMap = new Map<string, ImportResolution>();
+  const changedSet = new Set(sourceFiles);
+
+  for (const file of sourceFiles) {
+    const sourceDomain = diskEvaluator.resolveSourceDomain(file, config);
+    if (!sourceDomain) continue;
+    const abs = resolve(workspaceRoot, file);
+    assertPathContained(abs, workspaceRoot, "Working tree source");
+    const content = readSourceFile(abs);
+    const parsed = await parser.parseFile(abs, content);
+    if (parsed.status === "unsupported" || parsed.status === "degraded") {
+      throw new Error(`Cannot reliably parse modified file '${file}': ${parsed.status}.`);
+    }
+
+    for (const dep of parsed.dependencies) {
+      workingDeps.push({
+        source_file: file,
+        source_domain: sourceDomain,
+        target: dep.target,
+        statement: dep.statement,
+        line_number: dep.line_number,
+        is_external: dep.is_external,
+      });
+      const resolution = diskEvaluator.getResolver().resolveImport(dep.target, file, dep.statement);
+      resolutionsMap.set(`${file}\0${dep.line_number}\0${dep.target}\0${dep.statement}`, resolution);
+
+      const evaluated = diskEvaluator.evaluateDependencyRuleWithWarning({
+        sourceFile: file,
+        sourceDomain,
+        line: dep.line_number,
+        target: dep.target,
+        statement: dep.statement,
+        config,
+        mode: "audit",
+        resolution,
+      });
+      if (evaluated.violation) violations.push(evaluated.violation);
+      if (evaluated.warning) warnings.push(evaluated.warning);
+
+      if (!evaluated.violation && (!isAccountedResolutionStatus(resolution.status) || resolution.coverage === "conditional")) {
+        resolutionIssues.push(resolution);
+      }
+    }
+  }
+
+  const existingDeps = (repo?.getAllDependenciesWithDomains() ?? []).filter((d) => !changedSet.has(d.source_file));
+  violations.push(
+    ...diskEvaluator.detectCircularDependencies(
+      config,
+      [...existingDeps, ...workingDeps],
+      changedSet,
+      resolutionsMap
+    )
+  );
+
+  return {
+    files: changedFiles,
+    violations,
+    warnings,
+    resolution_issues: resolutionIssues,
+  };
 }

@@ -107,7 +107,9 @@ export function formatMapAsText(payload: Record<string, any>): string {
   }
 
   if (Array.isArray(payload.entrypoints) && payload.entrypoints.length) {
-    lines.push("", `## Entrypoints (${payload.entrypoints.length})`);
+    const totalEp = acc.total_entrypoints ?? payload.entrypoints.length;
+    const epOmitted = acc.omitted_entrypoints ? `/${totalEp} (+${acc.omitted_entrypoints} omitted)` : "";
+    lines.push("", `## Entrypoints (${payload.entrypoints.length}${epOmitted})`);
     for (const ep of payload.entrypoints) {
       lines.push(`- ${ep.method} ${ep.target} -> ${ep.handler} (${ep.file ?? "unknown"})`);
     }
@@ -172,7 +174,23 @@ export function formatSliceAsText(payload: Record<string, any>): string {
       const loc = node.file ? ` @ ${node.file}:${node.line ?? 1}` : "";
       const rel = node.relationship ? ` [${node.relationship.kind}; ${node.relationship.reason}]` : "";
       const via = node.parent_symbol ? ` (via ${node.parent_symbol})` : "";
-      lines.push(`${indent}- [${String(node.stage).toUpperCase()}] ${node.symbol}${loc}${rel}${via}`);
+      const extras: string[] = [];
+      if (node.locking) extras.push("LOCKING");
+      if (Array.isArray(node.n_plus_one_hints) && node.n_plus_one_hints.length) {
+        extras.push(`N+1_HINT: ${node.n_plus_one_hints.slice(0, 3).join(", ")}`);
+      }
+      if (Array.isArray(node.observers) && node.observers.length) {
+        extras.push(`observers: ${node.observers.join(", ")}`);
+      }
+      if (node.response_contract?.props?.length) {
+        const propStr = node.response_contract.props
+          .slice(0, 8)
+          .map((p: { key: string; evaluation: string }) => `${p.key}:${p.evaluation}`)
+          .join(", ");
+        extras.push(`${node.response_contract.kind}_props(${propStr})`);
+      }
+      const extraSuffix = extras.length ? ` {${extras.join(" | ")}}` : "";
+      lines.push(`${indent}- [${String(node.stage).toUpperCase()}] ${node.symbol}${loc}${rel}${via}${extraSuffix}`);
     }
   } else if (payload.summary) {
     lines.push("", payload.summary);
@@ -267,6 +285,13 @@ export function formatSourceContextAsText(payload: Record<string, any>): string 
   if (payload.signature) lines.push(`Signature: ${String(payload.signature).replace(/\s+/g, " ")}`);
   if (Array.isArray(payload.dependencies_injected) && payload.dependencies_injected.length) {
     lines.push(`Injected/Params: ${payload.dependencies_injected.join(", ")}`);
+  }
+  if (payload.response_contract) {
+    const rc = payload.response_contract;
+    const propsText = Array.isArray(rc.props) && rc.props.length
+      ? ` props(${rc.props.map((p: { key: string; evaluation: string }) => `${p.key}:${p.evaluation}`).join(", ")})`
+      : "";
+    lines.push(`Response Contract: ${rc.kind} -> ${rc.target ?? "?"}${propsText}`);
   }
   if (Array.isArray(payload.resolved_outbound_calls) && payload.resolved_outbound_calls.length) {
     lines.push("", `## Outbound Calls (${payload.resolved_outbound_calls.length})`);
@@ -443,6 +468,13 @@ export function formatImpactAsText(payload: Record<string, any>): string {
     }
   }
 
+  if (Array.isArray(payload.related_tests) && payload.related_tests.length) {
+    lines.push("", `## Related Tests (${payload.related_tests.length})`);
+    for (const t of payload.related_tests) {
+      lines.push(`- ${t}`);
+    }
+  }
+
   lines.push("", `Limits: ${payload.relationship_limits ?? "Incomplete static consumer evidence."}`);
   return lines.join("\n");
 }
@@ -505,6 +537,8 @@ export function formatBoundaryAsText(payload: Record<string, any>): string {
     for (const w of payload.warnings) {
       lines.push(`- [${w.rule}] ${w.file}:${w.line ?? 1} (${w.source_domain} -> ${w.target_domain}): ${w.message}`);
     }
+  } else if ((payload.warnings_omitted_count ?? 0) > 0) {
+    lines.push("", `Warnings omitted (severity=violations_only): ${payload.warnings_omitted_count}`);
   }
 
   if (Array.isArray(payload.pre_existing_violations) && payload.pre_existing_violations.length) {

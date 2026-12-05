@@ -254,7 +254,9 @@ export async function readSeptumResource(manager: WorkspaceManager, uri: string,
   }
   const root = workspaceParam
     ? resolveServerWorkspace({ workspacePath: workspaceParam, knownRoots: manager.activeRoots })
-    : (manager.primaryClientRoot ?? manager.lastRoot ?? manager.initialRoot ?? resolveServerWorkspace({ clientRoots: manager.clientRoots }));
+    : manager.clientRoots.length > 1
+      ? resolveServerWorkspace({ clientRoots: manager.clientRoots })
+      : (manager.primaryClientRoot ?? manager.lastRoot ?? manager.initialRoot ?? resolveServerWorkspace({ clientRoots: manager.clientRoots }));
   if (baseUri === "septum://apps") {
     return jsonResource(uri, JSON.stringify(buildAppsGuide(manager, root), null, 2));
   }
