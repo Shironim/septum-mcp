@@ -42,15 +42,8 @@ export const SUPPORTED_HARNESSES: HarnessOption[] = [
   {
     id: "opencode",
     name: "Opencode",
-    targetFile: "opencode/ (skills, hooks) & opencode.json",
-    description: "Skills, hooks, and MCP config for Opencode AI harness",
-    selectedByDefault: false,
-  },
-  {
-    id: "agents",
-    name: ".agents",
-    targetFile: ".agents/ (skills, hooks, mcp.json) & AGENTS.md",
-    description: "Cross-agent skills, hooks, and MCP config following the .agents standard",
+    targetFile: ".opencode/ (skills, plugins) & opencode.json",
+    description: "Skills, plugins, and MCP config for OpenCode AI harness",
     selectedByDefault: false,
   },
 ];
@@ -119,9 +112,10 @@ export function configureHarness(
 ): string | null {
   switch (harnessId) {
     case "antigravity": {
-      // Antigravity discovers workspace customizations from .agents/ (skills, rules, hooks.json), not .gemini/.
+      // Antigravity discovers workspace skills & rules from .agents/, while MCP & hooks must be registered globally.
       scaffoldHarnessCustomizations(".agents", cwd, force, outErrors, { includeRules: true });
-      console.log("  ℹ Antigravity has no workspace MCP config: register 'septum serve' in ~/.gemini/antigravity/mcp_config.json (IDE) or ~/.gemini/antigravity-cli/mcp_config.json (CLI).");
+      console.log("  ℹ Antigravity skills & rules are active per-project in '.agents/'.");
+      console.log("  ℹ Antigravity MCP & hooks run globally: copy '.agents/hooks.json' + '.agents/hooks/' and register 'septum serve' in ~/.gemini/antigravity/mcp_config.json (IDE) or ~/.gemini/antigravity-cli/mcp_config.json (CLI).");
       return ".agents/ (skills, rules, hooks)";
     }
 
@@ -191,7 +185,7 @@ export function configureHarness(
             {
               type: "command",
               command:
-                "sh -c 'ROOT=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}\"; case \"$ROOT\" in */.claude|*/.codex|*/.agents|*/.gemini|*/opencode) ROOT=\"$(dirname \"$ROOT\")\" ;; esac; for d in .claude .gemini .codex opencode .agents; do if [ -f \"$ROOT/$d/hooks/septum-pre-write.sh\" ]; then exec \"$ROOT/$d/hooks/septum-pre-write.sh\" --claude \"$@\"; fi; done; echo \"[septum] Warning: septum-pre-write.sh not found under $ROOT\" >&2; exit 0'",
+                "sh -c 'ROOT=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}\"; case \"$ROOT\" in */.claude|*/.codex|*/.agents|*/.opencode) ROOT=\"$(dirname \"$ROOT\")\" ;; esac; for d in .claude .codex .agents; do if [ -f \"$ROOT/$d/hooks/septum-pre-write.sh\" ]; then exec \"$ROOT/$d/hooks/septum-pre-write.sh\" --claude \"$@\"; fi; done; echo \"[septum] Warning: septum-pre-write.sh not found under $ROOT\" >&2; exit 0'",
             },
           ],
         };
@@ -304,7 +298,7 @@ export function configureHarness(
             {
               type: "command",
               command:
-                "sh -c 'ROOT=\"${CODEX_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}\"; case \"$ROOT\" in */.claude|*/.codex|*/.agents|*/.gemini|*/opencode) ROOT=\"$(dirname \"$ROOT\")\" ;; esac; for d in .codex .gemini .claude opencode .agents; do if [ -f \"$ROOT/$d/hooks/septum-pre-write.sh\" ]; then exec \"$ROOT/$d/hooks/septum-pre-write.sh\" --codex \"$@\"; fi; done; echo \"[septum] Warning: septum-pre-write.sh not found under $ROOT\" >&2; exit 0'",
+                "sh -c 'ROOT=\"${CODEX_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}\"; case \"$ROOT\" in */.claude|*/.codex|*/.agents|*/.opencode) ROOT=\"$(dirname \"$ROOT\")\" ;; esac; for d in .codex .claude .agents; do if [ -f \"$ROOT/$d/hooks/septum-pre-write.sh\" ]; then exec \"$ROOT/$d/hooks/septum-pre-write.sh\" --codex \"$@\"; fi; done; echo \"[septum] Warning: septum-pre-write.sh not found under $ROOT\" >&2; exit 0'",
             },
           ],
         };
@@ -346,11 +340,23 @@ export function configureHarness(
     case "opencode": {
       const configured: string[] = [];
 
-      // 1. Skills and Hook scripts in opencode/ (rules omitted as Opencode does not support rules/)
-      scaffoldHarnessCustomizations("opencode", cwd, force, outErrors, { includeRules: false, includeHooks: false });
-      configured.push("opencode/ (skills)");
+      // 1. Clean up legacy opencode/skills/ & .opencode/plugin/ singular artifacts, then install to .opencode/skills/
+      const legacyOpenCodeSkillsDir = path.join(cwd, "opencode", "skills", "use-septum");
+      const legacyOpenCodeSkillFile = path.join(legacyOpenCodeSkillsDir, "SKILL.md");
+      if (fs.existsSync(legacyOpenCodeSkillFile)) {
+        try {
+          const legacyContent = fs.readFileSync(legacyOpenCodeSkillFile, "utf-8");
+          if (legacyContent.includes("use-septum")) {
+            fs.rmSync(legacyOpenCodeSkillsDir, { recursive: true, force: true });
+          }
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+      scaffoldHarnessCustomizations(".opencode", cwd, force, outErrors, { includeRules: false, includeHooks: false });
+      configured.push(".opencode/ (skills)");
 
-      // Boundary guard via OpenCode v2 plugin (ctx.tool.hook("execute.before")), not hooks
+      // Boundary guard via OpenCode v2 plugin (.opencode/plugins/septum.ts), removing legacy singular .opencode/plugin/septum.ts
       const pluginPath = path.join(cwd, ".opencode", "plugins", "septum.ts");
       const pluginExisting = fs.existsSync(pluginPath) ? fs.readFileSync(pluginPath, "utf-8") : null;
       if (pluginExisting === null || (pluginExisting !== SEPTUM_OPENCODE_PLUGIN && (force || pluginExisting.startsWith(SEPTUM_OPENCODE_PLUGIN_MARKER)))) {
@@ -360,10 +366,13 @@ export function configureHarness(
       }
       const singularPluginPath = path.join(cwd, ".opencode", "plugin", "septum.ts");
       if (fs.existsSync(singularPluginPath)) {
-        const singularExisting = fs.readFileSync(singularPluginPath, "utf-8");
-        if (singularExisting !== SEPTUM_OPENCODE_PLUGIN && (force || singularExisting.startsWith(SEPTUM_OPENCODE_PLUGIN_MARKER))) {
-          fs.writeFileSync(singularPluginPath, SEPTUM_OPENCODE_PLUGIN, "utf-8");
-          console.log("  ✓ Migrated OpenCode boundary guard plugin: '.opencode/plugin/septum.ts'.");
+        try {
+          const singularExisting = fs.readFileSync(singularPluginPath, "utf-8");
+          if (singularExisting.startsWith(SEPTUM_OPENCODE_PLUGIN_MARKER) || singularExisting.includes("septum")) {
+            fs.rmSync(singularPluginPath, { force: true });
+          }
+        } catch {
+          // Best-effort cleanup
         }
       }
       configured.push(".opencode/plugins/septum.ts");
@@ -389,40 +398,6 @@ export function configureHarness(
           console.log("  ✓ Configured Opencode MCP server in 'opencode.json'.");
         }
         configured.push("opencode.json");
-      }
-
-      return configured.join(" & ");
-    }
-
-    case "agents": {
-      const configured: string[] = [];
-
-      // 1. Skills and Hook scripts in .agents/ + AGENTS.md root guidance (rules omitted as standard uses AGENTS.md)
-      scaffoldHarnessCustomizations(".agents", cwd, force, outErrors, { rootDoc: "AGENTS.md", includeRules: false, includeHooks: false });
-      configured.push(".agents/ (skills)");
-
-      // 2. MCP config in .agents/mcp.json
-      const agentsDir = path.join(cwd, ".agents");
-      const mcpPath = path.join(agentsDir, "mcp.json");
-      const mcpResult = readJsonConfigFile(mcpPath);
-      if (mcpResult.status === "malformed") {
-        console.error(`  ✕ Error: Malformed JSON in '.agents/mcp.json': ${mcpResult.error}. Preserving existing file without modification.`);
-        if (outErrors) outErrors.push(`Malformed JSON in '.agents/mcp.json': ${mcpResult.error}`);
-      } else {
-        const existing = mcpResult.status === "valid" ? mcpResult.data : {};
-        const servers = (typeof existing.mcpServers === "object" && existing.mcpServers !== null && !Array.isArray(existing.mcpServers))
-          ? existing.mcpServers
-          : {};
-        if (!servers.septum || force) {
-          servers.septum = {
-            command: "septum",
-            args: ["serve"],
-          };
-          existing.mcpServers = servers;
-          writeJsonFile(mcpPath, existing);
-          console.log("  ✓ Configured .agents MCP server in '.agents/mcp.json'.");
-        }
-        configured.push(".agents/mcp.json");
       }
 
       return configured.join(" & ");

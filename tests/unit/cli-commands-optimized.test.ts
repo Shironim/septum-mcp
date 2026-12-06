@@ -78,5 +78,30 @@ describe("Optimized 5 CLI Commands Suite", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("forwards --domain on check and lists classify/daemon/update in --help", () => {
+    const helpRes = spawnSync("bun", ["run", septumBin, "--help"], {
+      encoding: "utf-8",
+      timeout: 5000,
+    });
+    expect(helpRes.status).toBe(0);
+    expect(helpRes.stdout).toContain("classify");
+    expect(helpRes.stdout).toContain("--domain");
+    expect(helpRes.stdout).toContain("daemon");
+    expect(helpRes.stdout).toContain("update");
+
+    const root = mkdtempSync(join(tmpdir(), "septum-check-domain-"));
+    try {
+      const checkRes = spawnSync("bun", ["run", septumBin, "check", "--domain", "missing"], {
+        cwd: root,
+        encoding: "utf-8",
+        timeout: 10000,
+      });
+      const combined = (checkRes.stdout || "") + (checkRes.stderr || "");
+      expect(combined).toContain("No domains registered");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 

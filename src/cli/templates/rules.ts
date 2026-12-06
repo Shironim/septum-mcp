@@ -6,13 +6,14 @@ Use Septum to inspect indexed declarations, imports, domains and supported entry
 
 | Task | Tool | Result |
 | --- | --- | --- |
-| Find domains and files | \`septum_map({action: "catalog", detail_level: "compact"})\` | Domain/file navigation, directed import relationships, static entrypoints and index health |
+| Find domains and files | \`septum_map({action: "catalog", detail_level: "compact"})\` | Domain/file navigation, directed import relationships, static entrypoints and index health (also supports \`register\`, \`sync\`, \`classify\`) |
 | Inspect a declaration | \`septum_symbol({action: "locate", query: "<name>"})\` | Indexed coordinates, declaration reference, candidates or suggestions |
-| Read implementation and supporting declarations | \`septum_symbol({action: "context", query: "<name>", file_path: "<path>"})\` | Deep TypeScript context or bounded source inspection, according to the selected mode |
+| Read implementation or bounded slice | \`septum_symbol({action: "context" \\| "read_slice", query: "<name>", file_path: "<path>"})\` | Deep TypeScript context, bounded source inspection, or hash-verified \`read_slice\` (\`STALE_SOURCE\` guard) |
 | Inspect potential consumers | \`septum_symbol({action: "impact", query: "<name>"})\` | Import dependents, supported static call sites and inferred caller hints |
-| Inspect an entrypoint | \`septum_slice({query: "<route or handler>", max_depth: 5})\` | Static catalog match and related nodes with relationship evidence |
+| Inspect an entrypoint | \`septum_slice({query: "<route or handler>", max_depth: 5})\` | Static catalog match and execution chain (updates interactive Slice UI view) |
 | Check proposed imports | \`septum_boundary({scope: "file", file_path: "<path>", proposed_imports: [...]})\` | Proposal decision and diagnostics under configured domain rules |
-| Check the Git index | \`septum_boundary({scope: "staged"})\` | Boundary analysis using frozen staged source and interpretation files |
+| Check staged or working-tree changes | \`septum_boundary({scope: "staged" \\| "working_tree", snapshot?: "save" \\| "diff"})\` | Boundary analysis using frozen staged source or uncommitted workspace diff (+ baseline diffs) |
+| Open Architecture UI panel | \`septum_app({workspace_path?: "<path>"})\` | Launches the interactive \`ui://septum/app.html\` panel |
 
 ## Reading and acting on results
 

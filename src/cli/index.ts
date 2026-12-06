@@ -18,12 +18,16 @@ export async function runCLI(
         json: { type: "boolean" },
         strict: { type: "boolean" },
         staged: { type: "boolean" },
+        domain: { type: "string" },
         baseline: { type: "boolean" },
         "save-baseline": { type: "boolean" },
         "clear-baseline": { type: "boolean" },
         "prune-empty": { type: "boolean" },
         note: { type: "string" },
         remove: { type: "boolean" },
+        check: { type: "boolean" },
+        "no-daemon": { type: "boolean" },
+        "daemon-worker": { type: "boolean" },
       },
       allowPositionals: true,
       strict: false,
@@ -35,6 +39,11 @@ export async function runCLI(
   }
 
   const { values: flags, positionals } = parsed;
+  if (flags["daemon-worker"]) {
+    const { runSeptumDaemonServer } = await import("../mcp/daemon/daemon-server.ts");
+    await runSeptumDaemonServer();
+    return;
+  }
   const command = positionals[0];
 
   if (flags.version || command === "version") {
@@ -90,12 +99,13 @@ export async function runCLI(
         const { handleCheckCommand } = await import("./commands/check.ts");
         const strict = Boolean(flags.strict);
         const staged = Boolean(flags.staged);
+        const domain = typeof flags.domain === "string" ? flags.domain : undefined;
         const json = Boolean(flags.json);
         const baseline = Boolean(flags.baseline);
         const saveBaseline = Boolean(flags["save-baseline"]);
         const clearBaseline = Boolean(flags["clear-baseline"]);
         const force = Boolean(flags.force);
-        await handleCheckCommand({ strict, staged, json, baseline, saveBaseline, clearBaseline, force });
+        await handleCheckCommand({ strict, staged, domain, json, baseline, saveBaseline, clearBaseline, force });
         break;
       }
 
@@ -111,9 +121,37 @@ export async function runCLI(
         break;
       }
 
+      case "daemon": {
+        const sub = positionals[1] ?? "status";
+        const { getSeptumDaemonStatus, stopSeptumDaemon } = await import("../mcp/daemon/daemon-proxy.ts");
+        if (sub === "status") {
+          console.log(JSON.stringify(getSeptumDaemonStatus(), null, 2));
+        } else if (sub === "stop") {
+          console.log(JSON.stringify(stopSeptumDaemon(), null, 2));
+        } else {
+          console.error(`[Septum] Unknown daemon subcommand: '${sub}'. Use 'status' or 'stop'.`);
+          process.exit(1);
+        }
+        break;
+      }
+
       case "hook": {
         const { handleHookCommand } = await import("./commands/hook.ts");
         await handleHookCommand(argv.slice(2));
+        break;
+      }
+
+      case "update": {
+        const { runSelfUpdate } = await import("../core/runtime/self-update.ts");
+        const check = Boolean(flags.check);
+        const json = Boolean(flags.json);
+        const version = positionals[1];
+        const result = await runSelfUpdate({ check, json, version });
+        if (json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          console.log(result.message);
+        }
         break;
       }
 
@@ -142,21 +180,28 @@ USAGE:
 
 COMMANDS:
   Core Lifecycle & Indexing:
-    init                  Initialize configuration, gitignore, pre-commit hook, and catalog
-                          Flags: -f, --force (regenerate Septum-owned hooks & harness artifacts)
-    sync                  Codebase AST synchronization and catalog update (full or incremental)
+    init                  Initialize configuration, gitignore, pre-commit hook, harness skills/hooks, and catalog
+                          Flags: -y, --yes, --harness <list>, -f, --force (regenerate Septum-owned artifacts)
+    sync                  Codebase AST synchronization and catalog update (git-delta / parallel parse pool / full)
                           Flags: --prune-empty, --json
     classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)
                           Flags: --note <text>, --remove, --json
 
   Boundary & Enforcement:
     check                 Audit codebase for cross-domain boundary violations
-                          Flags: --strict, --staged, --baseline, --save-baseline, --clear-baseline, --force, --json
-    hook [subhook]        Internal pre-tool guardrail hook (e.g. pre-write)
+                          Flags: --strict, --staged, --domain <name>, --baseline, --save-baseline, --clear-baseline, --force, --json
+    hook [subhook]        Internal pre-tool guardrail hook (pre-write; flags: --claude, --codex, --opencode, --exit-code-2)
 
   Daemon & Protocol:
-    serve                 Start Model Context Protocol (MCP) server over stdio
+    serve [--no-daemon]   Start MCP server (auto-attaches/spawns shared user daemon via $XDG_RUNTIME_DIR/septum-mcp/daemon.sock or ~/.septum/run/daemon.sock; or --no-daemon / SEPTUM_NO_DAEMON=1)
+    daemon <status|stop>  Inspect or stop the shared local Septum background daemon (SEPTUM_DAEMON_DIR, SEPTUM_DAEMON_IDLE_MS)
     stats [workspace]     Summarize recent MCP tool logs (supports --json)
+    update [version]      Update Septum to latest (or specified) version (standalone, bun-global, or npm-global)
+                          Flags: --check, --json
+
+ENVIRONMENT VARIABLES:
+  SEPTUM_NO_DAEMON=1        Bypass shared local daemon and run stdio server directly
+  SEPTUM_DISABLE_WORKERS=1  Disable parallel Tree-sitter parse worker pool (main-thread fallback)
 
 GLOBAL FLAGS:
   -h, --help              Show this help message

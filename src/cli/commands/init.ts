@@ -184,16 +184,22 @@ export async function handleInitCommand(forceOrOptions: boolean | InitCommandOpt
     }
 
     const harnessSummaryMap: Record<string, string> = {
-      antigravity: "Antigravity skills, rules, and boundary hooks active in '.agents/'",
+      antigravity: "Antigravity skills & rules active in '.agents/' (hooks template saved in '.agents/hooks.json' for global copy)",
       claude: "Claude Code skills, boundary hooks, and MCP server active in '.claude/', '.mcp.json', and 'CLAUDE.md'",
       codex: "Codex CLI skills, boundary hooks, and MCP server active in '.codex/'",
-      opencode: "Opencode skills, boundary hooks, and MCP server active in 'opencode/' and 'opencode.json'",
-      agents: "Standard agent skills, boundary hooks, and MCP server active in '.agents/' and 'AGENTS.md'",
+      opencode: "OpenCode skills, boundary plugin, and MCP server active in '.opencode/' and 'opencode.json'",
     };
     for (const hId of selectedHarnesses) {
       if (harnessSummaryMap[hId]) {
         console.log(`   • ${harnessSummaryMap[hId]}.`);
       }
+    }
+    if (selectedHarnesses.includes("antigravity")) {
+      console.log("\n   ! Antigravity Global Scope Notice (IDE & CLI):");
+      console.log("     • Skills (.agents/skills/) and rules (.agents/rules/) work per project.");
+      console.log("     • Hooks do NOT run per project: copy '.agents/hooks/' & '.agents/hooks.json' entries to your global Antigravity hooks config (~/.gemini/antigravity/ or ~/.gemini/antigravity-cli/).");
+      console.log("     • MCP servers do NOT run per project: add to ~/.gemini/antigravity/mcp_config.json (IDE) or ~/.gemini/antigravity-cli/mcp_config.json (CLI):");
+      console.log('       { "mcpServers": { "septum": { "command": "septum", "args": ["serve"] } } }');
     }
     console.log("   • MCP server is ready for AI coding agents via 'septum serve'.\n");
   } catch (err: unknown) {

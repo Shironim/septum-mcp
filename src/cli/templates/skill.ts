@@ -10,19 +10,20 @@ Septum indexes selected source declarations, imports, domain ownership and stati
 
 ## Select the tool
 
-All 4 tools default to \`format: "text"\` (token-efficient compact markdown summary); pass \`format: "json"\` when structured JSON is required.
+All 4 analysis tools default to \`format: "text"\` (token-efficient compact markdown summary); pass \`format: "json"\` when structured JSON is required. Use \`septum_app\` (our 5th tool) to launch the interactive Architecture MCP App panel.
 
 | Need | Request | Read from the result |
 | --- | --- | --- |
-| Workspace/domain/file navigation | \`septum_map\`, \`action: "catalog"\`, \`detail_level: "compact"\`, optional \`domain\`/\`file_filter\`/\`format\` | \`submodules\` + aggregated dependencies (for large domains >25 files), files/anchors, directed \`dependencies\`, static \`entrypoints\`, \`health\`, \`next\` |
-| Domain policy registration | \`septum_map\`, \`action: "register"\`, \`domain\`, \`root\`, dependency lists | Recorded policy, \`policy_owner\` and any ingestion result |
+| Workspace/domain/file navigation | \`septum_map\`, \`action: "catalog"\`, \`detail_level: "compact"\`, optional \`dependency_granularity: "file"\`, \`include_analysis: true\`, \`domain\`/\`file_filter\`/\`format\` | \`submodules\` + aggregated dependencies (for large domains >25 files), files/anchors, directed \`dependencies\`, static \`entrypoints\`, \`health\`, \`next\` |
+| Domain registration, sync, or folder label | \`septum_map\`, \`action: "register" \\| "sync" \\| "classify"\`, \`domain?\`, \`root?\`, \`prune_empty?\`, \`rebuild?\`, \`verify_content?\`, \`folder_path?\`, \`label?\`, \`note?\`, \`remove?\` | Recorded policy, \`policy_owner\`, folder classification, and ingestion/sync result |
 | Declaration lookup | \`septum_symbol\`, \`action: "locate"\`, \`query\` | Indexed coordinates, \`symbol_ref\`, token/camelCase-ranked suggestions and retrieval freshness |
 | TypeScript reference context | \`septum_symbol\`, \`action: "context"\`, \`context_mode: "deep"\`, optional \`max_depth\` (1–4, default 2) | True hop-ordered (\`hop 0→1→2\`, direct local/imported callees & contracts first) source/contracts, diagnostics, accounting and continuation |
-| Source/signature inspection | \`septum_symbol\`, \`action: "context"\`, \`context_mode: "source"\` | Source slice or signature/dependency details and source status |
+| Source/signature inspection or bounded slice | \`septum_symbol\`, \`action: "context"\` (\`context_mode: "source"\`) or \`action: "read_slice"\` (\`start_line\`, \`end_line\`, \`expected_content_hash?\`) | Source slice or signature/dependency details, \`STALE_SOURCE\` hash validation, and \`next_start_line\` |
 | Potential consumers | \`septum_symbol\`, \`action: "impact"\` | Separated \`call_sites\`, \`runtime_imports\`, \`type_only_imports\`, warnings and uncertainty |
-| Supported route/handler/job/CLI/event | \`septum_slice\`, \`query\`, optional \`controller_file\`, \`max_depth\`, \`format\` | Catalog target (\`exact\` match for \`METHOD target\`), indented parent-attributed chain and diagnostics |
+| Supported route/handler/job/CLI/event | \`septum_slice\`, \`query\`, optional \`controller_file\`, \`max_depth\`, \`format\` | Catalog target (\`exact\` match for \`METHOD target\`), indented parent-attributed chain and opens interactive Slice UI view |
 | Proposed imports | \`septum_boundary\`, \`scope: "file"\`, \`file_path\`, \`proposed_imports\` | Proposal decision and evaluated scope |
-| Existing indexed or staged imports | \`septum_boundary\`, \`scope: "all" / "domain" / "staged"\` | Scoped violations, incomplete resolution and recovery hints |
+| Existing indexed, working-tree, or staged imports | \`septum_boundary\`, \`scope: "all" / "domain" / "staged" / "working_tree"\`, optional \`severity: "violations_only"\`, \`snapshot: "save"\\|"diff"\\|"clear"\`, \`force_baseline?\` | Scoped violations, baseline diffs, incomplete resolution and recovery hints |
+| Open interactive UI panel | \`septum_app\`, optional \`workspace_path\` | Interactive Septum Architecture / Slice / Boundary UI (\`ui://septum/app.html\`) |
 
 ## Context selection
 
@@ -53,7 +54,7 @@ Set \`workspace_path\` when selecting among repositories. If the MCP tools are u
 
 ## Resources & Prompts
 
-- **MCP Resources:** \`septum://domains\`, \`septum://health\`, \`septum://boundaries\`, \`septum://apps\`, \`ui://septum/app.html\`, and \`septum://domain/{name}\` provide workspace snapshots and the MCP App UI (append \`?workspace=\` to select a workspace; use the 4 MCP tools with \`workspace_path\` for multi-root queries).
+- **MCP Resources:** \`septum://domains\`, \`septum://health\`, \`septum://boundaries\`, \`septum://apps\`, \`ui://septum/app.html\`, and \`septum://domain/{name}\` provide workspace snapshots and the MCP App UI (append \`?workspace=\` to select a workspace; pass \`workspace_path\` to any of the 5 MCP tools for multi-root queries).
 - **MCP Prompts:** \`open-apps\`, \`audit-coupling\`, \`check-staged\`, \`plan-refactor\`, and \`trace-feature\` provide step-by-step workflow playbooks.
 
 Describe the operation and observed result. Do not promise token savings, response speed, memory savings, complete caller discovery or universal language/framework coverage.

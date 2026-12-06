@@ -50,14 +50,14 @@ export interface ToolPayload {
 }
 
 let configuredExitCode = 1;
-// Codex/OpenCode/Claude/Cursor contract: stdout must be empty on allow/skip; deny = exit 2 + stderr reason + empty stdout.
+// Codex/OpenCode/Claude contract: stdout must be empty on allow/skip; deny = exit 2 + stderr reason + empty stdout.
 let quietStdout = false;
 
 export async function handleHookCommand(args: string[]): Promise<void> {
   configuredExitCode = 1;
   quietStdout = false;
   const subHook = args[1] || "pre-write";
-  if (args.includes("--codex") || args.includes("--opencode") || args.includes("--claude") || args.includes("--cursor")) {
+  if (args.includes("--codex") || args.includes("--opencode") || args.includes("--claude")) {
     quietStdout = true;
     configuredExitCode = 2;
   }
@@ -81,7 +81,7 @@ function blockHook(db: SeptumDatabase | null, reason: string): never {
     }
   }
 
-  // Print readable error to stderr for humans and Claude/Cursor/Codex/OpenCode
+  // Print readable error to stderr for humans and Claude/Codex/OpenCode
   console.error(reason);
 
   // Print JSON contract to stdout for Antigravity hook engine (quiet harnesses require empty stdout)
@@ -96,7 +96,7 @@ function blockHook(db: SeptumDatabase | null, reason: string): never {
     // ignore
   }
 
-  // Exit code: 1 by default (Unix standard), or 2 for Claude Code / Cursor / Codex / OpenCode
+  // Exit code: 1 by default (Unix standard), or 2 for Claude Code / Codex / OpenCode
   process.exit(configuredExitCode);
 }
 
