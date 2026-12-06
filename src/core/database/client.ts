@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { initializeDatabaseSchema } from "./schema.ts";
 
-const BUSY_TIMEOUT_MS = 5000;
+const BUSY_TIMEOUT_MS = 15000;
 const BUSY_RETRY_SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
 
 function isSqliteBusyError(error: unknown): boolean {
@@ -79,6 +79,7 @@ export class SeptumDatabase {
     this.db.run("PRAGMA synchronous = NORMAL;");
     this.db.run("PRAGMA temp_store = MEMORY;");
     this.db.run("PRAGMA cache_size = -16000;");
+    this.db.run("PRAGMA mmap_size = 67108864;");
   }
 
   private initSchema(): void {
