@@ -18,7 +18,7 @@ import {
   STATIC_ASSET_EXTENSIONS,
 } from "./languages/typescript.ts";
 
-export const RESOLVER_REVISION = "6";
+export const RESOLVER_REVISION = "7";
 export { isStaticAssetTarget, STATIC_ASSET_EXTENSIONS };
 
 export function isAccountedResolutionStatus(status: ImportResolution["status"]): boolean {
@@ -45,17 +45,28 @@ const LANGUAGE_STRATEGIES = new Map<string, LanguageStrategy>([
 
 const TS_LIKE_EXT_RE = /\.(?:[cm]?[jt]sx?|vue|astro|svelte)$/;
 
+export interface VirtualTreeOverlay {
+  files: ReadonlySet<string>;
+  dirs: ReadonlySet<string>;
+}
+
 /** Static, workspace-contained resolution. No manifest scripts, downloads or retained cache across calls. */
 export class ImportResolver {
   private root: string;
   private readonly batchCache: boolean;
+  private readonly virtualTree?: VirtualTreeOverlay;
   private readonly batchReads = new Map<string, { text: string; hash: string } | null>();
   private readonly batchProbes = new Map<string, ReturnType<typeof probeSourcePath>>();
   private readonly batchDerived = new Map<string, unknown>();
 
-  constructor(root: string, private packageRoots: string[] = [], options: { batchCache?: boolean } = {}) {
+  constructor(
+    root: string,
+    private packageRoots: string[] = [],
+    options: { batchCache?: boolean; virtualTree?: VirtualTreeOverlay } = {}
+  ) {
     this.root = path.resolve(root);
     this.batchCache = Boolean(options.batchCache);
+    this.virtualTree = options.virtualTree;
   }
 
   public resolve(target: string, sourceFile: string, statement?: string): ImportResolution {
@@ -79,6 +90,10 @@ export class ImportResolver {
       config_revision: computeContentHash(JSON.stringify({ root: this.root, revision: RESOLVER_REVISION, manifests })),
     });
     const probeCached = (file: string): ReturnType<typeof probeSourcePath> => {
+      if (this.virtualTree) {
+        if (this.virtualTree.files.has(file)) return "file";
+        if (this.virtualTree.dirs.has(file)) return "directory";
+      }
       if (this.batchCache) {
         const cached = this.batchProbes.get(file);
         if (cached !== undefined) return cached;

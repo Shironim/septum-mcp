@@ -234,4 +234,89 @@ describe("shared import resolution contract", () => {
     expect(resolve("@workspace/core", "src/main.ts").targets[0].files).toEqual(["packages/core/src/index.ts"]);
     expect(resolve("@workspace/core/utils", "src/main.ts").targets[0].files).toEqual(["packages/core/src/utils.ts"]);
   });
+
+  it("treats node:* / bun:* built-ins as external and resolves Nuxt 4 tsconfig references and aliases without .nuxt", () => {
+    expect(resolve("node:test", "src/main.ts").status).toBe("external");
+    expect(resolve("node:sqlite", "src/main.ts").status).toBe("external");
+    expect(resolve("bun:sqlite", "src/main.ts").status).toBe("external");
+
+    // 1. Nuxt 4 tsconfig references when .nuxt files exist
+    put("web/package.json", JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }));
+    put("web/tsconfig.json", JSON.stringify({
+      files: [],
+      references: [
+        { path: "./.nuxt/tsconfig.app.json" },
+        { path: "./.nuxt/tsconfig.shared.json" },
+      ],
+    }));
+    put("web/.nuxt/tsconfig.app.json", JSON.stringify({ compilerOptions: { paths: { "~/*": ["../app/*"], "@/*": ["../app/*"] } } }));
+    put("web/.nuxt/tsconfig.shared.json", JSON.stringify({ compilerOptions: { paths: { "#shared/*": ["../shared/*"] } } }));
+    put("web/app/composables/useAuth.ts", "export const useAuth = () => {};");
+    put("web/shared/types.ts", "export type Role = 'user';");
+    put("web/app/components/Button.vue", "<script setup lang='ts'>export const x = 1;</script>");
+
+    expect(resolve("~/composables/useAuth", "web/app/pages/index.vue").targets[0].files).toEqual(["web/app/composables/useAuth.ts"]);
+    expect(resolve("#shared/types", "web/app/pages/index.vue").targets[0].files).toEqual(["web/shared/types.ts"]);
+    expect(resolve("../components/Button", "web/app/pages/index.vue").targets[0].files).toEqual(["web/app/components/Button.vue"]);
+
+    // 2. Fallback when .nuxt is absent (e.g. git staged snapshot)
+    rmSync(join(root, "web/.nuxt"), { recursive: true, force: true });
+    expect(resolve("~/composables/useAuth", "web/app/pages/index.vue").targets[0].files).toEqual(["web/app/composables/useAuth.ts"]);
+    expect(resolve("@/composables/useAuth", "web/app/pages/index.vue").targets[0].files).toEqual(["web/app/composables/useAuth.ts"]);
+    expect(resolve("#shared/types", "web/app/pages/index.vue").targets[0].files).toEqual(["web/shared/types.ts"]);
+    expect(resolve("#imports", "web/app/pages/index.vue").status).toBe("external");
+  });
+
+  it("classifies .nuxt tsconfig paths to node_modules/.nuxt as external and resolves Nuxt/Nitro transitive deps", () => {
+    put("web/package.json", JSON.stringify({ dependencies: { nuxt: "^4.0.0" } }));
+    put("web/tsconfig.json", JSON.stringify({
+      files: [],
+      references: [
+        { path: "./.nuxt/tsconfig.app.json" },
+        { path: "./.nuxt/tsconfig.server.json" },
+      ],
+    }));
+    put("web/.nuxt/tsconfig.app.json", JSON.stringify({
+      compilerOptions: {
+        paths: {
+          vue: ["../node_modules/vue"],
+        },
+      },
+    }));
+    put("web/.nuxt/tsconfig.server.json", JSON.stringify({
+      compilerOptions: {
+        paths: {
+          "#imports": ["./types/nitro-imports"],
+        },
+      },
+    }));
+    put("web/.nuxt/types/nitro-imports.d.ts", "export {};");
+    put("web/node_modules/vue/index.js", "export const ref = () => {};");
+    put("web/node_modules/vue/index.d.ts", "export declare function ref(): void;");
+    put("web/app/components/ui/alert/Alert.vue", "<script setup lang='ts'>import { ref } from 'vue';</script>");
+    put("web/server/utils/runtime.ts", "import { defineEventHandler } from 'h3';");
+
+    const vueRes = resolve("vue", "web/app/components/ui/alert/Alert.vue");
+    expect(vueRes.status).toBe("external");
+    expect(vueRes.reason).toBe("tsconfig_paths_external");
+
+    const importsRes = resolve("#imports", "web/server/utils/runtime.ts");
+    expect(importsRes.status).toBe("external");
+    expect(importsRes.reason).toBe("nuxt_virtual_module");
+
+    const h3Res = resolve("h3", "web/server/utils/runtime.ts");
+    expect(h3Res.status).toBe("external");
+    expect(h3Res.reason).toBe("nuxt_nitro_runtime_dependency");
+
+    const ofetchRes = resolve("ofetch", "web/server/utils/runtime.ts");
+    expect(ofetchRes.status).toBe("external");
+    expect(ofetchRes.reason).toBe("nuxt_nitro_runtime_dependency");
+
+    // Non-Nuxt project must still report undeclared h3 as unresolved
+    put("api/package.json", JSON.stringify({ name: "plain-api", dependencies: {} }));
+    put("api/src/index.ts", "import { createApp } from 'h3';");
+    const plainRes = resolve("h3", "api/src/index.ts");
+    expect(plainRes.status).toBe("unresolved");
+    expect(plainRes.reason).toBe("package_not_declared");
+  });
 });

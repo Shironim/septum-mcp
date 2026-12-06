@@ -235,8 +235,12 @@ class GraphQLView:
 
       try {
         expect(isResolutionInput("saleor/plugins/avatax/tests/cassettes/test_avatax.yaml")).toBe(false);
+        expect(isResolutionInput(".agents/hooks.json")).toBe(false);
+        expect(isResolutionInput(".agents/mcp.json")).toBe(false);
+        expect(isResolutionInput(".verity/config.json")).toBe(false);
         expect(isResolutionInput("pyproject.toml")).toBe(true);
         expect(isResolutionInput("requirements/base.txt")).toBe(true);
+        expect(isResolutionInput("nuxt.config.ts")).toBe(true);
 
         execFileSync("git", ["init", "-q"], { cwd: root });
         execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });

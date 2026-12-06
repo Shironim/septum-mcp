@@ -1,4 +1,4 @@
-import { ImportResolver } from "./import-resolver.ts";
+import { ImportResolver, type VirtualTreeOverlay } from "./import-resolver.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ImportResolution } from "../../types/index.ts";
@@ -20,6 +20,7 @@ export class ModuleResolver {
   private projectRoot: string;
   private repo?: SeptumRepository;
   private readonly batchCache: boolean;
+  private readonly virtualTree?: VirtualTreeOverlay;
   private batchImportResolver?: ImportResolver;
   private validatedDomainKeys?: Set<string>;
   private sortedDomainsCache?: {
@@ -37,11 +38,12 @@ export class ModuleResolver {
   constructor(
     projectRoot: string = process.cwd(),
     repo?: SeptumRepository,
-    options: { batchCache?: boolean } = {}
+    options: { batchCache?: boolean; virtualTree?: VirtualTreeOverlay } = {}
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.repo = repo;
     this.batchCache = Boolean(options.batchCache);
+    this.virtualTree = options.virtualTree;
   }
 
   public resolveImport(target: string, sourceFile: string, statement?: string) {
@@ -50,12 +52,12 @@ export class ModuleResolver {
         this.batchImportResolver = new ImportResolver(
           this.projectRoot,
           this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? [],
-          { batchCache: true }
+          { batchCache: true, virtualTree: this.virtualTree }
         );
       }
       return this.batchImportResolver.resolve(target, sourceFile, statement);
     }
-    return new ImportResolver(this.projectRoot, this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? []).resolve(target, sourceFile, statement);
+    return new ImportResolver(this.projectRoot, this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? [], { virtualTree: this.virtualTree }).resolve(target, sourceFile, statement);
   }
 
   public setRepository(repo: SeptumRepository): void {
