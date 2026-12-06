@@ -532,7 +532,8 @@ export async function evaluateBoundary(
 
       return evaluated({
         status: hasViolations ? "rejected" : resolutionIssues.length ? "unknown" : "approved",
-        resolution_issues: resolutionIssues,
+        resolution_issues: resolutionIssues.slice(0, 50),
+        ...(resolutionIssues.length > 50 ? { resolution_issues_total: resolutionIssues.length } : {}),
         ...(backgroundResolutionIssuesCount > 0
           ? { background_resolution_issues_count: backgroundResolutionIssuesCount }
           : {}),
@@ -606,12 +607,14 @@ export async function evaluateBoundary(
         scope: "working_tree",
         enforcement_mode: enforcementMode,
         total_checked: changedFiles.length,
-        changed_files: changedFiles,
+        changed_files: changedFiles.slice(0, 50),
+        ...(changedFiles.length > 50 ? { changed_files_truncated: true } : {}),
         total_violations: filteredViolations.length,
         total_warnings: filteredWarnings.length,
         ...(hasWarnings && !suppressWarnings ? { warnings: filteredWarnings } : {}),
         ...(hasWarnings && suppressWarnings ? { warnings_omitted_count: filteredWarnings.length } : {}),
-        resolution_issues: resolutionIssues,
+        resolution_issues: resolutionIssues.slice(0, 50),
+        ...(resolutionIssues.length > 50 ? { resolution_issues_total: resolutionIssues.length } : {}),
         ...summarizeViolations(filteredViolations),
         violations: filteredViolations,
         message: workingMessage,

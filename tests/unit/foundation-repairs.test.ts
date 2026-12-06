@@ -150,3 +150,22 @@ test("sync and on-demand tracing invalidate slices from the previous semantic im
   expect(f.repo.getAllVerticalSlices().some(slice => slice.route_uri === "/phantom")).toBe(false);
   expect(f.repo.getMeta("semantic_extractor_revision")).toBe(SEMANTIC_FINGERPRINT);
 });
+
+test("staged fast-path resolves unchanged local imports via virtualTree without writing disk placeholders", async () => {
+  const f = fixture();
+  f.put("src/orders/Helper.ts", "export const helperVal = 1;");
+  f.put("src/orders/Order.ts", "import { helperVal } from './Helper'; export const total = helperVal;");
+  await new IngestionPipeline(f.repo, f.root).run(f.config);
+  f.git("init", "-q");
+  f.git("add", "package.json", "src", "configs", "tsconfig.json");
+  f.git("-c", "user.name=Foundation Test", "-c", "user.email=foundation@example.invalid", "commit", "-qm", "baseline");
+
+  // Edit and stage ONLY Order.ts while Helper.ts stays unchanged in git index (virtualTree)
+  f.put("src/orders/Order.ts", "import { helperVal } from './Helper'; export const total = helperVal + 1;");
+  f.git("add", "src/orders/Order.ts");
+
+  const result = await auditStagedFiles(f.evaluator, f.config, f.root, f.repo);
+  expect(result.files).toEqual(["src/orders/Order.ts"]);
+  expect(result.violations).toEqual([]);
+  expect(result.resolution_issues).toEqual([]);
+});

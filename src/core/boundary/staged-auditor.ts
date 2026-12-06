@@ -52,9 +52,8 @@ export async function auditStagedFiles(
   const snapshot = join(scratch, "tree");
   try {
     mkdirSync(snapshot);
-    const entries = execFileSync("git", ["ls-tree", "-r", "-l", "-z", tree], { cwd: gitRoot, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 }).split("\0").filter(Boolean);
-    if (entries.length > 20000) throw new Error("Staged view exceeds file-count limit (20000).");
-    let totalBytes = 0;
+    const entries = execFileSync("git", ["ls-tree", "-r", "-l", "-z", tree], { cwd: gitRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+    if (entries.length > 200000) throw new Error("Staged view exceeds file-count limit (200000).");
     const indexedPaths: string[] = [];
     const blobs: Array<{ oid: string; file: string; size: number }> = [];
     for (const entry of entries) {
@@ -68,8 +67,7 @@ export async function auditStagedFiles(
       if (!needed) continue;
       if (!["100644", "100755"].includes(mode!)) throw new Error("Cannot certify staged view containing symlinks or submodules.");
       const size = Number(sizeText);
-      totalBytes += size;
-      if (size > RESOURCE_LIMITS.sourceBytes || totalBytes > 128 * 1024 * 1024) throw new Error("Staged view exceeds resource limits.");
+      if (size > RESOURCE_LIMITS.sourceBytes) throw new Error("Staged view exceeds resource limits.");
       const destination = resolve(snapshot, file!);
       if (!destination.startsWith(snapshot + "/")) throw new Error("Invalid staged path.");
       blobs.push({ oid: oid!, file: file!, size });
@@ -103,6 +101,7 @@ export async function auditStagedFiles(
 
     const blobsToFetch: Array<{ oid: string; file: string; size: number }> = [];
     const placeholderFiles: string[] = [];
+    let fetchBytes = 0;
     for (const blob of blobs) {
       const relFile = (prefix ? relative(prefix, blob.file) : blob.file).replace(/\\/g, "/");
       const needsBytes =
@@ -113,16 +112,25 @@ export async function auditStagedFiles(
         !indexedFileSet!.has(relFile) ||
         unstagedModified!.has(relFile);
       if (needsBytes) {
+        fetchBytes += blob.size;
+        if (fetchBytes > 128 * 1024 * 1024) throw new Error("Staged view exceeds resource limits.");
         blobsToFetch.push(blob);
       } else {
         placeholderFiles.push(blob.file);
       }
     }
 
+    const virtualFiles = new Set<string>();
+    const virtualDirs = new Set<string>();
     for (const file of placeholderFiles) {
       const destination = resolve(snapshot, file);
-      mkdirSync(dirname(destination), { recursive: true });
-      closeSync(openSync(destination, "w"));
+      virtualFiles.add(destination);
+      let dir = dirname(destination);
+      while (dir.startsWith(snapshot) && !virtualDirs.has(dir)) {
+        virtualDirs.add(dir);
+        if (dir === snapshot) break;
+        dir = dirname(dir);
+      }
     }
 
     if (blobsToFetch.length > 0) {
@@ -151,7 +159,12 @@ export async function auditStagedFiles(
       }
     }
     const snapshotRoot = join(snapshot, prefix);
-    evaluator = evaluator.withResolver(new ModuleResolver(snapshotRoot, undefined, { batchCache: true }));
+    evaluator = evaluator.withResolver(
+      new ModuleResolver(snapshotRoot, undefined, {
+        batchCache: true,
+        virtualTree: { files: virtualFiles, dirs: virtualDirs },
+      })
+    );
     const violations: BoundaryViolation[] = [];
     const resolutionIssues: ImportResolution[] = [];
     let backgroundResolutionIssuesCount = 0;

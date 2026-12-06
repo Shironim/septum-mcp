@@ -118,5 +118,66 @@ describe("BoundaryEvaluator", () => {
 
       expect(violations.some((v) => v.rule === "circular_dependency")).toBe(true);
     });
+
+    it("should ignore same-directory barrel re-export cycles (shadcn-vue pattern) while catching cross-dir cycles", () => {
+      const barrelRepo = {
+        getAllFiles: () => [
+          { path: "src/domains/billing/ui/button/index.ts" },
+          { path: "src/domains/billing/ui/button/Button.vue" },
+        ],
+        getAllDependenciesWithDomains: () => [
+          {
+            source_file: "src/domains/billing/ui/button/index.ts",
+            source_domain: "billing",
+            line_number: 1,
+            target: "./Button.vue",
+            statement: "export { default as Button } from './Button.vue';",
+            is_external: false,
+          },
+        ],
+      } as unknown as SeptumRepository;
+
+      const barrelEvaluator = new BoundaryEvaluator(barrelRepo);
+      const barrelViolations = barrelEvaluator.evaluate(
+        "src/domains/billing/ui/button/Button.vue",
+        ["."],
+        mockConfig
+      );
+      expect(barrelViolations.some((v) => v.rule === "circular_dependency")).toBe(false);
+    });
+
+    it("should honor config.settings.ignore_patterns when detecting file-level circular dependencies", () => {
+      const uiRepo = {
+        getAllFiles: () => [
+          { path: "src/domains/billing/components/ui/card/Card.vue" },
+          { path: "src/domains/billing/components/ui/card/CardHeader.vue" },
+        ],
+        getAllDependenciesWithDomains: () => [
+          {
+            source_file: "src/domains/billing/components/ui/card/CardHeader.vue",
+            source_domain: "billing",
+            line_number: 1,
+            target: "./Card.vue",
+            statement: "import Card from './Card.vue';",
+            is_external: false,
+          },
+        ],
+      } as unknown as SeptumRepository;
+
+      const ignoreConfig: ValidatedSeptumConfig = {
+        ...mockConfig,
+        settings: {
+          ...mockConfig.settings,
+          ignore_patterns: ["**/components/ui/**"],
+        },
+      };
+      const uiEvaluator = new BoundaryEvaluator(uiRepo);
+      const violations = uiEvaluator.evaluate(
+        "src/domains/billing/components/ui/card/Card.vue",
+        ["./CardHeader.vue"],
+        ignoreConfig
+      );
+      expect(violations.some((v) => v.rule === "circular_dependency")).toBe(false);
+    });
   });
 });

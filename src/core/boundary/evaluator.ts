@@ -143,6 +143,7 @@ export class BoundaryEvaluator {
       dependencyKey(edge.source.file, edge.source.line, edge.resolution.source.target, edge.source.statement),
       edge.resolution,
     ]));
+
     for (const dep of allDependencies) {
       const resolution = resolutions?.get(indexedDependencyKey(dep));
       if (resolutions && (resolution?.status !== "resolved" || resolution.coverage === "conditional")) continue;
@@ -261,6 +262,10 @@ export class BoundaryEvaluator {
         )
       : undefined;
 
+    const ignorePatterns = config.settings?.ignore_patterns ?? [];
+    const isIgnoredForCycle = (file: string): boolean =>
+      ignorePatterns.some((pattern) => matchesSimpleGlob(file, pattern));
+
     for (const dep of allDependencies) {
       const resolution = resolutions?.get(indexedDependencyKey(dep)) ??
         (batchImportResolver ? batchImportResolver.resolve(dep.target, dep.source_file, dep.statement) : undefined);
@@ -307,7 +312,7 @@ export class BoundaryEvaluator {
       const targetFile = targetFiles
         ? targetFiles.length === 1 ? targetFiles[0] : null
         : resolveTargetFile(dep.source_file, dep.target, dep.statement);
-      if (targetFile && targetFile !== dep.source_file) {
+      if (targetFile && targetFile !== dep.source_file && !isIgnoredForCycle(dep.source_file) && !isIgnoredForCycle(targetFile)) {
         let outMap = fileGraph.get(dep.source_file);
         if (!outMap) {
           outMap = new Map();
@@ -337,6 +342,13 @@ export class BoundaryEvaluator {
 
       const sccs = findStronglyConnectedComponents(adjacency);
       for (const scc of sccs) {
+        if (kindLabel === "file") {
+          const dirs = new Set(scc.map((file) => posix.dirname(file.replace(/\\/g, "/"))));
+          const hasBarrelIndex = scc.some((file) => /(?:^|\/)index\.(?:[cm]?[jt]sx?)$/i.test(file.replace(/\\/g, "/")));
+          if (dirs.size === 1 && hasBarrelIndex) {
+            continue;
+          }
+        }
         const sccSet = new Set(scc);
         let fallbackEdge: EdgeMeta | undefined;
         let touchesRelevant = !relevantFiles;
