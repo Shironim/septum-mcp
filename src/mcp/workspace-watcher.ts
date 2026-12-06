@@ -31,7 +31,7 @@ export class WorkspaceWatcher {
   private abort = new AbortController();
   private closing: Promise<void> | null = null;
   private config: ValidatedSeptumConfig;
-  mode: 'native' | 'polling' = 'native';
+  mode: 'native' | 'polling' | 'git_index' = 'native';
 
   constructor(
     private readonly root: string,
@@ -80,8 +80,33 @@ export class WorkspaceWatcher {
     });
   }
 
+  private switchToGitIndexOrFallback(error: unknown): void {
+    const gitDir = join(this.root, '.git');
+    if (existsSync(join(gitDir, 'index'))) {
+      this.clearWatches();
+      try {
+        if (this.budget.take()) {
+          const watcher = watch(gitDir, { recursive: false }, (_event, filename) => {
+            if (!filename || filename === 'index' || filename === 'HEAD') {
+              this.reconcile = true;
+              this.schedule();
+            }
+          });
+          this.watches.set(gitDir, watcher);
+          watcher.on('error', err => { if (!this.closed) { this.fallback(err); this.reconcile = true; this.schedule(); } });
+          this.mode = 'git_index';
+          this.repo.setMeta('watcher_mode', 'git_index');
+          return;
+        }
+      } catch {
+        // Fall through to polling fallback if .git watch cannot be opened.
+      }
+    }
+    this.fallback(error);
+  }
+
   private registerDirectories(): void {
-    if (this.closed || this.mode === 'polling') return;
+    if (this.closed || this.mode === 'polling' || this.mode === 'git_index') return;
     const config = this.loadConfig();
     this.config = config;
     const seen = new Set<string>();
@@ -94,6 +119,10 @@ export class WorkspaceWatcher {
         const stat = lstatSync(dir);
         if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
         seen.add(dir);
+        if (seen.size > RESOURCE_LIMITS.largeRepoDirThreshold) {
+          this.switchToGitIndexOrFallback(new Error(`Large repo directory count exceeded ${RESOURCE_LIMITS.largeRepoDirThreshold}`));
+          return;
+        }
         if (!this.watches.has(dir)) {
           if (!this.budget.take()) throw new Error(`Native watch limit ${RESOURCE_LIMITS.watches} reached`);
           let watcher: FSWatcher;
@@ -121,7 +150,7 @@ export class WorkspaceWatcher {
         if (!seen.has(dir)) { watcher.close(); this.watches.delete(dir); this.budget.release(); }
       }
       this.repo.setMeta('watcher_mode', 'native');
-    } catch (error) { this.fallback(error); }
+    } catch (error) { this.switchToGitIndexOrFallback(error); }
   }
 
   notify(filename: string): void {

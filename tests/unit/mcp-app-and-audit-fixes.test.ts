@@ -35,6 +35,7 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       expect(Buffer.byteLength(item.text)).toBeLessThan(10 * 1024 * 1024);
       expect(item.text).toContain("Septum Architecture");
       expect(item.text).toContain("workspace-select");
+      expect(item.text).toContain("slice-query-form");
       expect(item.text).toContain("btn-ask-ai");
       expect(item.text).toContain("ai-prompt-input");
       expect(item.text).toContain("data-preset");
@@ -47,7 +48,7 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     }
   });
 
-  it("declares _meta.ui.resourceUri and Antigravity aux_pane/global entrypoints only on septum_app, keeping analysis tools inline-free", () => {
+  it("declares _meta.ui.resourceUri on septum_app and septum_slice, keeping map/boundary/symbol inline-free", () => {
     const mapTool = TOOL_CATALOG.find((t) => t.name === "septum_map");
     const sliceTool = TOOL_CATALOG.find((t) => t.name === "septum_slice");
     const boundaryTool = TOOL_CATALOG.find((t) => t.name === "septum_boundary");
@@ -55,9 +56,11 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     const appTool = TOOL_CATALOG.find((t) => t.name === "septum_app");
 
     expect((mapTool?._meta as any)?.ui).toBeUndefined();
-    expect((sliceTool?._meta as any)?.ui).toBeUndefined();
     expect((boundaryTool?._meta as any)?.ui).toBeUndefined();
     expect((symbolTool?._meta as any)?.ui).toBeUndefined();
+
+    expect((sliceTool?._meta as any)?.ui?.resourceUri).toBe("ui://septum/app.html");
+    expect((sliceTool?._meta as any)?.ui?.visibility).toEqual(["model", "app"]);
 
     expect((appTool?._meta as any)?.ui?.resourceUri).toBe("ui://septum/app.html");
     expect((appTool?._meta as any)?.ui?.visibility).toEqual(["model", "app"]);
@@ -371,5 +374,16 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       rmSync(rootA, { recursive: true, force: true });
       rmSync(rootB, { recursive: true, force: true });
     }
+  });
+
+  it("keeps TOOL_CATALOG schemas aligned with dynamic boundary defaults and symbol options", () => {
+    const boundaryTool = TOOL_CATALOG.find((t) => t.name === "septum_boundary");
+    const symbolTool = TOOL_CATALOG.find((t) => t.name === "septum_symbol");
+    const scopeProp = (boundaryTool?.inputSchema as any)?.properties?.scope;
+    const symbolProps = (symbolTool?.inputSchema as any)?.properties;
+
+    expect(scopeProp?.default).toBeUndefined();
+    expect(symbolProps?.semantic_depth).toBeDefined();
+    expect(symbolProps?.source_end_line).toBeDefined();
   });
 });

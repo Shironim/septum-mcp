@@ -1,5 +1,7 @@
 import { runWorkspaceBoundary } from "./workspace-boundary.ts";
 import { randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { buildUnindexedCatalog } from "./tools/map.ts";
 import { WorkspaceManager, resolveServerWorkspace, isWorkspaceInitialized, type WorkspaceLease } from "./workspace-manager.ts";
 import { RESOURCE_LIMITS } from "../core/resources/limits.ts";
@@ -24,11 +26,43 @@ import {
 } from "./resources-and-prompts.ts";
 import { SeptumTelemetry, type ToolCallStage, type ToolResponse } from "../core/telemetry/telemetry.ts";
 import { SeptumError } from "../core/errors.ts";
+import { isPathContained } from "../core/resolver/path-resolver.ts";
 import { TOOL_CATALOG, parseToolRequest } from "./tool-catalog.ts";
 import { SEPTUM_VERSION, checkRuntimeVersion } from "../core/runtime/version-check.ts";
+import { runSeptumDaemonProxy } from "./daemon/daemon-proxy.ts";
+import { runSeptumDaemonServer } from "./daemon/daemon-server.ts";
+
+export interface SeptumMcpSessionOptions {
+  daemonSession?: boolean;
+  sessionId?: string;
+  clientCwd?: string;
+  initialRoot?: string;
+  allowedRoot?: string;
+}
 
 function explicitWorkspaceAlias(record: Record<string, unknown>): unknown {
   return record.workspace_path ?? record.workspacePath ?? record.workspace ?? record.project_root ?? record.projectRoot;
+}
+
+function extractSourceBytes(
+  tool: string,
+  args: unknown,
+  response: ToolResponse,
+  workspaceRoot: string | undefined,
+): number | undefined {
+  if (response.isError || !workspaceRoot) return undefined;
+  if (tool !== "septum_slice" && tool !== "septum_symbol") return undefined;
+  if (!args || typeof args !== "object") return undefined;
+  const record = args as Record<string, unknown>;
+  const rawPath = record.file_path ?? record.filePath ?? record.entry_file ?? record.entryFile ?? record.target_path ?? record.targetPath;
+  if (typeof rawPath !== "string" || !rawPath.trim()) return undefined;
+  try {
+    const absPath = isAbsolute(rawPath.trim()) ? rawPath.trim() : resolve(workspaceRoot, rawPath.trim());
+    const st = statSync(absPath);
+    return st.isFile() && st.size > 0 ? st.size : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function extractPathHint(args: unknown): string | undefined {
@@ -95,16 +129,29 @@ export function extractPathHint(args: unknown): string | undefined {
   return undefined;
 }
 
-export const SEPTUM_SERVER_INSTRUCTIONS = `Septum indexes supported declarations, imports, domain policies and static entrypoints.
+export const SEPTUM_SERVER_INSTRUCTIONS = `Septum indexes supported declarations, imports, domain policies and static entrypoints (5 MCP tools: septum_map, septum_symbol, septum_slice, septum_boundary, septum_app).
 Guidelines for AI Coding Agents:
-1. CONTEXT: Call septum_symbol(action: 'context') for declaration source and supporting references. Deep TypeScript context uses budget_bytes and continuation; source inspection uses line limits. Read freshness, diagnostics and omissions, then inspect further source when needed.
-2. NAVIGATION: Call septum_map(action: 'catalog') for domain/file locations, import relationships, static entrypoints and index health.
-3. CONSUMERS: Before changing public contracts, inspect septum_symbol(action: 'impact') and relevant consumers. Import dependents and caller hints are incomplete static evidence; verify affected application behavior.
-4. ENTRYPOINTS: Call septum_slice(query: '<route|handler>') for catalog matches and related nodes. Matching confidence does not establish runtime reachability or execution order.
-5. BOUNDARIES: Call septum_boundary(scope: 'file', file_path: '...', proposed_imports: [...]) for candidate imports, or scope: 'all'/'domain'/'staged' for those audit scopes. Proposal approval does not audit existing imports. Unknown is not approval; approved describes only the evaluated static scope.
-6. RESOURCES & PROMPTS: Initial-workspace snapshots are available at septum://domains, septum://health, septum://boundaries, septum://apps, and septum://domain/{name}; workflow playbooks at prompts open-apps, audit-coupling, check-staged, plan-refactor, and trace-feature.`;
+1. NAVIGATION & LIFECYCLE: Call septum_map(action: 'catalog') for domain/file topology, import edges, static entrypoints, and health; use action: 'register' to define domains, 'sync' to refresh/verify, or 'classify' to label unclassified folders. Pass workspace_path in multi-root sessions.
+2. SYMBOLS & SLICING: Call septum_symbol(action: 'context') for declaration source + TypeScript references, or action: 'read_slice' for bounded hash-verified file slices (STALE_SOURCE guard). Check freshness, diagnostics, and omissions.
+3. CONSUMERS: Before changing public contracts, inspect septum_symbol(action: 'impact') and consumers. Import dependents and caller hints are incomplete static evidence; verify affected behavior.
+4. ENTRYPOINTS & UI: Call septum_slice(query: '<route|handler>') for catalog matches and execution chains (and opens the Slice UI view); call septum_app to open the interactive Architecture UI panel.
+5. BOUNDARIES: Call septum_boundary(scope: 'file', file_path, proposed_imports) before writing imports, or scope: 'staged' / 'working_tree' / 'domain' / 'all' (supports snapshot: 'save'|'diff'|'clear'). Unknown is not approval.
+6. RESOURCES & PROMPTS: Workspace snapshots are at septum://domains, septum://health, septum://boundaries, septum://apps, ui://septum/app.html, and septum://domain/{name} (supports ?workspace=<path>); playbooks at prompts open-apps, audit-coupling, check-staged, plan-refactor, and trace-feature.`;
 
-export function createMcpServer(manager: WorkspaceManager): Server {
+export function createMcpServer(manager: WorkspaceManager, sessionOptions: SeptumMcpSessionOptions = {}): Server {
+  const isDaemonSession = Boolean(sessionOptions.daemonSession);
+  let sessionClientRoots: string[] = [];
+  const sessionInitialRoot = sessionOptions.initialRoot ?? manager.initialRoot;
+  let sessionLastRoot = sessionInitialRoot ?? manager.lastRoot;
+  const sessionAllowedRoot = sessionOptions.allowedRoot;
+  const sessionClientCwd = sessionOptions.clientCwd;
+
+  const getClientRoots = () => (isDaemonSession ? [...sessionClientRoots] : manager.clientRoots);
+  const getPrimaryClientRoot = () => {
+    if (!isDaemonSession) return manager.primaryClientRoot;
+    if (sessionClientRoots.length === 0) return undefined;
+    return sessionClientRoots.find(isWorkspaceInitialized) ?? sessionClientRoots[0];
+  };
 
   const server = new Server(
     {
@@ -129,7 +176,12 @@ export function createMcpServer(manager: WorkspaceManager): Server {
     const sync = (async () => {
       try {
         const result = await server.listRoots(undefined, { timeout: 2000 });
-        manager.setClientRoots(result.roots ?? []);
+        if (isDaemonSession) {
+          const { normalizeClientRoots } = await import("./workspace-manager.ts");
+          sessionClientRoots = normalizeClientRoots(result.roots ?? []);
+        } else {
+          manager.setClientRoots(result.roots ?? []);
+        }
       } catch {
         // Ignore transient or unsupported roots/list errors; fall back to explicit/initial workspace resolution.
       }
@@ -157,13 +209,20 @@ export function createMcpServer(manager: WorkspaceManager): Server {
     if (pendingRootsSync) await pendingRootsSync;
     return SeptumTelemetry.withTrace(traceId, async () => {
       try {
-        const result = await readSeptumResource(manager, uri, extra.signal);
+        const result = await readSeptumResource(manager, uri, extra.signal, {
+          clientRoots: getClientRoots(),
+          primaryClientRoot: getPrimaryClientRoot(),
+          initialRoot: sessionInitialRoot,
+          lastRoot: sessionLastRoot,
+          clientCwd: sessionClientCwd,
+          allowedRoot: sessionAllowedRoot,
+        });
         SeptumTelemetry.recordSystemEvent({
           level: "INFO",
           component: "resource",
           event: "resource_read_completed",
           fields: { uri: uri.slice(0, 128), duration_ms: Math.round(performance.now() - startTime) },
-          workspaceRoot: manager.primaryClientRoot ?? manager.initialRoot ?? null,
+          workspaceRoot: getPrimaryClientRoot() ?? sessionInitialRoot ?? null,
           emitStderr: false,
         });
         return result;
@@ -177,12 +236,12 @@ export function createMcpServer(manager: WorkspaceManager): Server {
             duration_ms: Math.round(performance.now() - startTime),
             message: (error instanceof Error ? error.message : String(error)).slice(0, 256),
           },
-          workspaceRoot: manager.primaryClientRoot ?? manager.initialRoot ?? null,
+          workspaceRoot: getPrimaryClientRoot() ?? sessionInitialRoot ?? null,
           emitStderr: false,
         });
         throw error;
       }
-    }, manager.primaryClientRoot ?? manager.initialRoot);
+    }, getPrimaryClientRoot() ?? sessionInitialRoot);
   });
   server.setRequestHandler(ListPromptsRequestSchema, async () => listSeptumPrompts());
   server.setRequestHandler(GetPromptRequestSchema, async (request) =>
@@ -253,6 +312,8 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         return response;
       })();
       const code = error instanceof SeptumError ? error.code : undefined;
+      const effectiveRoot = root ?? getPrimaryClientRoot() ?? sessionInitialRoot ?? null;
+      const sourceBytes = extractSourceBytes(tool, args, response, effectiveRoot ?? undefined);
       SeptumTelemetry.recordToolResponse({
         trace_id: traceId,
         stage: extra.signal.aborted ? "cancelled" : deadline.aborted ? "timeout" : stage,
@@ -260,8 +321,9 @@ export function createMcpServer(manager: WorkspaceManager): Server {
         action,
         duration_ms: Math.round(performance.now() - startTime),
         input: root ? args ?? {} : {},
+        ...(sourceBytes !== undefined ? { metrics: { source_bytes: sourceBytes } } : {}),
         error: error ? { code, message: root ? error.message : "Tool execution failed.", stack: root ? error.stack : undefined } : undefined,
-      }, shapedResponse, root ?? manager.primaryClientRoot ?? manager.initialRoot ?? null, root !== undefined);
+      }, shapedResponse, effectiveRoot, root !== undefined);
       return shapedResponse;
     };
 
@@ -289,20 +351,29 @@ export function createMcpServer(manager: WorkspaceManager): Server {
       const rawWorkspace = args && typeof args === "object" ? explicitWorkspaceAlias(args as Record<string, unknown>) : undefined;
       const workspacePath = record.workspace_path ?? (typeof rawWorkspace === "string" ? rawWorkspace : undefined);
       const knownRoots = manager.activeRoots;
-      for (const clientRoot of manager.clientRoots) {
+      const currentClientRoots = getClientRoots();
+      for (const clientRoot of currentClientRoots) {
         if (!knownRoots.includes(clientRoot)) knownRoots.push(clientRoot);
       }
-      if (manager.initialRoot && !knownRoots.includes(manager.initialRoot)) {
-        knownRoots.unshift(manager.initialRoot);
+      if (sessionInitialRoot && !knownRoots.includes(sessionInitialRoot)) {
+        knownRoots.unshift(sessionInitialRoot);
       }
-      const fallbackRoot = manager.initialRoot;
+      const fallbackRoot = sessionInitialRoot;
       root = resolveServerWorkspace({
         workspacePath,
         filePath: workspacePath ? undefined : extractPathHint(args),
         fallbackRoot,
         knownRoots,
-        clientRoots: manager.clientRoots,
+        clientRoots: currentClientRoots,
+        cwd: sessionClientCwd,
       });
+      if (sessionAllowedRoot && !isPathContained(root, sessionAllowedRoot)) {
+        throw new Error(`PATH_TRAVERSAL_DENIED: Workspace '${root}' escapes configured root '${sessionAllowedRoot}'.`);
+      }
+      sessionLastRoot = root;
+      if (!isDaemonSession) {
+        manager.lastRoot = root;
+      }
 
       if (!isWorkspaceInitialized(root)) {
         if (parsed.name === "septum_app" || (parsed.name === "septum_map" && parsed.args.action === "catalog")) {
@@ -327,7 +398,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
             content: [
               {
                 type: "text",
-                text: `[Septum MCP Error] Workspace '${root}' belum diinisialisasi. Jalankan 'septum init' di terminal workspace atau gunakan tool septum_map({action:'register', domain:'<name>', root:'<path>'}) untuk mendaftarkan domain.`,
+                text: `[Septum MCP Error] Workspace '${root}' is not initialized. Run 'septum init' in the workspace terminal or call septum_map({ action: 'register', domain: '<name>', root: '<path>' }) to register a domain.`,
               },
             ],
           });
@@ -371,7 +442,7 @@ export function createMcpServer(manager: WorkspaceManager): Server {
     } finally {
       lease?.release();
     }
-    }, manager.primaryClientRoot ?? manager.initialRoot);
+    }, getPrimaryClientRoot() ?? sessionInitialRoot);
   });
 
   return server;
@@ -385,7 +456,7 @@ export function resolveOptionalInitialWorkspace(options: { cwd?: string } = {}):
   }
 }
 
-export async function runMCPServer(): Promise<void> {
+export async function runLocalStdioServer(): Promise<void> {
   const initialRoot = resolveOptionalInitialWorkspace();
   if (!initialRoot) {
     console.error(
@@ -469,4 +540,28 @@ export async function runMCPServer(): Promise<void> {
   } else {
     console.error(`[Septum MCP] Server started successfully on stdio transport (v${SEPTUM_VERSION}).`);
   }
+}
+
+export async function runMCPServer(options: { noDaemon?: boolean; daemonWorker?: boolean } = {}): Promise<void> {
+  if (options.daemonWorker || process.argv.includes("--daemon-worker")) {
+    await runSeptumDaemonServer();
+    return;
+  }
+
+  const disableDaemon =
+    Boolean(options.noDaemon) ||
+    process.argv.includes("--no-daemon") ||
+    process.env.SEPTUM_NO_DAEMON === "1" ||
+    process.env.SEPTUM_MEMORY_DIAGNOSTICS === "1";
+
+  if (disableDaemon) {
+    await runLocalStdioServer();
+    return;
+  }
+
+  const initialRoot = resolveOptionalInitialWorkspace();
+  await runSeptumDaemonProxy({
+    initialRoot,
+    fallbackServe: () => runLocalStdioServer(),
+  });
 }

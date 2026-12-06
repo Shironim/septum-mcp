@@ -14,19 +14,19 @@ export const SEPTUM_RESOURCES = [
   {
     uri: "septum://domains",
     name: "Septum Domain Catalog",
-    description: "Indexed domain catalog and cross-domain import adjacency for the server's initial workspace.",
+    description: "Indexed domain catalog and cross-domain import adjacency (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
     uri: "septum://health",
     name: "Septum Index Health",
-    description: "Index status, last synchronization, and indexed counts for the server's initial workspace.",
+    description: "Index status, last synchronization, and indexed counts (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
     uri: "septum://boundaries",
     name: "Septum Boundary Audit",
-    description: "Static boundary and circular-dependency audit of the server's initial workspace.",
+    description: "Static boundary and circular-dependency audit (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
@@ -53,7 +53,7 @@ export function listSeptumResources() {
 const DOMAIN_TEMPLATE = {
   uriTemplate: "septum://domain/{name}",
   name: "Septum Domain Detail",
-  description: "Compact indexed navigation for one domain in the server's initial workspace.",
+  description: "Compact indexed navigation for one domain (supports ?workspace=<path>, client roots, or initial workspace).",
   mimeType: "application/json",
 };
 
@@ -154,7 +154,7 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
       action: "Initialize Septum index",
       reason: "Workspace has not been initialized yet.",
       command: "septum init",
-      tool: "septum_map({ action: 'register', name: 'core', root: 'src', ingest_now: true })",
+      tool: "septum_map({ action: 'register', domain: 'core', root: 'src', ingest_now: true })",
     });
   } else {
     if (slicesDirty || health.sync_state !== "complete") {
@@ -174,7 +174,7 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
       actionableActions.push({
         action: "Review skipped files",
         reason: `${skippedFiles.length} file(s) were skipped during ingestion (e.g., outside registered domains or ignored).`,
-        tool: "septum_map({ action: 'register', name: '<domain>', root: '<dir>', ingest_now: true })",
+        tool: "septum_map({ action: 'register', domain: '<domain>', root: '<dir>', ingest_now: true })",
       });
     }
   }
@@ -188,7 +188,7 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
   return {
     workspace_root: root,
     ui_resource: "ui://septum/app.html",
-    open_via_tools: ["septum_app"],
+    open_via_tools: ["septum_app", "septum_slice"],
     antigravity_entrypoints: [
       { type: "aux_pane", title: "Septum Architecture" },
       { type: "global", title: "Septum" },
@@ -231,7 +231,23 @@ function loadSeptumAppHtml(): string {
   throw new Error("Septum Architecture UI bundle not found. Run 'bun run build:ui' or set SEPTUM_APP_HTML.");
 }
 
-export async function readSeptumResource(manager: WorkspaceManager, uri: string, signal?: AbortSignal) {
+import { isPathContained } from "../core/resolver/path-resolver.ts";
+
+export interface SeptumResourceSessionContext {
+  clientRoots?: string[];
+  primaryClientRoot?: string;
+  initialRoot?: string;
+  lastRoot?: string;
+  clientCwd?: string;
+  allowedRoot?: string;
+}
+
+export async function readSeptumResource(
+  manager: WorkspaceManager,
+  uri: string,
+  signal?: AbortSignal,
+  session?: SeptumResourceSessionContext
+) {
   const { baseUri, workspaceParam } = parseResourceUri(uri);
   const validUri = SEPTUM_RESOURCES.some((r) => r.uri === baseUri);
   const domain = matchDomainResource(baseUri);
@@ -252,11 +268,18 @@ export async function readSeptumResource(manager: WorkspaceManager, uri: string,
       ],
     };
   }
+  const clientRoots = session?.clientRoots ?? manager.clientRoots;
+  const primaryClientRoot = session ? session.primaryClientRoot : manager.primaryClientRoot;
+  const initialRoot = session ? session.initialRoot : manager.initialRoot;
+  const lastRoot = session ? session.lastRoot : manager.lastRoot;
   const root = workspaceParam
-    ? resolveServerWorkspace({ workspacePath: workspaceParam, knownRoots: manager.activeRoots })
-    : manager.clientRoots.length > 1
-      ? resolveServerWorkspace({ clientRoots: manager.clientRoots })
-      : (manager.primaryClientRoot ?? manager.lastRoot ?? manager.initialRoot ?? resolveServerWorkspace({ clientRoots: manager.clientRoots }));
+    ? resolveServerWorkspace({ workspacePath: workspaceParam, knownRoots: manager.activeRoots, cwd: session?.clientCwd })
+    : clientRoots.length > 1
+      ? resolveServerWorkspace({ clientRoots, cwd: session?.clientCwd })
+      : (primaryClientRoot ?? lastRoot ?? initialRoot ?? resolveServerWorkspace({ clientRoots, cwd: session?.clientCwd }));
+  if (session?.allowedRoot && !isPathContained(root, session.allowedRoot)) {
+    throw new McpError(-32602, `PATH_TRAVERSAL_DENIED: Workspace '${root}' escapes configured root '${session.allowedRoot}'.`);
+  }
   if (baseUri === "septum://apps") {
     return jsonResource(uri, JSON.stringify(buildAppsGuide(manager, root), null, 2));
   }

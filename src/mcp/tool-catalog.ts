@@ -150,7 +150,7 @@ export const TOOL_CATALOG = [
     schema: SymbolToolSchema,
     execute: (ctx, args, signal) => handleSymbolTool(ctx.repo, ctx.config, args, ctx.pipeline, ctx.root, signal),
     description:
-      "Find indexed symbols, read declaration context/source, or check refactor impact. action='locate' (default) searches declarations by name or call syntax. action='context' (alias 'inspect') returns declaration source plus supporting TypeScript references (within budget_bytes) or bounded polyglot source; check freshness, diagnostics, and omissions in the result. action='impact' lists import dependents, static call sites, and inferred caller hints (incomplete static evidence). Use septum_map for domain/file navigation and septum_slice for entrypoints. Example: {action:'context',query:'handleOrder',file_path:'src/orders.ts'}.",
+      "Locate symbols, read context or bounded hash-verified slices, or inspect refactor impact. Actions: 'locate' (default search), 'context'/'inspect' (declaration + TypeScript references within budget_bytes or bounded polyglot source), 'read_slice' (by symbol_ref or file_path+start_line/end_line with STALE_SOURCE guard), 'impact' (static dependents/callers). Example: {action:'context',query:'handleOrder',file_path:'src/orders.ts'}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -196,12 +196,17 @@ export const TOOL_CATALOG = [
         source_start_line: {
           type: "number",
           minimum: 1,
-          description: "First line to return within the selected symbol range (or file for read_slice).",
+          description: "First line within symbol range for action='context'/'inspect' (use start_line for action='read_slice').",
+        },
+        source_end_line: {
+          type: "integer",
+          minimum: 1,
+          description: "Alias for end_line when using action='read_slice'.",
         },
         start_line: {
           type: "integer",
           minimum: 1,
-          description: "First line to return for action='read_slice' (defaults to symbol_ref.start_line or 1).",
+          description: "First line (1-based) for action='read_slice' (defaults to symbol_ref.start_line or 1).",
         },
         end_line: {
           type: "integer",
@@ -213,6 +218,12 @@ export const TOOL_CATALOG = [
           minimum: 1,
           maximum: 200,
           description: "Select bounded source inspection with this line limit (capped at 200). Bounded mode uses 120 lines when omitted.",
+        },
+        semantic_depth: {
+          type: "integer",
+          minimum: 1,
+          maximum: 2,
+          description: "For bounded source inspection: set 2 to enable one-hop heuristic delegated implementation expansion.",
         },
         expected_content_hash: {
           type: "string",
@@ -270,8 +281,14 @@ export const TOOL_CATALOG = [
     name: "septum_slice",
     schema: SliceToolSchema,
     execute: (ctx, args, signal) => handleSliceTool(ctx.repo, ctx.config, args, ctx.root, signal),
+    _meta: {
+      ui: {
+        resourceUri: SEPTUM_APP_URI,
+        visibility: ["model", "app"],
+      },
+    },
     description:
-      "Trace a cataloged static entrypoint (HTTP route, handler, job, CLI command, or event) to related nodes with relationship evidence and diagnostics. Static matches do not establish runtime execution order or complete reachability. Use septum_symbol for declarations and septum_boundary for import policy. Example: {query:'POST /orders/{id}/pay',max_depth:5} or {query:'OrderController@pay'}.",
+      "Trace a cataloged static entrypoint (HTTP route, handler, job, CLI command, or event) to related nodes with evidence and diagnostics, updating the interactive Slice UI view. Static matches do not prove runtime reachability or order. Example: {query:'POST /orders/{id}/pay',max_depth:5}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -310,7 +327,7 @@ export const TOOL_CATALOG = [
     schema: BoundaryToolSchema,
     execute: (ctx, args, signal) => handleBoundaryTool(ctx.evaluator, ctx.config, args, ctx.repo, ctx.root),
     description:
-      "Validate proposed or staged imports against domain boundaries and circular-dependency rules. When to use: (1) scope='file' with proposed_imports BEFORE writing new import statements, (2) scope='staged' BEFORE git commit to catch cross-domain leaks, (3) scope='all' or 'domain' for codebase audits. When NOT to use: do NOT use to read source code or locate symbols. Status 'approved' confirms zero violations; 'rejected' requires refactoring. Example: {scope:'file',file_path:'src/order/service.ts',proposed_imports:['../billing/repo']}.",
+      "Validate imports against domain boundaries and circular-dependency rules. Scopes: 'file' (with proposed_imports before writing imports), 'staged' (before commit), 'working_tree' (uncommitted changes), 'domain', or 'all' (supports snapshot='save'|'diff'|'clear'). Do NOT use to read code or locate symbols. Example: {scope:'file',file_path:'src/order/service.ts',proposed_imports:['../billing/repo']}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -323,8 +340,7 @@ export const TOOL_CATALOG = [
         scope: {
           type: "string",
           enum: ["file", "staged", "working_tree", "all", "domain"],
-          default: "file",
-          description: "'file' evaluates proposed imports against domain policies; 'staged' audits git index changes; 'working_tree' (or 'changed') audits uncommitted staged, unstaged, and untracked changes; 'domain' checks a specific domain's violations; 'all' audits the entire workspace.",
+          description: "'file' evaluates proposed imports against domain policies; 'staged' audits git index changes; 'working_tree' (or 'changed') audits uncommitted staged, unstaged, and untracked changes; 'domain' checks a specific domain's violations; 'all' (default when no file/domain/staged is provided) audits the entire workspace.",
         },
         severity: {
           type: "string",

@@ -155,9 +155,9 @@ export function buildUnindexedCatalog(root: string, runtimeVersion: RuntimeVersi
     status: "NOT_INDEXED",
     total_domains: 0,
     runtime_version: runtimeVersion,
-    message: `Workspace '${root}' belum diinisialisasi. Register a domain or run septum init.`,
-    suggested_action: { tool: "septum_map", params: { action: "register", name: "core", root: "src", ingest_now: true } },
-    next: [{ tool: "septum_map", args: { action: "register", name: "core", root: "src", ingest_now: true } }],
+    message: `Workspace '${root}' is not initialized. Call septum_map({ action: 'register', domain: '<name>', root: '<path>' }) or run 'septum init'.`,
+    suggested_action: { tool: "septum_map", params: { action: "register", domain: "core", root: "src", ingest_now: true } },
+    next: [{ tool: "septum_map", args: { action: "register", domain: "core", root: "src", ingest_now: true } }],
   };
 }
 

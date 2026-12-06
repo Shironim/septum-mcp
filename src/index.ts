@@ -10,6 +10,7 @@ export * from "./core/boundary/evaluator.ts";
 export * from "./core/resolver/call-graph-tracer.ts";
 export * from "./core/resolver/vertical-slice-tracer.ts";
 export * from "./mcp/server.ts";
+export * from "./mcp/workspace-manager.ts";
 export * from "./cli/index.ts";
 export * from "./engine.ts";
 

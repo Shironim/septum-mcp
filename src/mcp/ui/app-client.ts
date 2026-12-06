@@ -14,6 +14,7 @@ interface WorkspaceViewState {
   map: AnyRecord | null;
   domainDetail: AnyRecord | null;
   slice: AnyRecord | null;
+  sliceQuery: string;
   boundary: AnyRecord | null;
   selectedDomains: Set<string>;
   selectedSliceNodes: Set<string>;
@@ -75,6 +76,7 @@ function createEmptyWorkspaceState(): WorkspaceViewState {
     map: null,
     domainDetail: null,
     slice: null,
+    sliceQuery: "",
     boundary: null,
     selectedDomains: new Set<string>(),
     selectedSliceNodes: new Set<string>(),
@@ -104,6 +106,7 @@ function registerWorkspace(root?: string): void {
     target.map ??= fallback.map;
     target.domainDetail ??= fallback.domainDetail;
     target.slice ??= fallback.slice;
+    target.sliceQuery ||= fallback.sliceQuery;
     target.boundary ??= fallback.boundary;
     workspaceStates.delete(DEFAULT_WORKSPACE_KEY);
   }
@@ -180,6 +183,9 @@ function ingestToolResult(result: AnyRecord, explicitWorkspace?: string) {
     currentTab = "map";
   } else if (kind === "slice") {
     wsState.slice = data;
+    if (typeof data.query === "string" && data.query.trim()) {
+      wsState.sliceQuery = data.query.trim();
+    }
     wsState.selectedSliceNodes.clear();
     currentTab = "slice";
   } else if (kind === "boundary") {
@@ -402,11 +408,44 @@ async function inspectDomain(domainName: string) {
   }
 }
 
+async function runSliceQuery(queryText: string, targetWorkspace = activeWorkspace) {
+  const trimmed = queryText.trim();
+  if (!trimmed) return;
+  const caps = app.getHostCapabilities();
+  if (!caps?.serverTools) return;
+  const wsState = getWorkspaceState(targetWorkspace);
+  wsState.sliceQuery = trimmed;
+  loading = true;
+  lastError = null;
+  render();
+  try {
+    const res = await app.callServerTool({
+      name: "septum_slice",
+      arguments: {
+        query: trimmed,
+        format: "json",
+        ...(targetWorkspace ? { workspace_path: targetWorkspace } : {}),
+      },
+    });
+    ingestToolResult(res as AnyRecord, targetWorkspace);
+  } catch (err: unknown) {
+    lastError = err instanceof Error ? err.message : String(err);
+  } finally {
+    loading = false;
+    render();
+  }
+}
+
 async function refreshActiveTab(targetWorkspace = activeWorkspace) {
   const caps = app.getHostCapabilities();
   if (!caps?.serverTools) return;
   if (currentTab === "slice") {
-    render();
+    const wsState = getWorkspaceState(targetWorkspace);
+    if (wsState.sliceQuery) {
+      await runSliceQuery(wsState.sliceQuery, targetWorkspace);
+    } else {
+      render();
+    }
     return;
   }
   loading = true;
@@ -449,7 +488,7 @@ function renderCoverageNotice(d: AnyRecord): string {
         <div><strong>Workspace Not Initialized</strong> — ${esc(d.message ?? "Septum has not indexed this workspace yet.")}</div>
         <ul>
           <li>Run <code>septum init</code> in the workspace terminal, or</li>
-          <li>Register a domain via <code>septum_map({ action: "register", name: "core", root: "src", ingest_now: true })</code>.</li>
+          <li>Register a domain via <code>septum_map({ action: "register", domain: "core", root: "src", ingest_now: true })</code>.</li>
         </ul>
         <div><button type="button" class="mini-btn" id="btn-fix-coverage">Ask AI to Initialize</button></div>
       </div>
@@ -602,14 +641,21 @@ function renderMap(wsState: WorkspaceViewState, canCallTools: boolean): string {
   `;
 }
 
-function renderSlice(wsState: WorkspaceViewState): string {
+function renderSlice(wsState: WorkspaceViewState, canCallTools: boolean): string {
   const s = wsState.slice;
+  const queryBar = canCallTools
+    ? `<form id="slice-query-form" class="prompt-form" style="margin-bottom:10px">
+         <input id="slice-query-input" class="prompt-input" type="text" placeholder="Route, controller@action, or CLI command (e.g. POST /orders, OrderController@pay)..." value="${esc(wsState.sliceQuery)}" />
+         <button type="submit" class="btn primary-btn" id="btn-run-slice">Trace Slice</button>
+       </form>`
+    : "";
   if (!s) {
-    return `<div class="empty">Run <code>septum_slice</code> to inspect an HTTP, GraphQL, or CLI execution chain.</div>`;
+    return `${queryBar}<div class="empty">Enter a route/handler above or call <code>septum_slice</code> to inspect an HTTP, GraphQL, or CLI execution chain.</div>`;
   }
   const ep = s.entrypoint;
   const chain: AnyRecord[] = s.chain ?? [];
   return `
+    ${queryBar}
     <div class="stats">
       <div class="stat"><span class="label">Status</span><span class="val">${esc(s.status ?? (s.found ? "success" : "not_found"))}</span></div>
       <div class="stat"><span class="label">Confidence</span><span class="val">${esc(s.confidence ?? "-")}</span></div>
@@ -748,7 +794,7 @@ function render() {
     currentTab === "map"
       ? renderMap(wsState, canCallTools)
       : currentTab === "slice"
-        ? renderSlice(wsState)
+        ? renderSlice(wsState, canCallTools)
         : renderBoundary(wsState);
 
   root.innerHTML = `
@@ -763,7 +809,7 @@ function render() {
           ${renderWorkspaceBadge()}
         </div>
         <div class="actions">
-          ${canCallTools && currentTab !== "slice" ? `<button class="btn" id="btn-refresh">Refresh</button>` : ""}
+          ${canCallTools && (currentTab !== "slice" || Boolean(wsState.sliceQuery)) ? `<button class="btn" id="btn-refresh">Refresh</button>` : ""}
         </div>
       </header>
       ${hasActivePayload ? renderAiBar(wsState, canMessage, canUpdateCtx) : ""}
@@ -837,6 +883,17 @@ function render() {
       const file = el.dataset.file;
       if (file) void openFileInPane(file);
     };
+  });
+
+  const sliceInput = document.getElementById("slice-query-input") as HTMLInputElement | null;
+  if (sliceInput) {
+    sliceInput.oninput = () => {
+      wsState.sliceQuery = sliceInput.value;
+    };
+  }
+  document.getElementById("slice-query-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void runSliceQuery(wsState.sliceQuery, activeWorkspace);
   });
 
   const promptInput = document.getElementById("ai-prompt-input") as HTMLInputElement | null;
