@@ -2,7 +2,7 @@
 
 > **Local codebase intelligence and architecture boundary guard for AI coding agents.**
 
-[![Version: 0.6.0](https://img.shields.io/badge/Version-0.6.0-blue)](package.json)
+[![Version: 0.7.0](https://img.shields.io/badge/Version-0.7.0-blue)](package.json)
 [![Runtime: Bun](https://img.shields.io/badge/Runtime-Bun-black?logo=bun)](https://bun.sh)
 [![Protocol: Model Context Protocol](https://img.shields.io/badge/Protocol-MCP-green)](https://modelcontextprotocol.io/)
 [![Database: SQLite WAL](https://img.shields.io/badge/Database-SQLite%20(bun:sqlite)-003B57?logo=sqlite)](https://sqlite.org/)
@@ -76,16 +76,15 @@ Initialization performs three steps:
 
 1. **Infers Project Structure:** Uses supported manifests and directory layouts to propose domain boundaries and dependency policies.
 2. **Indexes Supported Source:** Extracts declarations, imports, and static entrypoints into `.septum/septum.db`.
-3. **Scaffolds Agent Integrations:** Writes MCP configs, skills, and hook artifacts for supported clients:
-   - **Antigravity** (`.gemini/`)
+3. **Scaffolds Agent Integrations:** Writes MCP configs, skills, and hook/plugin artifacts for the 4 supported harnesses:
+   - **Antigravity** (`.agents/` skills, rules, hooks)
    - **Claude Code** (`.claude/`, `.mcp.json`, `CLAUDE.md`)
-   - **Codex** (`.codex/`)
-   - **Opencode** (`opencode/`, `opencode.json`)
-   - **.agents Standard** (`.agents/`, `AGENTS.md`)
+   - **Codex** (`.codex/` skills, hooks, `config.toml`)
+   - **OpenCode** (`.opencode/skills/`, `.opencode/plugins/septum.ts`, `opencode.json`)
 
 ### 2. Manual MCP Client Configuration (Optional)
 
-If your MCP client is not configured via `septum init`, add Septum to `.mcp.json` or `claude_desktop_config.json`:
+If your MCP client is not configured via `septum init`, add Septum to your harness MCP config (e.g. `.mcp.json` or `~/.gemini/antigravity/mcp_config.json`):
 
 ```json
 {
@@ -105,12 +104,15 @@ If your MCP client is not configured via `septum init`, add Septum to `.mcp.json
 
 | Command | Description |
 |---|---|
-| `septum init [--force]` | Scaffold agent integrations and build the initial symbol catalog. `--force` regenerates Septum-managed configs while preserving the existing database and user git hooks |
-| `septum sync [--json]` | Synchronize AST and update the symbol catalog in `.septum/septum.db` (full or incremental) |
-| `septum check [--strict] [--staged] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots |
+| `septum init [--yes] [--harness <list>] [--force]` | Scaffold agent integrations (4 harnesses) and build the initial symbol catalog. `--force` regenerates Septum-managed configs while preserving the existing database and user git hooks |
+| `septum sync [--prune-empty] [--json]` | Synchronize AST and update `.septum/septum.db` using `git-delta`, adaptive parallel Tree-sitter worker pool (`SEPTUM_DISABLE_WORKERS=1`), or full scan |
+| `septum classify <path> <label> [--note <text>] [--remove] [--json]` | Confirm and store (or remove) a label in SQLite for an unclassified non-domain folder |
+| `septum check [--strict] [--staged] [--domain <name>] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots |
 | `septum stats [workspace] [--json]` | Summarize recent MCP tool calls, error rates, and latency/size percentiles from `.septum/septum.log` |
-| `septum hook pre-write` | Reconstruct supported candidate edits from stdin and evaluate their imports (interception depends on client hook configuration) |
-| `septum serve` | Start the stdio Model Context Protocol (MCP) server |
+| `septum hook pre-write [--claude\|--codex\|--opencode\|--exit-code-2]` | Reconstruct supported candidate edits from stdin and evaluate their imports (interception depends on client hook configuration) |
+| `septum serve [--no-daemon]` | Start the MCP server (auto-attaches/spawns shared user daemon via `$XDG_RUNTIME_DIR/septum-mcp/daemon.sock` or `~/.septum/run/daemon.sock`; override via `SEPTUM_DAEMON_DIR`, or pass `--no-daemon` / `SEPTUM_NO_DAEMON=1`) |
+| `septum daemon status \| stop` | Inspect or stop the shared local Septum background daemon (`SEPTUM_DAEMON_DIR`, `SEPTUM_DAEMON_IDLE_MS`) |
+| `septum update [version] [--check] [--json]` | Update Septum to the latest (or specified) version across `standalone`, `bun-global`, or `npm-global` installations |
 
 ---
 

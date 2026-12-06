@@ -14,7 +14,7 @@ For a workspace that relied on the file or a custom database, run `septum init` 
 
 ## SQLite facts
 
-The database enables WAL, foreign keys, a 5-second busy timeout, `synchronous=NORMAL`, `temp_store=MEMORY` and a 16 MiB page cache (`cache_size=-16000`). Its principal stored facts include:
+The database enables WAL, foreign keys, a 15-second busy timeout (`BUSY_TIMEOUT_MS = 15000`), `PRAGMA mmap_size = 67108864` (64 MiB), `synchronous=NORMAL`, `temp_store=MEMORY` and a 16 MiB page cache (`cache_size=-16000`). Its principal stored facts include:
 
 | Table | Contents |
 | --- | --- |
@@ -34,7 +34,7 @@ The shared source inventory applies configured ignores, workspace containment an
 
 Ingestion is decomposed into three tracked stages (`scanAndPartitionWorkspace`, `computeSemanticRevisionState`, `verifyWorkspaceStability`): it scans the workspace once, partitions files across registered domains in a single longest-prefix pass, extracts declarations/imports (using native Tree-Sitter `descendantsOfType` import queries for Python/TypeScript, zero-copy `content.slice` declaration headers across language extractors, and the TypeScript compiler AST fallback when `tree-sitter-wasms` hits `syntax_recovery` on valid modern TS/TSX), populates/backfills `dependencies.resolved_target_file` for resolved internal and aliased imports via `ImportResolver` (in both `runSync` and JIT `ingestFile`), and publishes the slice catalog. Post-sync verification compares the final file inventory against `initialStats` and re-`statSync`s only the files actually parsed during the sync pass (`ingestedFullPaths`). Semantic adapters can inspect eligible source outside domain roots. Duplicate physical roots are rejected; nested roots are supported by ownership resolution.
 
-Warm synchronization can skip parsing after metadata and content verification agree. Verification/rebuild options read content. Changed source is stored in bounded transactions after verifying file metadata (`size`, `mtimeMs`, `ctimeMs`, `ino`) and re-hashing only when metadata changed. Bulk rebuilds on repositories with 500 or more files automatically widen commit batches to 250 files / 4 MiB. One retry is allowed for the supported “source changed during synchronization” condition. `init` displays four sequential stage milestones (`Scanning files`, `Parsing code`, `Resolving refs & domains`, `Linking entrypoints & slices`) without inline timings; detailed per-stage timings (`scan_ms`, `parse_ms`, `commit_ms`, `slice_ms`) are written to `.septum/septum.log`.
+Warm synchronization supports **$O(\Delta F)$ `git-delta` incremental sync** (via `last_synced_git_sha` and `last_synced_dirty_paths`, auto-falling back when config manifests change or `ΔF > 2000`) and skips parsing when `(size, mtimeMs, ctimeMs, ino)` and content hashes match. For large repositories (`>= 200` parsed files), an **adaptive parallel Bun Worker pool** (`parse-pool.ts`, up to 4 workers in chunks of 64, disable via `SEPTUM_DISABLE_WORKERS=1`) runs AST parsing concurrently and widens worker commit batch windows (`500` files). Staging audits (`scope='staged'`) use an in-memory `VirtualTreeOverlay` rather than temporary disk trees. One retry is allowed for the supported “source changed during synchronization” condition. `init` displays four sequential stage milestones (`Scanning files`, `Parsing code`, `Resolving refs & domains`, `Linking entrypoints & slices`) without inline timings; detailed per-stage timings (`scan_ms`, `parse_ms`, `commit_ms`, `slice_ms`) are written to `.septum/septum.log`.
 
 Synchronization records `running`, then `complete` or `error`, with error metadata. Earlier committed batches can remain after a later failure; there is no workspace-wide rollback guarantee. Oversized or unsupported files are recorded and constrain downstream analysis.
 
@@ -46,7 +46,9 @@ Supported manifest/project changes also trigger watcher reconciliation and are i
 
 Workspace resolution uses explicit `workspace_path`, supported environment roots, file hints and known/fallback roots. The manager rejects unsuitable roots such as the filesystem root, home directory and known app-host locations. Multi-project callers should supply explicit workspace paths.
 
-Contexts hold database, repository, parser pipeline, resolver, watcher and per-workspace `ReadWriteWorkQueue` state. Leases prevent eviction during active use. Each workspace's `ReadWriteWorkQueue` allows concurrent read-only tool requests (`runRead`) when no writer is active or queued, while serializing mutations (`runWrite` for initialization, watcher flushes, domain registration and dirty slice-catalog rebuilds) with FIFO fairness and a global server cap (`RESOURCE_LIMITS.maxQueuePending = 50`). Watchers coalesce events, periodically verify content, rebuild the slice catalog directly when single-file ingestion marks `slices_dirty` (avoiding a full workspace rescan), and fall back to polling when watch resources are exhausted. Query dispatch awaits readiness and flushes pending work, then reloads effective policy and checks ownership in the workspace queue immediately before executing the tool.
+Contexts hold database, repository, parser pipeline, resolver, watcher and per-workspace `ReadWriteWorkQueue` state. Leases prevent eviction during active use. Each workspace's `ReadWriteWorkQueue` allows concurrent read-only tool requests (`runRead`) when no writer is active or queued, while serializing mutations (`runWrite`) with FIFO fairness and a global server cap (`RESOURCE_LIMITS.maxQueuePending = 50`). Watchers coalesce events, periodically verify content, rebuild the slice catalog directly when single-file ingestion marks `slices_dirty`, automatically switch to `git_index` mode on massive repositories (`> 2000` watched directories, watching `.git/index` + `HEAD` + `COMMIT_EDITMSG` instead of thousands of source subdirs), and fall back to polling when watch resources are exhausted. Query dispatch awaits readiness and flushes pending work, then reloads effective policy and checks ownership in the workspace queue immediately before executing the tool.
+
+When running via `septum serve`, a shared per-user daemon (`$XDG_RUNTIME_DIR/septum-mcp/daemon.sock` or `~/.septum/run/daemon.sock`, overridable via `SEPTUM_DAEMON_DIR`, log at `~/.septum/daemon.log`, idle timeout 15 minutes via `SEPTUM_DAEMON_IDLE_MS`) multiplexes up to 12 cached workspaces across parallel AI sessions while keeping each workspace's `.septum/septum.db` strictly isolated (disable with `--no-daemon` or `SEPTUM_NO_DAEMON=1`; manage via `septum daemon status|stop`).
 
 Tool calls that provide an MCP progress token receive notifications for preparation, index freshness checks, and execution. A cancelled request can stop waiting for shared initialization or reconciliation. The workspace retains ownership of that work until it settles or the workspace closes.
 
@@ -54,7 +56,7 @@ The initial workspace comes from `SEPTUM_WORKSPACE_ROOT`, then `WORKSPACE_ROOT`,
 
 | Current resource setting | Value |
 | --- | --- |
-| Cached workspaces | 4 |
+| Cached workspaces | 12 |
 | Idle expiry | 10 minutes |
 | Watch budget | 8,192 |
 | Pending watcher paths | 1,000 |

@@ -1,6 +1,6 @@
 # Septum MCP: implemented features
 
-This directory documents implemented behavior, tool contracts, and known limitations for version `0.6.0` ([package.json](../../package.json)). Installed binaries or running MCP processes may differ if built from another revision.
+This directory documents implemented behavior, tool contracts, and known limitations for version `0.7.0` ([package.json](../../package.json)). Installed binaries or running MCP processes may differ if built from another revision.
 
 Septum indexes selected source declarations, imports, domain ownership and static entrypoints in SQLite. The stdio server exposes five MCP tools (four analysis tools plus the `septum_app` UI entrypoint), five resources (plus one domain resource template) and five workflow prompts. CLI commands initialize and synchronize the index, summarize telemetry, audit boundaries and run hooks. The index describes static source evidence.
 
@@ -24,13 +24,15 @@ Septum indexes selected source declarations, imports, domain ownership and stati
 
 | CLI command | Implemented behavior |
 | --- | --- |
-| `init` | Discover/configure the workspace, scaffold selected integrations and synchronize the index; `--force` regenerates Septum-owned artifacts |
-| `sync` | Synchronize source and static slice catalog; supports `--prune-empty` (remove empty domains) and `--json` |
+| `init` | Discover/configure the workspace, scaffold selected integrations (`--yes`, `--harness <list>` for `antigravity|claude|codex|opencode|all`) and synchronize the index; `--force` regenerates Septum-owned artifacts |
+| `sync` | Synchronize source (`git-delta`, adaptive parallel parse pool, or full scan) and static slice catalog; supports `--prune-empty` and `--json` |
 | `classify <path> <label>` | Confirm and store a label in SQLite for an unclassified non-domain folder; supports `--note`, `--remove` and `--json` |
 | `stats [workspace]` | Summarize recent MCP tool logs with optional `--json` output |
-| `check` | Synchronize and audit boundaries; supports `--strict`, `--staged`, `--baseline`, `--save-baseline`, `--clear-baseline`, `--force` (with `--save-baseline`) and `--json` |
-| `serve` | Start the stdio MCP server |
-| `hook pre-write` | Read a supported JSON edit payload from stdin and evaluate candidate imports |
+| `check` | Synchronize and audit boundaries; supports `--strict`, `--staged`, `--domain <name>`, `--baseline`, `--save-baseline`, `--clear-baseline`, `--force` (with `--save-baseline`) and `--json` |
+| `serve` | Start MCP server (auto-attaches/spawns shared user daemon via `$XDG_RUNTIME_DIR/septum-mcp/daemon.sock` or `~/.septum/run/daemon.sock`, or pass `--no-daemon` / `SEPTUM_NO_DAEMON=1`) |
+| `daemon <status\|stop>` | Inspect or stop the shared local Septum background daemon (`SEPTUM_DAEMON_DIR`, `SEPTUM_DAEMON_IDLE_MS`) |
+| `update [version]` | Update Septum (`standalone`, `bun-global`, or `npm-global`; `--check`, `--json`) |
+| `hook pre-write` | Read a supported JSON edit payload from stdin and evaluate candidate imports (`--claude`, `--codex`, `--opencode`, `--exit-code-2`) |
 | `help`, `version` | Show CLI information; no command also shows help |
 
 The package script named `ingest` invokes `sync`; `ingest` is not a CLI subcommand. Canonical MCP names are `septum_map`, `septum_symbol`, `septum_slice`, `septum_boundary` and `septum_app`. Argument normalizers accept aliases, but examples here use canonical inputs.

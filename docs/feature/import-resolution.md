@@ -1,6 +1,6 @@
 # Static import resolution
 
-`ImportResolver` maps an extracted import to local files/packages, a declared external dependency, a workspace-contained static asset, or an explicit uncertainty via `LANGUAGE_STRATEGIES` dispatch (`src/core/resolver/languages/`). Resolver revision `6` adds static asset classification (`status: "asset"`) and extracts PHP (`languages/php.ts`) and TypeScript/JavaScript (`languages/typescript.ts`) into dedicated strategy modules alongside Python, Go, Ruby, Rust, Java, and C#.
+`ImportResolver` maps an extracted import to local files/packages, a declared external dependency, a workspace-contained static asset, or an explicit uncertainty via `LANGUAGE_STRATEGIES` dispatch (`src/core/resolver/languages/`). Resolver revision `7` adds Nuxt 4 / Nitro framework-aware resolution on top of static asset classification (`status: "asset"`) and dedicated language strategy modules (`languages/typescript.ts`, `languages/php.ts`, Python, Go, Ruby, Rust, Java, and C#).
 
 ## Shared contract
 
@@ -27,7 +27,13 @@ TypeScript and JavaScript resolution handles relative imports, selected TypeScri
 
 ## Manifest ownership and freshness
 
-For TypeScript and JavaScript, the nearest `tsconfig.json` supplies compiler options. Explicit `extends` can bring in parent options. A nearer empty config leaves root aliases out of scope unless it inherits them. If package lookup also finds no declaration, the import stays `unresolved` with reason `package_not_declared`.
+For TypeScript and JavaScript, the nearest `tsconfig.json` supplies compiler options. Explicit `extends` and project `references` (such as Nuxt's `.nuxt/tsconfig.*.json`) can bring in parent or referenced path options. A nearer empty config leaves root aliases out of scope unless it inherits them. If package lookup also finds no declaration, the import stays `unresolved` with reason `package_not_declared`.
+
+For Nuxt 4 and Nitro projects (detected via `nuxt` / `nitropack` / `nitro` in ancestor `package.json`, `.nuxt/`, or `nuxt.config.*` / `nitro.config.*`), `languages/typescript.ts` applies framework-aware resolution across both `working_tree` and Git `staged` snapshots (where `.nuxt/` and `node_modules/` are typically absent):
+- `tsconfig` `paths` targeting `.nuxt/*` resolve as `external` (`nuxt_virtual_module`), and `paths` pointing into `node_modules/*` resolve as `external` (`tsconfig_paths_external`) when inside a Nuxt workspace or when resolution does not select a single file (preventing `.js` + `.d.ts` ambiguity or missing staged `node_modules` false positives).
+- `#shared/*` resolves to `<nearestPkgDir>/shared/*` (`nuxt_shared_alias`), while Nuxt/Nitro virtual modules (`#imports`, `#app`, `#components`, `#build`, `#internal`, `#head`, `#nitro`, `#nitro-internal-*`, etc.) resolve as `external` (`nuxt_virtual_module`).
+- `~/` and `@/` fall back to `<nearestPkgDir>/app/*` and `<nearestPkgDir>/*` (`nuxt_alias_fallback`), and `~~/` / `@@/` fall back to `<nearestPkgDir>/*` (`nuxt_root_alias_fallback`).
+- Known transitive Nuxt/Nitro runtime dependencies in `NUXT_NITRO_RUNTIME_PACKAGES` (for example `h3`, `ofetch`, `ufo`, `defu`, `nitropack`, `vue`, `vue-router`, `unstorage`, `@nuxt/schema`) resolve as `external` (`nuxt_nitro_runtime_dependency`) in Nuxt/Nitro projects even when not directly listed in `package.json`, while non-Nuxt/Nitro projects continue to report undeclared packages as `unresolved` (`package_not_declared`).
 
 Python selects the nearest directory containing a supported manifest or lockfile. That owner supplies external dependency declarations; a nested application does not inherit unrelated root dependencies. Explicit registered roots can still contribute local source candidates. Mapping distributions such as PyJWT to `jwt` is separate from reading a lockfile's transitive package list.
 

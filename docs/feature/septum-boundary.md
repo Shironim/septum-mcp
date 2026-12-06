@@ -69,7 +69,7 @@ For legacy repositories with pre-existing boundary violations or circular depend
 
 ## CLI behavior differs from MCP
 
-`septum check` loads policy, synchronizes with content verification, and audits the workspace (`--staged` uses the frozen-index auditor; `--strict` overrides enforcement for that invocation; `--save-baseline` / `--baseline` / `--clear-baseline` manage and diff baseline snapshots; `--force` permits saving a partial baseline despite incomplete resolution; `--json` selects structured reporting). Default enforcement is `warn`.
+`septum check` loads policy, synchronizes with content verification, and audits the workspace (`--staged` uses the frozen-index auditor; `--domain <name>` filters to one registered domain; `--strict` overrides enforcement for that invocation; `--save-baseline` / `--baseline` / `--clear-baseline` manage and diff baseline snapshots; `--force` permits saving a partial baseline despite incomplete resolution; `--json` selects structured reporting). Default enforcement is `warn`.
 
 Enforcement differs by entry point:
 

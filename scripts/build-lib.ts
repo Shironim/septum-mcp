@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -18,6 +18,11 @@ function runOrThrow(cmd: string[], label: string): void {
 
 mkdirSync(distDir, { recursive: true });
 rmSync(resolve(distDir, "types"), { recursive: true, force: true });
+for (const entry of readdirSync(distDir)) {
+  if (/\.(?:js|d\.ts|html|wasm)$/.test(entry)) {
+    rmSync(resolve(distDir, entry), { force: true });
+  }
+}
 
 // 1. Rebuild embedded MCP App HTML so runtime UI reflects current version
 runOrThrow(["bun", "run", "scripts/build-mcp-app.ts"], "build:ui");
@@ -39,7 +44,23 @@ if (!libBuild.success) {
   process.exit(1);
 }
 
-// 3. Bundle CLI entrypoint (dist/septum.js)
+// 3. Bundle CLI entrypoint (dist/septum.js) and parse worker (dist/parse-worker.js)
+const workerBuild = await Bun.build({
+  entrypoints: [resolve(root, "src/core/ingestion/parse-worker.ts")],
+  outdir: distDir,
+  target: "bun",
+  format: "esm",
+  naming: {
+    entry: "parse-worker.[ext]",
+    chunk: "chunk-[hash].[ext]",
+    asset: "[name]-[hash].[ext]",
+  },
+});
+if (!workerBuild.success) {
+  for (const log of workerBuild.logs) console.error(log);
+  process.exit(1);
+}
+
 const cliBuild = await Bun.build({
   entrypoints: [resolve(root, "bin/septum.ts")],
   outdir: distDir,
