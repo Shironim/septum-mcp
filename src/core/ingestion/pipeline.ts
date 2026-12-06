@@ -16,6 +16,8 @@ import { detectArchetype } from "../parser/extractors/base.ts";
 import { TopologyDetector } from "../discovery/topology-detector.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
+import { DEFAULT_PARALLEL_PARSE_THRESHOLD, parseFilesInWorkerPool } from "./parse-pool.ts";
+import { captureSeptumGitBaseline, resolveSeptumGitDelta } from "./git-delta.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
 import { SyncConflictError } from "../errors.ts";
 import { computeContentHash } from "./hasher.ts";
@@ -83,11 +85,12 @@ export class IngestionPipeline {
     } = {}
   ): Promise<IngestionMetrics> {
     const workspaceRoot = this.resolveWorkspaceRoot(config, Object.values(config.domains)[0]?.root ?? ".");
+    const prevSyncComplete = this.repo.getMeta("sync_state") === "complete";
     this.repo.setMeta("workspace_root", workspaceRoot);
     this.repo.setMeta("settings_json", JSON.stringify(config.settings));
     this.repo.setMeta("resolver_revision", RESOLVER_REVISION);
     this.repo.setMeta("sync_state", "running");
-    const work = { parserInvocations: 0 };
+    const work = { parserInvocations: 0, prevSyncComplete };
     try {
       let result: IngestionMetrics | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -147,7 +150,7 @@ export class IngestionPipeline {
       signal?: AbortSignal;
       onProgress?: (info: IngestionProgressEvent) => void;
     },
-    work: { parserInvocations: number }
+    work: { parserInvocations: number; prevSyncComplete: boolean }
   ): Promise<IngestionMetrics> {
     const startTime = performance.now();
     let parseMs = 0;
@@ -192,6 +195,12 @@ export class IngestionPipeline {
       }
     }
     this.ensureParserFingerprint(options.rebuild);
+    const configDigest = computeContentHash(JSON.stringify(config));
+    const deltaMetrics = await this.tryRunDeltaSync(config, projectRoot, domainNames, configDigest, options, work, startTime);
+    if (deltaMetrics) {
+      return deltaMetrics;
+    }
+
     const {
       initialScan,
       initialStats,
@@ -337,6 +346,110 @@ export class IngestionPipeline {
         batchBytes = 0;
       };
 
+      const pendingParseCandidates: Array<{
+        fullPath: string;
+        relPath: string;
+        content: string;
+        currentHash: string;
+        lineCount: number;
+        archetype: ReturnType<typeof detectArchetype>;
+        mtimeMs: number;
+        ctimeMs: number;
+        sizeBytes: number;
+        ino: number;
+        existingFile?: import("../../types/index.ts").FileRecord;
+      }> = [];
+      let candidateBytes = 0;
+      const useWorkerBatchWindow = collectedFiles.length >= DEFAULT_PARALLEL_PARSE_THRESHOLD;
+      const workerBatchFilesLimit = useWorkerBatchWindow ? Math.max(batchFilesLimit, 500) : batchFilesLimit;
+      const workerBatchBytesLimit = useWorkerBatchWindow ? Math.max(batchBytesLimit, 8 * 1024 * 1024) : batchBytesLimit;
+
+      const handleParsedResult = (
+        c: (typeof pendingParseCandidates)[number],
+        ast: ParsedFileAST
+      ) => {
+        if (ast.status === "unsupported" || ast.status === "degraded") {
+          unsupportedFiles.push(c.relPath);
+          if (c.existingFile) removedFiles++;
+          this.repo.deleteFileByPath(c.relPath);
+          this.repo.setMeta("slices_dirty", "1");
+          if (ast.status === "degraded") {
+            SeptumTelemetry.recordSystemEvent({
+              level: "WARN",
+              component: "ingestion",
+              event: "parser_degraded_isolated",
+              fields: {
+                file: c.relPath,
+                diagnostics: ast.diagnostics?.map(d => `${d.code}: ${d.message}`).join("; ").slice(0, 200),
+              },
+              workspaceRoot: projectRoot,
+              emitStderr: false,
+            });
+          }
+          return;
+        }
+
+        filesUpdated++;
+        updatedRelPaths.add(c.relPath);
+        batchBytes += c.sizeBytes;
+        pendingUpdates.push({
+          fullPath: c.fullPath,
+          relPath: c.relPath,
+          contentHash: c.currentHash,
+          lineCount: c.lineCount,
+          archetype: c.archetype,
+          mtimeMs: c.mtimeMs,
+          ctimeMs: c.ctimeMs,
+          sizeBytes: c.sizeBytes,
+          ino: c.ino,
+          ast,
+        });
+      };
+
+      const flushParseCandidates = async () => {
+        if (pendingParseCandidates.length === 0) return;
+        options.signal?.throwIfAborted();
+        const parseStart = performance.now();
+        let asts: ParsedFileAST[] | undefined;
+
+        if (pendingParseCandidates.length >= DEFAULT_PARALLEL_PARSE_THRESHOLD) {
+          const poolRes = await parseFilesInWorkerPool({
+            items: pendingParseCandidates.map((c, index) => ({
+              index,
+              fullPath: c.fullPath,
+              relPath: c.relPath,
+              content: c.content,
+              archetype: c.archetype,
+            })),
+            signal: options.signal,
+          });
+          if (poolRes) {
+            asts = poolRes.results.map(r => r.ast);
+          }
+        }
+
+        if (!asts) {
+          asts = new Array(pendingParseCandidates.length);
+          for (let i = 0; i < pendingParseCandidates.length; i++) {
+            options.signal?.throwIfAborted();
+            const c = pendingParseCandidates[i]!;
+            asts[i] = await this.parserEngine.parseFile(c.fullPath, c.content);
+          }
+        }
+        parseMs += performance.now() - parseStart;
+
+        for (let i = 0; i < pendingParseCandidates.length; i++) {
+          const c = pendingParseCandidates[i]!;
+          work.parserInvocations++;
+          handleParsedResult(c, asts[i]!);
+          if (pendingUpdates.length >= batchFilesLimit || (batchBytes >= batchBytesLimit && pendingUpdates.length > 0)) {
+            commitBatch();
+          }
+        }
+        pendingParseCandidates.length = 0;
+        candidateBytes = 0;
+      };
+
       for (const { fullPath, relPath } of collectedFiles) {
         options.signal?.throwIfAborted();
         if (pendingMetadataUpdates.length >= batchFilesLimit) commitBatch();
@@ -379,7 +492,11 @@ export class IngestionPipeline {
           filesSkipped++;
           continue;
         }
-        if (pendingUpdates.length >= batchFilesLimit || (batchBytes + sizeBytes > batchBytesLimit && pendingUpdates.length > 0)) { commitBatch(); await new Promise<void>(done => setTimeout(done, 0)); options.signal?.throwIfAborted(); }
+        if (pendingParseCandidates.length >= workerBatchFilesLimit || (candidateBytes + sizeBytes > workerBatchBytesLimit && pendingParseCandidates.length > 0)) {
+          await flushParseCandidates();
+          await new Promise<void>(done => setTimeout(done, 0));
+          options.signal?.throwIfAborted();
+        }
         let content: string;
         try { content = readSourceFile(fullPath); }
         catch (error) {
@@ -408,48 +525,23 @@ export class IngestionPipeline {
 
         const lineCount = countLines(content);
         ingestedFullPaths.add(fullPath);
-        work.parserInvocations++;
-        const parseStart = performance.now();
-        const ast = await this.parserEngine.parseFile(fullPath, content);
-        parseMs += performance.now() - parseStart;
-        if (ast.status === "unsupported" || ast.status === "degraded") {
-          unsupportedFiles.push(relPath);
-          if (existingFile) removedFiles++;
-          this.repo.deleteFileByPath(relPath);
-          this.repo.setMeta("slices_dirty", "1");
-          if (ast.status === "degraded") {
-            SeptumTelemetry.recordSystemEvent({
-              level: "WARN",
-              component: "ingestion",
-              event: "parser_degraded_isolated",
-              fields: {
-                file: relPath,
-                diagnostics: ast.diagnostics?.map(d => `${d.code}: ${d.message}`).join("; ").slice(0, 200),
-              },
-              workspaceRoot: projectRoot,
-              emitStderr: false,
-            });
-          }
-          continue;
-        }
-
-        filesUpdated++;
-        updatedRelPaths.add(relPath);
-        batchBytes += sizeBytes;
-        pendingUpdates.push({
+        candidateBytes += sizeBytes;
+        pendingParseCandidates.push({
           fullPath,
           relPath,
-          contentHash: currentHash,
+          content,
+          currentHash,
           lineCount,
           archetype,
           mtimeMs,
           ctimeMs: stat.ctimeMs,
           sizeBytes,
           ino: stat.ino,
-          ast,
+          existingFile,
         });
       }
 
+      await flushParseCandidates();
       commitBatch();
       this.repo.runInTransaction(() => {
         // State Reconciliation: Prune deleted files from DB using domain-bucketed existingFilesByDomain
@@ -540,6 +632,7 @@ export class IngestionPipeline {
     const nextSkipped = JSON.stringify([...new Map(skippedFiles.map(file => [file.path, file])).values()]);
     const nextUncovered = JSON.stringify(uncoveredFiles);
     const prevRevision = this.repo.getWorkspaceRevision();
+    const gitBaseline = captureSeptumGitBaseline(projectRoot);
     const diagnosticsChanged =
       (this.repo.getMeta("unsupported_files") || "[]") !== nextUnsupported ||
       (this.repo.getMeta("skipped_files") || "[]") !== nextSkipped ||
@@ -558,6 +651,14 @@ export class IngestionPipeline {
       this.repo.setMeta("uncovered_files", nextUncovered);
       this.repo.setMeta("resolved_targets_ready", "1");
       this.repo.setMeta("resolved_targets_revision", RESOLVER_REVISION);
+      this.repo.setMeta("config_digest", configDigest);
+      if (gitBaseline) {
+        this.repo.setMeta("last_synced_git_sha", gitBaseline.headSha);
+        this.repo.setMeta("last_synced_dirty_paths", JSON.stringify(gitBaseline.dirtyRelPaths));
+      } else {
+        this.repo.setMeta("last_synced_git_sha", "");
+        this.repo.setMeta("last_synced_dirty_paths", "[]");
+      }
       if (prevRevision === 0 || filesUpdated > 0 || removedFiles > 0 || prunedDomains.length > 0 || updatedTargetsCount > 0 || slicesRebuilt || diagnosticsChanged || options.rebuild) {
         this.repo.bumpWorkspaceRevision();
       }
@@ -586,6 +687,354 @@ export class IngestionPipeline {
 
   public autoDiscoverDomains(projectRoot: string): Record<string, import("../../types/index.ts").DomainConfig> {
     return TopologyDetector.detect(projectRoot).domains;
+  }
+
+  private assignDomainPrefixMap(
+    config: ValidatedSeptumConfig,
+    projectRoot: string,
+    domainNames: string[]
+  ): Map<string, string> | null {
+    const prefixToDomain = new Map<string, string>();
+    for (const domainName of domainNames) {
+      const domainCfg = config.domains[domainName];
+      const wsRoot = this.resolveWorkspaceRoot(config, domainCfg.root);
+      if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot)) return null;
+      const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(/\\/g, "/");
+      prefixToDomain.set(relPrefix, domainName);
+    }
+    return prefixToDomain;
+  }
+
+  private lookupOwningDomain(relPath: string, prefixToDomain: ReadonlyMap<string, string>): string | undefined {
+    let owner = prefixToDomain.get(relPath);
+    if (owner) return owner;
+    let dir = relPath;
+    while (true) {
+      const slash = dir.lastIndexOf("/");
+      if (slash === -1) return prefixToDomain.get("");
+      dir = dir.slice(0, slash);
+      owner = prefixToDomain.get(dir);
+      if (owner) return owner;
+    }
+  }
+
+  private async tryRunDeltaSync(
+    config: ValidatedSeptumConfig,
+    projectRoot: string,
+    domainNames: string[],
+    configDigest: string,
+    options: { verifyContent?: boolean; rebuild?: boolean; pruneEmpty?: boolean; signal?: AbortSignal; onProgress?: (info: IngestionProgressEvent) => void },
+    work: { parserInvocations: number; prevSyncComplete: boolean },
+    startTime: number
+  ): Promise<IngestionMetrics | null> {
+    if (options.rebuild || options.verifyContent || options.pruneEmpty) return null;
+    if (!work.prevSyncComplete) return null;
+    if (this.repo.getWorkspaceRevision() === 0) return null;
+    if (this.repo.getMeta("resolved_targets_ready") !== "1") return null;
+    if (this.repo.getMeta("resolved_targets_revision") !== RESOLVER_REVISION) return null;
+    if (this.repo.getMeta("config_digest") !== configDigest) return null;
+    if (this.repo.getMeta("parser_revision") !== PARSER_FINGERPRINT) return null;
+
+    const prefixToDomain = this.assignDomainPrefixMap(config, projectRoot, domainNames);
+    if (!prefixToDomain) return null;
+
+    let prevDirty: string[] = [];
+    try {
+      const parsed = JSON.parse(this.repo.getMeta("last_synced_dirty_paths") || "[]");
+      if (Array.isArray(parsed)) prevDirty = parsed.filter((p): p is string => typeof p === "string");
+    } catch {
+      prevDirty = [];
+    }
+
+    const delta = resolveSeptumGitDelta(projectRoot, this.repo.getMeta("last_synced_git_sha"), prevDirty);
+    if (!delta.ok) return null;
+
+    // If any newly added/changed eligible source file falls outside known domains, fall back to full sync so uncovered_files stays exact.
+    const ignorePatterns = config.settings.ignore_patterns;
+    const relevantChanged: Array<{ relPath: string; fullPath: string; domainName: string }> = [];
+    for (const rawRel of delta.changedRelPaths) {
+      const relPath = rawRel.replace(/\\/g, "/");
+      if (shouldIgnoreSourcePath(relPath, ignorePatterns)) continue;
+      if (!this.isSourceFile(relPath)) continue;
+      const domainName = this.lookupOwningDomain(relPath, prefixToDomain);
+      if (!domainName) return null;
+      relevantChanged.push({ relPath, fullPath: resolve(projectRoot, relPath), domainName });
+    }
+
+    const relevantDeleted = delta.deletedRelPaths.map((p) => p.replace(/\\/g, "/"));
+    const uncoveredSet = new Set<string>(JSON.parse(this.repo.getMeta("uncovered_files") || "[]"));
+    for (const delPath of relevantDeleted) {
+      if (uncoveredSet.has(delPath)) return null;
+    }
+
+    const scanMs = performance.now() - startTime;
+    options.onProgress?.({ phase: "scanning", status: "start", total: relevantChanged.length });
+    options.onProgress?.({ phase: "scanning", status: "done", total: relevantChanged.length });
+
+    let parseMs = 0;
+    let commitMs = 0;
+    let sliceMs = 0;
+    let filesScanned = relevantChanged.length;
+    let filesUpdated = 0;
+    let filesSkipped = 0;
+    let removedFiles = 0;
+    let symbolsIndexed = 0;
+    let dependenciesIndexed = 0;
+
+    const unsupportedSet = new Set<string>(JSON.parse(this.repo.getMeta("unsupported_files") || "[]"));
+    const skippedMap = new Map<string, SkippedSourceFile>(
+      (JSON.parse(this.repo.getMeta("skipped_files") || "[]") as SkippedSourceFile[]).map((s) => [s.path, s])
+    );
+
+    const domainIdByName = new Map<string, number>();
+    for (const domainName of domainNames) {
+      domainIdByName.set(domainName, this.repo.upsertDomain(domainName, config.domains[domainName]!));
+    }
+
+    const existingFilesMap = new Map<string, import("../../types/index.ts").FileRecord>();
+    for (const f of this.repo.getAllFiles()) existingFilesMap.set(f.path, f);
+
+    const updatedRelPaths = new Set<string>();
+    const parseCandidates: Array<{
+      fullPath: string;
+      relPath: string;
+      domainId: number;
+      content: string;
+      currentHash: string;
+      lineCount: number;
+      archetype: ReturnType<typeof detectArchetype>;
+      mtimeMs: number;
+      ctimeMs: number;
+      sizeBytes: number;
+      ino: number;
+    }> = [];
+    const metadataUpdates: Array<{
+      domainId: number;
+      file: import("../../types/index.ts").FileRecord;
+      archetype: ReturnType<typeof detectArchetype>;
+      mtimeMs: number;
+      sizeBytes: number;
+    }> = [];
+    const removedInDelta: string[] = [];
+
+    for (const entry of relevantChanged) {
+      options.signal?.throwIfAborted();
+      let stat: Stats;
+      try {
+        stat = statSync(entry.fullPath);
+        if (!stat.isFile()) {
+          if (existingFilesMap.has(entry.relPath)) removedInDelta.push(entry.relPath);
+          continue;
+        }
+      } catch (err: any) {
+        if (err?.code === "ENOENT") {
+          if (existingFilesMap.has(entry.relPath)) removedInDelta.push(entry.relPath);
+          continue;
+        }
+        throw err;
+      }
+
+      const existingFile = existingFilesMap.get(entry.relPath);
+      const domainId = domainIdByName.get(entry.domainName)!;
+      const domainCfg = config.domains[entry.domainName]!;
+      const archetype = detectArchetype(entry.relPath, domainCfg.archetypes ?? {});
+
+      if (stat.size > RESOURCE_LIMITS.sourceBytes) {
+        skippedMap.set(entry.relPath, { path: entry.relPath, reason: "file_too_large" });
+        if (existingFile) removedInDelta.push(entry.relPath);
+        continue;
+      }
+      skippedMap.delete(entry.relPath);
+
+      let content: string;
+      try {
+        content = readSourceFile(entry.fullPath);
+      } catch (err) {
+        if (err instanceof SourceFileLimitError) {
+          skippedMap.set(entry.relPath, { path: entry.relPath, reason: "file_too_large" });
+          if (existingFile) removedInDelta.push(entry.relPath);
+          continue;
+        }
+        throw err;
+      }
+
+      const currentHash = computeContentHash(content);
+      this.verifiedFiles.set(entry.relPath, { ctime: stat.ctimeMs, hash: currentHash });
+
+      if (existingFile && existingFile.domain_id === domainId && existingFile.content_hash === currentHash) {
+        if (existingFile.mtime_ms !== stat.mtimeMs || existingFile.size_bytes !== stat.size || existingFile.archetype !== archetype) {
+          metadataUpdates.push({ domainId, file: existingFile, archetype, mtimeMs: stat.mtimeMs, sizeBytes: stat.size });
+        }
+        filesSkipped++;
+        continue;
+      }
+
+      parseCandidates.push({
+        fullPath: entry.fullPath,
+        relPath: entry.relPath,
+        domainId,
+        content,
+        currentHash,
+        lineCount: countLines(content),
+        archetype,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        sizeBytes: stat.size,
+        ino: stat.ino,
+      });
+    }
+
+    for (const delRel of relevantDeleted) {
+      skippedMap.delete(delRel);
+      unsupportedSet.delete(delRel);
+      if (existingFilesMap.has(delRel)) removedInDelta.push(delRel);
+    }
+
+    if (parseCandidates.length > 0) {
+      const parseStart = performance.now();
+      let asts: ParsedFileAST[] | undefined;
+      if (parseCandidates.length >= DEFAULT_PARALLEL_PARSE_THRESHOLD) {
+        const poolRes = await parseFilesInWorkerPool({
+          items: parseCandidates.map((c, index) => ({
+            index,
+            fullPath: c.fullPath,
+            relPath: c.relPath,
+            content: c.content,
+            archetype: c.archetype,
+          })),
+          signal: options.signal,
+        });
+        if (poolRes) asts = poolRes.results.map((r) => r.ast);
+      }
+      if (!asts) {
+        asts = new Array(parseCandidates.length);
+        for (let i = 0; i < parseCandidates.length; i++) {
+          options.signal?.throwIfAborted();
+          asts[i] = await this.parserEngine.parseFile(parseCandidates[i]!.fullPath, parseCandidates[i]!.content);
+        }
+      }
+      parseMs = performance.now() - parseStart;
+
+      const commitStart = performance.now();
+      this.repo.runInTransaction(() => {
+        for (let i = 0; i < parseCandidates.length; i++) {
+          const c = parseCandidates[i]!;
+          const ast = asts![i]!;
+          work.parserInvocations++;
+          if (ast.status === "unsupported" || ast.status === "degraded") {
+            unsupportedSet.add(c.relPath);
+            if (existingFilesMap.has(c.relPath)) removedInDelta.push(c.relPath);
+            continue;
+          }
+          unsupportedSet.delete(c.relPath);
+          filesUpdated++;
+          updatedRelPaths.add(c.relPath);
+          symbolsIndexed += ast.symbols.length;
+          dependenciesIndexed += ast.dependencies.length;
+          this.publishParsedFile(c.domainId, {
+            relPath: c.relPath,
+            archetype: c.archetype,
+            contentHash: c.currentHash,
+            lineCount: c.lineCount,
+            mtimeMs: c.mtimeMs,
+            sizeBytes: c.sizeBytes,
+            ast,
+          });
+        }
+      });
+      commitMs += performance.now() - commitStart;
+    }
+
+    const commitMetaStart = performance.now();
+    this.repo.runInTransaction(() => {
+      for (const meta of metadataUpdates) {
+        if (meta.file.archetype !== meta.archetype) {
+          this.repo.upsertFile(meta.domainId, meta.file.path, meta.archetype, meta.file.content_hash, meta.file.line_count, meta.mtimeMs, meta.sizeBytes);
+          this.repo.setMeta("slices_dirty", "1");
+        } else {
+          this.repo.updateFileMetadataOnly(meta.file.id, meta.mtimeMs, meta.sizeBytes);
+        }
+      }
+      for (const delRel of removedInDelta) {
+        removedFiles++;
+        this.removeIndexedFile(delRel);
+        this.verifiedFiles.delete(delRel);
+      }
+    });
+    commitMs += performance.now() - commitMetaStart;
+
+    options.onProgress?.({ phase: "parsing", status: "done", processed: filesScanned, total: filesScanned });
+    options.onProgress?.({ phase: "resolving", status: "done", symbols: symbolsIndexed, dependencies: dependenciesIndexed });
+
+    const updatedTargetsCount = this.refreshResolvedDependencyTargets(projectRoot, config, {
+      fullRefresh: removedFiles > 0,
+      updatedPaths: updatedRelPaths,
+    });
+
+    options.onProgress?.({ phase: "linking", status: "start", slices: 0 });
+    const sliceStart = performance.now();
+    let slicesRebuilt = false;
+    const prevSemanticRevision = this.repo.getMeta("semantic_revision");
+    const extractorRevision = SEMANTIC_FINGERPRINT;
+    if (
+      filesUpdated > 0 ||
+      removedFiles > 0 ||
+      this.repo.getMeta("slices_dirty") === "1" ||
+      this.repo.getMeta("semantic_extractor_revision") !== extractorRevision ||
+      !prevSemanticRevision
+    ) {
+      await rebuildSliceCatalog(this.repo, projectRoot, {
+        ignorePatterns,
+        signal: options.signal,
+        semanticRevision: prevSemanticRevision ?? undefined,
+        inventoryRevision: this.repo.getMeta("semantic_inventory") ?? undefined,
+      });
+      slicesRebuilt = true;
+    }
+    sliceMs = performance.now() - sliceStart;
+    options.onProgress?.({ phase: "linking", status: "done", slices: this.repo.countVerticalSlices() });
+
+    const nextUnsupported = JSON.stringify([...unsupportedSet]);
+    const nextSkipped = JSON.stringify([...skippedMap.values()]);
+    const baseline = captureSeptumGitBaseline(projectRoot);
+    const prevRevision = this.repo.getWorkspaceRevision();
+    const durationMs = Math.round(performance.now() - startTime);
+
+    this.repo.runInTransaction(() => {
+      this.repo.setMeta("last_sync", new Date().toISOString());
+      this.repo.setMeta("sync_duration_ms", String(durationMs));
+      this.repo.setMeta("files_scanned", String(filesScanned));
+      this.repo.setMeta("files_updated", String(filesUpdated));
+      this.repo.setMeta("symbols_indexed", String(symbolsIndexed));
+      this.repo.setMeta("dependencies_indexed", String(dependenciesIndexed));
+      this.repo.setMeta("unsupported_files", nextUnsupported);
+      this.repo.setMeta("skipped_files", nextSkipped);
+      if (baseline) {
+        this.repo.setMeta("last_synced_git_sha", baseline.headSha);
+        this.repo.setMeta("last_synced_dirty_paths", JSON.stringify(baseline.dirtyRelPaths));
+      }
+      if (prevRevision === 0 || filesUpdated > 0 || removedFiles > 0 || updatedTargetsCount > 0 || slicesRebuilt) {
+        this.repo.bumpWorkspaceRevision();
+      }
+    });
+    this.repo.checkpoint();
+
+    return {
+      domains_processed: domainNames.length,
+      files_scanned: filesScanned,
+      files_updated: filesUpdated,
+      files_skipped: filesSkipped,
+      symbols_indexed: symbolsIndexed,
+      dependencies_indexed: dependenciesIndexed,
+      parser_invocations: work.parserInvocations,
+      duration_ms: durationMs,
+      stage_timings_ms: {
+        scan_ms: Math.round(scanMs),
+        parse_ms: Math.round(parseMs),
+        commit_ms: Math.round(commitMs),
+        slice_ms: Math.round(sliceMs),
+      },
+    };
   }
 
   private scanAndPartitionWorkspace(
