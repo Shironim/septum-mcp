@@ -18,6 +18,9 @@ export function handleStatsCommand(workspace: string, json: boolean): void {
   if (summary.response_bytes.samples) {
     console.log(`Response size p50/p95: ${summary.response_bytes.p50}/${summary.response_bytes.p95} bytes (${summary.response_bytes.samples} samples)`);
   }
+  if (summary.context_savings_percent !== null) {
+    console.log(`Context savings: ${summary.context_savings_percent}% (${(summary.total_source_bytes / 1024).toFixed(1)} KB raw)`);
+  }
   for (const [name, tool] of Object.entries(summary.tools)) {
     console.log(`  ${name}: ${tool.calls} calls, ${tool.errors} errors`);
     for (const [action, counts] of Object.entries(tool.actions)) {

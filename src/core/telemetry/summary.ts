@@ -68,6 +68,10 @@ export function summarizeToolCalls(workspaceRoot: string) {
   const durations: number[] = [];
   const recentErrors = [];
   let errors = 0;
+  let totalSourceBytes = 0;
+  let sourceOutputBytes = 0;
+  let bloatAlerts = 0;
+  let emptyResults = 0;
   for (const event of events) {
     const tool = byTool.get(event.tool) ?? { calls: 0, errors: 0, actions: new Map() };
     byTool.set(event.tool, tool);
@@ -79,6 +83,12 @@ export function summarizeToolCalls(workspaceRoot: string) {
     durations.push(event.duration_ms);
     const bytes = event.metrics?.response_bytes;
     if (typeof bytes === "number" && Number.isFinite(bytes) && bytes >= 0) responseBytes.push(bytes);
+    if (typeof event.metrics?.source_bytes === "number" && event.metrics.source_bytes > 0) {
+      totalSourceBytes += event.metrics.source_bytes;
+      sourceOutputBytes += event.metrics?.bytes_out ?? 0;
+    }
+    if (event.bloat_alert) bloatAlerts++;
+    if (event.empty_result || event.outcome === "not_found") emptyResults++;
     if (event.status === "error") {
       errors++;
       tool.errors++;
@@ -94,6 +104,10 @@ export function summarizeToolCalls(workspaceRoot: string) {
     }
   }
 
+  const contextSavingsPercent = totalSourceBytes > 0
+    ? Math.round(((totalSourceBytes - sourceOutputBytes) / totalSourceBytes) * 1000) / 10
+    : null;
+
   return {
     workspace: workspaceRoot,
     sample_limit: SAMPLE_LIMIT,
@@ -102,6 +116,10 @@ export function summarizeToolCalls(workspaceRoot: string) {
     last_timestamp: events[0]?.timestamp ?? null,
     calls: events.length,
     errors,
+    bloat_alerts: bloatAlerts,
+    empty_results: emptyResults,
+    total_source_bytes: totalSourceBytes,
+    context_savings_percent: contextSavingsPercent,
     duration_ms: distribution(durations),
     response_bytes: distribution(responseBytes),
     tools: Object.fromEntries([...byTool].map(([name, tool]) => [name, {

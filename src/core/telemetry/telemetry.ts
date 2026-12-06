@@ -8,6 +8,7 @@ export interface SeptumToolCallMetrics {
   estimated_tokens?: number;
   nodes_returned?: number;
   response_bytes?: number;
+  source_bytes?: number;
 }
 
 export interface SeptumOutputDigest {
@@ -24,6 +25,7 @@ export interface ToolResponse {
 }
 
 export interface SeptumToolCallEvent {
+  server?: "septum";
   trace_id?: string;
   stage?: ToolCallStage;
   timestamp?: string;
@@ -34,6 +36,7 @@ export interface SeptumToolCallEvent {
   input: Record<string, any>;
   metrics?: SeptumToolCallMetrics;
   bloat_alert?: boolean;
+  empty_result?: boolean;
   output_digest?: SeptumOutputDigest;
   session?: {
     feature_key?: string | null;
@@ -132,12 +135,20 @@ export class SeptumTelemetry {
       }
 
       const responseBytes = Buffer.byteLength(JSON.stringify(response));
+      const isEmptyResult = !response.isError && outcome === "not_found" ? true : undefined;
       this.recordToolCall({
         ...event,
         event: response.isError ? "tool_call_failed" : "tool_call_completed",
         status: response.isError ? "error" : "success",
         outcome,
-        metrics: { bytes_out: bytes, lines_out: lines, estimated_tokens: Math.round(bytes / 4), response_bytes: responseBytes },
+        ...(isEmptyResult ? { empty_result: true } : {}),
+        metrics: {
+          ...(event.metrics?.source_bytes !== undefined ? { source_bytes: event.metrics.source_bytes } : {}),
+          bytes_out: bytes,
+          lines_out: lines,
+          estimated_tokens: Math.round(bytes / 4),
+          response_bytes: responseBytes,
+        },
         bloat_alert: responseBytes >= this.BLOAT_BYTE_THRESHOLD,
         output_digest: previewEnabled ? this.createOutputDigest(preview) : undefined,
         error: response.isError ? {
@@ -179,6 +190,7 @@ export class SeptumTelemetry {
         ["action", "scope", "detail_level", "context_mode"].includes(key) && typeof value === "string" && SAFE_ACTIONS.has(value)));
       const payload: SeptumToolCallEvent = {
         ...event,
+        server: "septum",
         timestamp: event.timestamp ?? new Date().toISOString(),
         tool: event.tool.slice(0, 64),
         action: event.action && SAFE_ACTIONS.has(event.action) ? event.action : undefined,

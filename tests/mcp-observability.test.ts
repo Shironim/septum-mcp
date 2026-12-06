@@ -231,4 +231,24 @@ describe("SeptumTelemetry Engine", () => {
     expect(summary.calls).toBe(0);
   });
 
+  it("includes server='septum' and computes context_savings_percent from source_bytes", () => {
+    SeptumTelemetry.recordToolResponse(
+      {
+        tool: "septum_slice",
+        action: "context",
+        duration_ms: 8,
+        input: { action: "context" },
+        metrics: { source_bytes: 4000 },
+      },
+      { content: [{ text: "x".repeat(400) }] },
+      testDir
+    );
+    const [entry] = readFileSync(SeptumTelemetry.getLogPath(testDir), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(entry.server).toBe("septum");
+    expect(entry.metrics.source_bytes).toBe(4000);
+    const summary = summarizeToolCalls(testDir);
+    expect(summary.total_source_bytes).toBe(4000);
+    expect(summary.context_savings_percent).toBe(90);
+  });
+
 });
