@@ -24,7 +24,7 @@ Septum indexes selected source declarations, imports, domain ownership and stati
 
 | CLI command | Implemented behavior |
 | --- | --- |
-| `init` | Discover/configure the workspace, scaffold selected integrations (`--yes`, `--harness <list>` for `antigravity|claude|codex|opencode|all`) and synchronize the index; `--force` regenerates Septum-owned artifacts |
+| `init` | Discover/configure the workspace, scaffold selected integrations (`--yes`, `--harness <list>` for `antigravity|claude|codex|opencode`) and synchronize the index; `--force` regenerates Septum-owned artifacts |
 | `sync` | Synchronize source (`git-delta`, adaptive parallel parse pool, or full scan) and static slice catalog; supports `--prune-empty` and `--json` |
 | `classify <path> <label>` | Confirm and store a label in SQLite for an unclassified non-domain folder; supports `--note`, `--remove` and `--json` |
 | `stats [workspace]` | Summarize recent MCP tool logs with optional `--json` output |

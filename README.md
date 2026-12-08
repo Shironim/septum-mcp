@@ -78,7 +78,7 @@ Initialization performs three steps:
 2. **Indexes Supported Source:** Extracts declarations, imports, and static entrypoints into `.septum/septum.db`.
 3. **Scaffolds Agent Integrations:** Writes MCP configs, skills, and hook/plugin artifacts for the 4 supported harnesses:
    - **Antigravity** (`.agents/` skills, rules, hooks)
-   - **Claude Code** (`.claude/`, `.mcp.json`, `CLAUDE.md`)
+   - **Claude Code** (`.claude/`, `.mcp.json`)
    - **Codex** (`.codex/` skills, hooks, `config.toml`)
    - **OpenCode** (`.opencode/skills/`, `.opencode/plugins/septum.ts`, `opencode.json`)
 
@@ -104,7 +104,7 @@ If your MCP client is not configured via `septum init`, add Septum to your harne
 
 | Command | Description |
 |---|---|
-| `septum init [--yes] [--harness <list>] [--force]` | Scaffold agent integrations (4 harnesses) and build the initial symbol catalog. `--force` regenerates Septum-managed configs while preserving the existing database and user git hooks |
+| `septum init [--yes] [--harness <list>] [--force]` | Scaffold or refresh Septum-managed agent integrations (4 harnesses) and update `.septum/septum.db` topology/index by default while preserving user hooks and other MCP servers; `--force` overwrites user-customized managed configs |
 | `septum sync [--prune-empty] [--json]` | Synchronize AST and update `.septum/septum.db` using `git-delta`, adaptive parallel Tree-sitter worker pool (`SEPTUM_DISABLE_WORKERS=1`), or full scan |
 | `septum classify <path> <label> [--note <text>] [--remove] [--json]` | Confirm and store (or remove) a label in SQLite for an unclassified non-domain folder |
 | `septum check [--strict] [--staged] [--domain <name>] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots |
