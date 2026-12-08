@@ -1,9 +1,10 @@
-import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const entry = resolve(root, "src/mcp/ui/app-client.ts");
-const outHtml = resolve(root, "src/mcp/ui/app.html");
+const outHtml = resolve(root, "dist/ui/app.html");
+mkdirSync(dirname(outHtml), { recursive: true });
 
 const built = await Bun.build({
   entrypoints: [entry],

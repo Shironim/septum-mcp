@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
-import appHtmlPath from "./ui/app.html" with { type: "file" };
+import appHtmlPath from "../../dist/ui/app.html" with { type: "file" };
 import type { WorkspaceManager } from "./workspace-manager.ts";
 import { isWorkspaceInitialized, resolveServerWorkspace } from "./workspace-manager.ts";
 import { handleGetDomainCatalog } from "./tools/map.ts";
@@ -220,8 +220,8 @@ function loadSeptumAppHtml(): string {
   const candidates = [
     ...(envPath ? [resolve(envPath)] : []),
     ...(typeof appHtmlPath === "string" ? [appHtmlPath] : []),
-    resolve(import.meta.dir, "ui/app.html"),
-    resolve(process.cwd(), "src/mcp/ui/app.html"),
+    resolve(import.meta.dir, "../../dist/ui/app.html"),
+    resolve(process.cwd(), "dist/ui/app.html"),
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) {

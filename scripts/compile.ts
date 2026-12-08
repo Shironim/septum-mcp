@@ -21,6 +21,15 @@ if (targetsToBuild.length === 0) {
 
 mkdirSync('dist', { recursive: true });
 
+const uiBuild = Bun.spawnSync(['bun', 'run', 'scripts/build-mcp-app.ts'], {
+  stdout: 'inherit',
+  stderr: 'inherit',
+});
+if (uiBuild.exitCode !== 0) {
+  console.error('Failed to build MCP App UI bundle.');
+  process.exit(1);
+}
+
 for (const { target, outfile } of targetsToBuild) {
   console.log(`Compiling ${target} -> ${outfile}...`);
   const result = await Bun.build({

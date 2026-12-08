@@ -28,7 +28,7 @@
     "ingest": "bun run bin/septum.ts sync",
     "sync": "bun run bin/septum.ts sync",
     "check": "bun run bin/septum.ts check",
-    "test": "bun test",
+    "test": "bun run build:ui && bun test",
     "build:ui": "bun run scripts/build-mcp-app.ts",
     "build:lib": "bun run scripts/build-lib.ts",
     "build": "bun run build:ui && bun build ./bin/septum.ts --compile --outfile dist/septum",
