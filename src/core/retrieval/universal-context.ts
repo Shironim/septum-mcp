@@ -35,6 +35,35 @@ export async function retrieveUniversalContext(
     return response({ status: "file_not_indexed", message: `File '${target.file_path}' is not indexed.` });
   }
 
+  const queryId = computeContentHash(JSON.stringify({
+    root,
+    target: target.name,
+    file_path: target.file_path,
+    policy: UNIVERSAL_CONTEXT_POLICY,
+    budget,
+  }));
+  let cursor: { query: string; snapshot: string; offset: number; source_offset?: number } | undefined;
+  if (query.continuation) {
+    try {
+      cursor = JSON.parse(Buffer.from(query.continuation, "base64url").toString("utf8"));
+      if (
+        !cursor ||
+        cursor.query !== queryId ||
+        typeof cursor.snapshot !== "string" ||
+        !Number.isSafeInteger(cursor.offset) ||
+        cursor.offset < 0 ||
+        (cursor.source_offset !== undefined && (!Number.isSafeInteger(cursor.source_offset) || cursor.source_offset < 0))
+      ) {
+        throw new Error("invalid");
+      }
+    } catch {
+      return response({
+        status: "invalid_continuation",
+        message: "Continuation must match the target, workspace, policy and budget; restart retrieval.",
+      });
+    }
+  }
+
   let targetSource: string;
   try {
     assertPathContained(target.file_path, root, "Universal context");
@@ -139,18 +168,17 @@ export async function retrieveUniversalContext(
     }
   }
 
-  const queryId = computeContentHash(JSON.stringify({
-    root,
-    target: target.name,
-    file_path: target.file_path,
-    policy: UNIVERSAL_CONTEXT_POLICY,
-    budget,
-  }));
+  if (cursor && (cursor.snapshot !== currentHash || cursor.offset >= items.length)) {
+    return response({
+      status: "stale_continuation",
+      message: "Input/index identity changed or the page is invalid; restart retrieval.",
+    });
+  }
 
   return pageContext({
     items,
-    start: 0,
-    sourceOffset: 0,
+    start: cursor?.offset ?? 0,
+    sourceOffset: cursor?.source_offset ?? 0,
     budget,
     incomplete: false,
     base: {

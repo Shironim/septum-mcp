@@ -4,6 +4,20 @@ export type ContextValue = { kind: "unknown" | "undefined" } |
   { kind: "literal"; value: string | number | boolean | null } |
   { kind: "object"; properties: Record<string, ContextValue> };
 
+export function contextDeclarationName(node: ts.Node): string | undefined {
+  if (ts.isVariableStatement(node)) {
+    const declarations = node.declarationList.declarations;
+    return declarations.length === 1 ? contextDeclarationName(declarations[0]!) : undefined;
+  }
+  const name = (node as ts.NamedDeclaration).name;
+  const shortName = name && (ts.isStringLiteral(name) ? name.text : name.getText());
+  if (!shortName) return undefined;
+  if (node.parent && ts.isClassDeclaration(node.parent) && node.parent.name) {
+    return `${node.parent.name.text}::${shortName}`;
+  }
+  return shortName;
+}
+
 /** Bind identifiers inside one verified file, without reading libraries or disk.
  * Import resolution remains owned by Septum's observed resolver.
  */
@@ -26,17 +40,25 @@ export function bindContextFile(path: string, text: string) {
     source,
     checker,
     hasErrors: program.getSyntacticDiagnostics(source).length > 0,
-    declaration(start: number, end: number) {
-      const stmt = source.statements.find(node => source.getLineAndCharacterOfPosition(node.getStart()).line + 1 <= start &&
-        source.getLineAndCharacterOfPosition(node.end).line + 1 >= end);
-      if (stmt && ts.isClassDeclaration(stmt)) {
-        const member = stmt.members.find(m =>
-          source.getLineAndCharacterOfPosition(m.getStart()).line + 1 <= start &&
-          source.getLineAndCharacterOfPosition(m.end).line + 1 >= end
-        );
-        if (member) return member;
+    declaration(start: number, end: number, name: string) {
+      const coversRange = (node: ts.Node) =>
+        source.getLineAndCharacterOfPosition(node.getStart()).line + 1 <= start &&
+        source.getLineAndCharacterOfPosition(node.end).line + 1 >= end;
+      const matchesName = (node: ts.Node) => contextDeclarationName(node) === name;
+      const candidates = [];
+      for (const statement of source.statements.filter(coversRange)) {
+        if (!ts.isVariableStatement(statement) && matchesName(statement)) candidates.push(statement);
+        if (ts.isClassDeclaration(statement)) {
+          candidates.push(...statement.members.filter(member => coversRange(member) && matchesName(member)));
+        }
+        if (ts.isVariableStatement(statement)) {
+          const declarations = statement.declarationList.declarations.filter(declaration =>
+            matchesName(declaration) && (coversRange(declaration) || statement.declarationList.declarations.length === 1));
+          candidates.push(...declarations.map(declaration =>
+            statement.declarationList.declarations.length === 1 ? statement : declaration));
+        }
       }
-      return stmt;
+      return candidates.length === 1 ? candidates[0] : undefined;
     },
     contract(node: ts.ClassDeclaration) {
       const printer = ts.createPrinter();
@@ -152,21 +174,46 @@ export function bindContextFile(path: string, text: string) {
         if (value.kind === "undefined" && parameter.initializer) value = evaluate(parameter.initializer);
         if (symbol) facts.set(symbol, value);
       });
+      const invalidateObjects = () => {
+        for (const [key, value] of facts) if (value.kind === "object") facts.set(key, unknown);
+      };
       const invalidate = (expression: ts.Node): void => {
         const tracked = new Set<ContextValue>([...facts.values()].filter(value => value.kind === "object"));
         const aliases = (value: ContextValue): boolean => tracked.has(value) ||
           value.kind === "object" && Object.values(value.properties).some(aliases);
         if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression) || aliases(evaluate(expression)))
-          for (const [key, value] of facts) if (value.kind === "object") facts.set(key, unknown);
+          invalidateObjects();
         if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) return invalidate(expression.expression);
         if (!ts.isIdentifier(expression)) return;
         const symbol = checker.getSymbolAtLocation(expression);
         if (symbol) facts.set(symbol, unknown);
       };
+      const invalidateAssignmentTarget = (target: ts.Node): void => {
+        if (ts.isArrayLiteralExpression(target)) {
+          for (const element of target.elements) invalidateAssignmentTarget(element);
+        } else if (ts.isObjectLiteralExpression(target)) {
+          for (const property of target.properties) {
+            if (ts.isPropertyAssignment(property)) invalidateAssignmentTarget(property.initializer);
+            else if (ts.isShorthandPropertyAssignment(property)) {
+              const symbol = checker.getShorthandAssignmentValueSymbol(property);
+              if (symbol) {
+                if (facts.get(symbol)?.kind === "object") invalidateObjects();
+                facts.set(symbol, unknown);
+              }
+            } else if (ts.isSpreadAssignment(property)) invalidateAssignmentTarget(property.expression);
+          }
+        } else if (ts.isSpreadElement(target) || ts.isParenthesizedExpression(target)) {
+          invalidateAssignmentTarget(target.expression);
+        } else if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          invalidateAssignmentTarget(target.left);
+        } else {
+          invalidate(target);
+        }
+      };
       const escapedClosures = new Set<ts.Node>();
       const escape = (expression: ts.Node, depth = 0): void => {
         if (depth > 64) {
-          for (const [key, value] of facts) if (value.kind === "object") facts.set(key, unknown);
+          invalidateObjects();
           return;
         }
         if (evaluate(expression).kind === "object") invalidate(expression);
@@ -256,7 +303,7 @@ export function bindContextFile(path: string, text: string) {
           ts.forEachChild(child, visit);
           return;
         }
-        if (!signatureNodes && ts.isBinaryExpression(child) && child.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && child.operatorToken.kind <= ts.SyntaxKind.LastAssignment) invalidate(child.left);
+        if (!signatureNodes && ts.isBinaryExpression(child) && child.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && child.operatorToken.kind <= ts.SyntaxKind.LastAssignment) invalidateAssignmentTarget(child.left);
         if (!signatureNodes && ts.isDeleteExpression(child)) invalidate(child.expression);
         if (!signatureNodes && (ts.isPostfixUnaryExpression(child) || ts.isPrefixUnaryExpression(child)) &&
           [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(child.operator)) invalidate(child.operand);

@@ -187,6 +187,12 @@ export async function parseFilesInWorkerPool(
         worker.onerror = (ev) => {
           fail(new Error(`Parse worker crashed: ${ev.message || "unknown error"}`));
         };
+
+        worker.addEventListener("close", () => {
+          if (!settled && completedChunks < chunks.length) {
+            fail(new Error("Parse worker exited unexpectedly before completing assigned chunks."));
+          }
+        });
       }
     });
 

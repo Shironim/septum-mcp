@@ -1,7 +1,7 @@
 import { pageContext, response, budgetedResponse, type ContextItem, type SourceItem } from "./context-page.ts";
 import { retrieveUniversalContext } from "./universal-context.ts";
 import ts from "typescript";
-import { bindContextFile, type ContextValue } from "./typescript-references.ts";
+import { bindContextFile, contextDeclarationName, type ContextValue } from "./typescript-references.ts";
 import { resolve } from "node:path";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
@@ -205,8 +205,7 @@ function enqueueSymbolNode(
     state.emitted.add(declarationKey);
     const start = file.bound.source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
     const end = file.bound.source.getLineAndCharacterOfPosition(node.end).line + 1;
-    const indexed = state.repo.getSymbolsByFileId(state.repo.getFileByPath(path)!.id).find(s => s.line_start >= start && s.line_end <= end);
-    const name = indexed?.name ?? ("name" in node ? (node as ts.NamedDeclaration).name?.getText(file.bound.source) : undefined) ?? "local_declaration";
+    const name = contextDeclarationName(node) ?? "local_declaration";
     if (typeOnlyClass && ts.isClassDeclaration(node)) {
       const contract = file.bound.contract(node);
       addContextItem(state, {
@@ -390,7 +389,7 @@ export async function retrieveContext(repo: SeptumRepository, config: ValidatedS
     state.targetSource = source;
     addSymbolSourceItem(state, target.file_path, source, target, "target_implementation", 0);
     const targetFile = loadBoundTsFile(state, target.file_path);
-    const declaration = targetFile?.bound.declaration(target.line_start, target.line_end);
+    const declaration = targetFile?.bound.declaration(target.line_start, target.line_end, target.name);
     if (declaration) {
       if (targetFile!.bound.source.getLineAndCharacterOfPosition(declaration.getStart()).line + 1 !== target.line_start ||
           targetFile!.bound.source.getLineAndCharacterOfPosition(declaration.end).line + 1 !== target.line_end) {

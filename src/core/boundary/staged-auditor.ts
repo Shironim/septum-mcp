@@ -5,7 +5,92 @@ import { readSourceFile } from "../resources/source-files.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
 import type { BoundaryEvaluator } from "./evaluator.ts";
 import { RESOURCE_LIMITS } from "../resources/limits.ts";
-import { execFileSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
+async function execGitText(
+  cwd: string,
+  args: string[],
+  options: { timeout?: number; maxBuffer?: number } = {}
+): Promise<string> {
+  const { stdout } = await execFileAsync("git", args, {
+    cwd,
+    encoding: "utf8",
+    timeout: options.timeout,
+    maxBuffer: options.maxBuffer,
+  });
+  return stdout;
+}
+
+async function execGitWithInput(
+  cwd: string,
+  args: string[],
+  input: string,
+  timeoutMs = 5000
+): Promise<string> {
+  return await new Promise<string>((resolvePromise, rejectPromise) => {
+    const child = spawn("git", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      rejectPromise(new Error(`git ${args[0] ?? ""} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      rejectPromise(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolvePromise(Buffer.concat(chunks).toString("utf8"));
+      } else {
+        rejectPromise(new Error(Buffer.concat(errChunks).toString("utf8") || `git exited with code ${code}`));
+      }
+    });
+    child.stdin.end(input);
+  });
+}
+
+async function execGitBatchToFile(
+  cwd: string,
+  args: string[],
+  input: string,
+  outputPath: string,
+  timeoutMs = 30000
+): Promise<void> {
+  const fd = openSync(outputPath, "w");
+  try {
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const child = spawn("git", args, { cwd, stdio: ["pipe", fd, "pipe"] });
+      const errChunks: Buffer[] = [];
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        rejectPromise(new Error(`git ${args[0] ?? ""} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      child.stderr?.on("data", (chunk: Buffer) => errChunks.push(chunk));
+      child.on("error", (err) => {
+        clearTimeout(timer);
+        rejectPromise(err);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0) {
+          resolvePromise();
+        } else {
+          rejectPromise(new Error(Buffer.concat(errChunks).toString("utf8") || `git exited with code ${code}`));
+        }
+      });
+      child.stdin?.end(input);
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
 import { resolve, relative, join, dirname } from "node:path";
 import type { ImportResolution, BoundaryViolation } from "../../types/index.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
@@ -27,19 +112,35 @@ export async function auditStagedFiles(
   resolution_issues: ImportResolution[];
   background_resolution_issues_count: number;
 }> {
-  const gitRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workspaceRoot, encoding: "utf8" }).trim();
+  const gitRoot = (await execGitText(workspaceRoot, ["rev-parse", "--show-toplevel"])).trim();
   // Freeze the index as a Git tree. Every source/config/target is read from this tree.
-  const tree = execFileSync("git", ["write-tree"], { cwd: gitRoot, encoding: "utf8", timeout: 5000 }).trim();
+  const [treeRaw, headShaRaw, emptyTreeRaw] = await Promise.all([
+    execGitText(gitRoot, ["write-tree"], { timeout: 5000 }),
+    execGitText(gitRoot, ["rev-parse", "--verify", "HEAD"], { timeout: 5000 }).catch(() => null),
+    execGitWithInput(gitRoot, ["hash-object", "-t", "tree", "--stdin"], "", 5000),
+  ]);
+  const tree = treeRaw.trim();
   const rawPrefix = relative(gitRoot, workspaceRoot).replace(/\\/g, "/");
   const prefix = rawPrefix === "." ? "" : rawPrefix;
   const inside = (file: string) => !prefix || file === prefix || file.startsWith(prefix + "/");
-  const hasHead = (() => { try { execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: gitRoot, stdio: "ignore" }); return true; } catch { return false; } })();
-  const emptyTree = execFileSync("git", ["hash-object", "-t", "tree", "--stdin"], { cwd: gitRoot, input: "", encoding: "utf8" }).trim();
-  const stagedPaths = (filter: string) => execFileSync("git", ["diff-tree", "--root", "--no-commit-id", "-r", "--name-only", `--diff-filter=${filter}`, "-z", hasHead ? "HEAD" : emptyTree, tree], {
-    cwd: gitRoot, encoding: "utf-8", timeout: 5000, maxBuffer: 10 * 1024 * 1024,
-  }).split("\0").filter(Boolean).map(f => f.replace(/\\/g, "/")).filter(inside);
-  const files = stagedPaths("ACMR").map(file => (prefix ? relative(prefix, file) : file).replace(/\\/g, "/"));
-  const deleted = stagedPaths("D").map(file => (prefix ? relative(prefix, file) : file).replace(/\\/g, "/"));
+  const currentHeadSha = headShaRaw ? headShaRaw.trim() : null;
+  const hasHead = Boolean(currentHeadSha);
+  const emptyTree = emptyTreeRaw.trim();
+  const stagedPaths = async (filter: string) =>
+    (
+      await execGitText(
+        gitRoot,
+        ["diff-tree", "--root", "--no-commit-id", "-r", "--name-only", `--diff-filter=${filter}`, "-z", hasHead ? "HEAD" : emptyTree, tree],
+        { timeout: 5000, maxBuffer: 10 * 1024 * 1024 }
+      )
+    )
+      .split("\0")
+      .filter(Boolean)
+      .map((f) => f.replace(/\\/g, "/"))
+      .filter(inside);
+  const [rawFiles, rawDeleted] = await Promise.all([stagedPaths("ACMR"), stagedPaths("D")]);
+  const files = rawFiles.map((file) => (prefix ? relative(prefix, file) : file).replace(/\\/g, "/"));
+  const deleted = rawDeleted.map((file) => (prefix ? relative(prefix, file) : file).replace(/\\/g, "/"));
   if (files.length === 0 && deleted.length === 0) {
     return { files: [], violations: [], resolution_issues: [], background_resolution_issues_count: 0 };
   }
@@ -52,7 +153,9 @@ export async function auditStagedFiles(
   const snapshot = join(scratch, "tree");
   try {
     mkdirSync(snapshot);
-    const entries = execFileSync("git", ["ls-tree", "-r", "-l", "-z", tree], { cwd: gitRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+    const entries = (
+      await execGitText(gitRoot, ["ls-tree", "-r", "-l", "-z", tree], { maxBuffer: 64 * 1024 * 1024 })
+    ).split("\0").filter(Boolean);
     if (entries.length > 200000) throw new Error("Staged view exceeds file-count limit (200000).");
     const indexedPaths: string[] = [];
     const blobs: Array<{ oid: string; file: string; size: number }> = [];
@@ -72,25 +175,43 @@ export async function auditStagedFiles(
       if (!destination.startsWith(snapshot + "/")) throw new Error("Invalid staged path.");
       blobs.push({ oid: oid!, file: file!, size });
     }
+    const lastSyncedHead = repo?.getMeta("last_synced_git_sha") ?? "";
+    const lastSyncedDirtyRaw = repo?.getMeta("last_synced_dirty_paths") ?? "[]";
+    let hasSyncedDirtyPaths = false;
+    try {
+      const parsedDirty = JSON.parse(lastSyncedDirtyRaw);
+      hasSyncedDirtyPaths = Array.isArray(parsedDirty) && parsedDirty.length > 0;
+    } catch {
+      hasSyncedDirtyPaths = true;
+    }
+
     const parser = new ASTParserEngine();
     const interpretationChanged = [...files, ...deleted].some(isResolutionInput);
     const changed = new Set(files);
     const canUseFastPath =
       !interpretationChanged &&
       repo?.getMeta("sync_state") === "complete" &&
-      repo.getMeta("parser_revision") === PARSER_FINGERPRINT;
+      repo.getMeta("parser_revision") === PARSER_FINGERPRINT &&
+      Boolean(currentHeadSha && lastSyncedHead === currentHeadSha) &&
+      !hasSyncedDirtyPaths;
+
+    // Go, Rust, Java, C#, and workspace-glob TS resolvers perform file reads or directory walks
+    // that bypass virtualTree; materialize source blobs on disk for these repositories.
+    const requiresDiskMaterialization = blobs.some((b) =>
+      /\.(?:go|rs|java|cs)$/i.test(b.file) || /(?:^|\/)(?:go\.mod|Cargo\.toml|pom\.xml|package\.json)$/i.test(b.file)
+    );
 
     const indexedFileSet = canUseFastPath
       ? new Set(repo!.getAllFiles().map(f => f.path))
       : undefined;
     const unstagedModified = canUseFastPath
       ? new Set(
-          execFileSync("git", ["diff-files", "--name-only", "-z"], {
-            cwd: gitRoot,
-            encoding: "utf8",
-            timeout: 5000,
-            maxBuffer: 10 * 1024 * 1024,
-          })
+          (
+            await execGitText(gitRoot, ["diff-files", "--name-only", "-z"], {
+              timeout: 5000,
+              maxBuffer: 10 * 1024 * 1024,
+            })
+          )
             .split("\0")
             .filter(Boolean)
             .map(f => f.replace(/\\/g, "/"))
@@ -106,6 +227,7 @@ export async function auditStagedFiles(
       const relFile = (prefix ? relative(prefix, blob.file) : blob.file).replace(/\\/g, "/");
       const needsBytes =
         !canUseFastPath ||
+        requiresDiskMaterialization ||
         changed.has(relFile) ||
         isResolutionInput(blob.file) ||
         isResolutionInput(relFile) ||
@@ -138,11 +260,13 @@ export async function auditStagedFiles(
       // applies smudge/EOL/encoding filters; archive applies export attributes.
       // Neither is a faithful raw index snapshot for parsing and resolution.
       const batchPath = join(scratch, "blobs");
-      const fd = openSync(batchPath, "w");
-      try {
-        execFileSync("git", ["cat-file", "--batch"], { cwd: gitRoot, timeout: 30000,
-          input: blobsToFetch.map(blob => blob.oid + "\n").join(""), stdio: ["pipe", fd, "pipe"] });
-      } finally { closeSync(fd); }
+      await execGitBatchToFile(
+        gitRoot,
+        ["cat-file", "--batch"],
+        blobsToFetch.map(blob => blob.oid + "\n").join(""),
+        batchPath,
+        30000
+      );
       const batch = Bun.file(batchPath);
       let offset = 0;
       for (const { oid, file, size } of blobsToFetch) {
@@ -244,36 +368,44 @@ export async function auditWorkingTreeFiles(
   warnings: BoundaryViolation[];
   resolution_issues: ImportResolution[];
 }> {
-  const gitRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: workspaceRoot, encoding: "utf8" }).trim();
+  const gitRoot = (await execGitText(workspaceRoot, ["rev-parse", "--show-toplevel"])).trim();
   const rawPrefix = relative(gitRoot, workspaceRoot).replace(/\\/g, "/");
   const prefix = rawPrefix === "." ? "" : rawPrefix;
   const inside = (file: string) => !prefix || file === prefix || file.startsWith(prefix + "/");
   const toWorkspaceRel = (gitRel: string) => (prefix ? relative(prefix, gitRel) : gitRel).replace(/\\/g, "/");
 
-  const runGitNullPaths = (args: string[]) =>
-    execFileSync("git", args, { cwd: gitRoot, encoding: "utf8", timeout: 5000, maxBuffer: 10 * 1024 * 1024 })
+  const runGitNullPaths = async (args: string[]) =>
+    (await execGitText(gitRoot, args, { timeout: 5000, maxBuffer: 10 * 1024 * 1024 }))
       .split("\0")
       .filter(Boolean)
       .map((f) => f.replace(/\\/g, "/"))
       .filter(inside)
       .map(toWorkspaceRel);
 
-  const hasHead = (() => {
-    try {
-      execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: gitRoot, stdio: "ignore" });
-      return true;
-    } catch {
-      return false;
-    }
-  })();
+  const hasHead = await execGitText(gitRoot, ["rev-parse", "--verify", "HEAD"], { timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
 
-  const trackedChanged = hasHead
-    ? runGitNullPaths(["diff", "--name-only", "--diff-filter=ACMR", "-z", "HEAD"])
-    : runGitNullPaths(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]);
-  const unstagedModified = runGitNullPaths(["diff", "--name-only", "--diff-filter=ACMR", "-z"]);
-  const untracked = runGitNullPaths(["ls-files", "--others", "--exclude-standard", "-z"]);
+  const [trackedChanged, unstagedModified, trackedDeleted, unstagedDeleted, untracked] = await Promise.all([
+    hasHead
+      ? runGitNullPaths(["diff", "--name-only", "--no-renames", "--diff-filter=ACMR", "-z", "HEAD"])
+      : runGitNullPaths(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMR", "-z"]),
+    runGitNullPaths(["diff", "--name-only", "--no-renames", "--diff-filter=ACMR", "-z"]),
+    hasHead
+      ? runGitNullPaths(["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD"])
+      : runGitNullPaths(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"]),
+    runGitNullPaths(["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z"]),
+    runGitNullPaths(["ls-files", "--others", "--exclude-standard", "-z"]),
+  ]);
 
-  const changedFiles = Array.from(new Set([...trackedChanged, ...unstagedModified, ...untracked])).sort();
+  const deletedFiles = Array.from(new Set([...trackedDeleted, ...unstagedDeleted])).filter(
+    (file) => !existsSync(resolve(workspaceRoot, file))
+  );
+  const deletedSet = new Set(deletedFiles);
+
+  const changedFiles = Array.from(
+    new Set([...trackedChanged, ...unstagedModified, ...untracked, ...deletedFiles])
+  ).sort();
   if (changedFiles.length === 0) {
     return { files: [], violations: [], warnings: [], resolution_issues: [] };
   }
@@ -337,7 +469,21 @@ export async function auditWorkingTreeFiles(
     }
   }
 
-  const existingDeps = (repo?.getAllDependenciesWithDomains() ?? []).filter((d) => !changedSet.has(d.source_file));
+  const fileExistsCache = new Map<string, boolean>();
+  const sourceFileExists = (relPath: string): boolean => {
+    let exists = fileExistsCache.get(relPath);
+    if (exists === undefined) {
+      exists = existsSync(resolve(workspaceRoot, relPath));
+      fileExistsCache.set(relPath, exists);
+    }
+    return exists;
+  };
+  const existingDeps = (repo?.getAllDependenciesWithDomains() ?? []).filter(
+    (d) =>
+      !changedSet.has(d.source_file) &&
+      !deletedSet.has(d.source_file) &&
+      sourceFileExists(d.source_file)
+  );
   violations.push(
     ...diskEvaluator.detectCircularDependencies(
       config,

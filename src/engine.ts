@@ -275,11 +275,10 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
         format: "json",
         workspace_path: workspaceRoot,
       });
-      const mode = lease.context.repo.getMeta("slices_dirty") === "1" ? "write" : "read";
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSliceTool(ctx.repo, ctx.config, parsed, ctx.root, signal),
-        { signal, mode }
+        { signal, mode: "write" }
       );
       return unwrapToolPayload(response);
     },

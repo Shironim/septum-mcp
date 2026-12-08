@@ -130,3 +130,52 @@ describe("Goldilocks Context Repairs Suite", () => {
     expect(fullFile?.symbols_omitted).toBeUndefined();
   });
 });
+
+it("context resolves same-line targets and invalidates destructured parameter facts", async () => {
+  const root = mkdtempSync(join(tmpdir(), "septum-handoff-"));
+  const db = new SeptumDatabase(join(root, ".septum/test.db"));
+  try {
+    const repo = new SeptumRepository(db.raw);
+    const config = ConfigLoader.getDefaultConfig();
+    config.domains = { app: { root: "src", archetypes: {}, allowed_dependencies: [], forbidden_dependencies: [] } };
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src/main.ts"), [
+      "function leftOnly() { return 1; }",
+      "function rightOnly() { return 2; }",
+      "export function left() { return leftOnly(); } export function right() { return rightOnly(); }",
+      "function branch(flag: boolean) { [flag] = [false]; return flag ? leftOnly() : rightOnly(); }",
+      "function direct(flag: boolean) { flag = false; return flag ? leftOnly() : rightOnly(); }",
+      "function unchanged(flag: boolean) { return flag ? leftOnly() : rightOnly(); }",
+      "export function destructured() { return branch(true); }",
+      "export function assigned() { return direct(true); }",
+      "export function known() { return unchanged(true); }",
+      "function objectPattern(flag: boolean) { ({ flag } = { flag: false }); return flag ? leftOnly() : rightOnly(); }",
+      "export function assignedObject() { return objectPattern(true); }",
+      "export function overloaded(x: number): number; export function overloaded(x: number) { return rightOnly() + x; }",
+    ].join("\n"));
+    await new IngestionPipeline(repo, root).run(config);
+    async function names(query: string) {
+      const result = await handleSymbolTool(repo, config, { action: "context", query, file_path: "src/main.ts", format: "json" }, undefined, root);
+      expect(result.isError).not.toBe(true);
+      const data = JSON.parse(result.content[0]!.text);
+      return (data.items as Array<{ kind: string; name?: string }>).filter(i => i.kind === "source").map(i => i.name);
+    }
+    expect(await names("destructured")).toContain("rightOnly");
+    expect(await names("left")).toContain("leftOnly");
+    expect(await names("left")).not.toContain("rightOnly");
+    expect(await names("right")).toContain("rightOnly");
+    expect(await names("right")).not.toContain("leftOnly");
+    expect(await names("assigned")).toContain("rightOnly");
+    expect(await names("known")).not.toContain("rightOnly");
+    expect(await names("assignedObject")).toContain("rightOnly");
+    const ambiguous = await handleSymbolTool(repo, config, {
+      action: "context", query: "overloaded", file_path: "src/main.ts", format: "json",
+    }, undefined, root);
+    const ambiguousData = JSON.parse(ambiguous.content[0]!.text);
+    expect(ambiguousData.completeness).not.toBe("complete");
+    expect(JSON.stringify(ambiguousData.items ?? [])).not.toContain('"name":"rightOnly"');
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -137,7 +137,7 @@ function saveSnapshotAndBuildPayload(params: {
 
 function buildDiffPayload(params: {
   snapshot: NonNullable<ReturnType<SeptumRepository["boundarySnapshots"]["getSnapshot"]>>;
-  scope: "all" | "domain" | "staged";
+  scope: "all" | "domain" | "staged" | "working_tree";
   domain?: string;
   enforcementMode: string;
   violations: BoundaryViolation[];
@@ -589,6 +589,26 @@ export async function evaluateBoundary(
       const suppressWarnings = args.severity === "violations_only";
       const hasViolations = filteredViolations.length > 0;
       const hasWarnings = filteredWarnings.length > 0;
+      if (snapshotAction === "diff" && existingSnapshot) {
+        return buildDiffPayload({
+          snapshot: existingSnapshot,
+          scope: "working_tree",
+          domain: args.domain,
+          enforcementMode,
+          violations: filteredViolations,
+          warnings: suppressWarnings ? [] : filteredWarnings,
+          includeResolved: false,
+          incompleteEvidencePresent: resolutionIssues.length > 0 && !existingSnapshot.is_partial,
+          extra: {
+            total_checked: changedFiles.length,
+            changed_files: changedFiles.slice(0, 50),
+            ...(changedFiles.length > 50 ? { changed_files_truncated: true } : {}),
+            ...(hasWarnings && suppressWarnings ? { warnings_omitted_count: filteredWarnings.length } : {}),
+            resolution_issues: resolutionIssues.slice(0, 50),
+            ...(resolutionIssues.length > 50 ? { resolution_issues_total: resolutionIssues.length } : {}),
+          },
+        });
+      }
       const workingSourceFiles = changedFiles.filter((f) => ASTParserEngine.isSourceFile(f));
       const noSourceChanged = workingSourceFiles.length === 0;
 

@@ -588,6 +588,7 @@ export class IngestionPipeline {
     const prevResolverRevision = this.repo.getMeta("resolved_targets_revision");
     const prevResolvedTargetsReady = this.repo.getMeta("resolved_targets_ready");
 
+    const resolvedTargetsDirty = this.repo.getMeta("resolved_targets_dirty") === "1";
     const needsFullTargetRefresh = Boolean(
       options.rebuild ||
       removedFiles > 0 ||
@@ -595,7 +596,8 @@ export class IngestionPipeline {
       prevSemanticRevision !== semanticRevision ||
       semanticInputChanged ||
       prevResolverRevision !== RESOLVER_REVISION ||
-      prevResolvedTargetsReady !== "1"
+      prevResolvedTargetsReady !== "1" ||
+      resolvedTargetsDirty
     );
     const updatedTargetsCount = this.refreshResolvedDependencyTargets(projectRoot, config, {
       fullRefresh: needsFullTargetRefresh,
@@ -632,7 +634,7 @@ export class IngestionPipeline {
     const nextSkipped = JSON.stringify([...new Map(skippedFiles.map(file => [file.path, file])).values()]);
     const nextUncovered = JSON.stringify(uncoveredFiles);
     const prevRevision = this.repo.getWorkspaceRevision();
-    const gitBaseline = captureSeptumGitBaseline(projectRoot);
+    const gitBaseline = await captureSeptumGitBaseline(projectRoot);
     const diagnosticsChanged =
       (this.repo.getMeta("unsupported_files") || "[]") !== nextUnsupported ||
       (this.repo.getMeta("skipped_files") || "[]") !== nextSkipped ||
@@ -648,9 +650,11 @@ export class IngestionPipeline {
       this.repo.setMeta("dependencies_indexed", String(dependenciesIndexed));
       this.repo.setMeta("unsupported_files", nextUnsupported);
       this.repo.setMeta("skipped_files", nextSkipped);
+      this.repo.setMeta("resolved_targets_dirty", "");
       this.repo.setMeta("uncovered_files", nextUncovered);
       this.repo.setMeta("resolved_targets_ready", "1");
       this.repo.setMeta("resolved_targets_revision", RESOLVER_REVISION);
+      this.repo.setMeta("resolved_targets_dirty", "");
       this.repo.setMeta("config_digest", configDigest);
       if (gitBaseline) {
         this.repo.setMeta("last_synced_git_sha", gitBaseline.headSha);
@@ -746,7 +750,7 @@ export class IngestionPipeline {
       prevDirty = [];
     }
 
-    const delta = resolveSeptumGitDelta(projectRoot, this.repo.getMeta("last_synced_git_sha"), prevDirty);
+    const delta = await resolveSeptumGitDelta(projectRoot, this.repo.getMeta("last_synced_git_sha"), prevDirty);
     if (!delta.ok) return null;
 
     // If any newly added/changed eligible source file falls outside known domains, fall back to full sync so uncovered_files stays exact.
@@ -966,8 +970,9 @@ export class IngestionPipeline {
     options.onProgress?.({ phase: "parsing", status: "done", processed: filesScanned, total: filesScanned });
     options.onProgress?.({ phase: "resolving", status: "done", symbols: symbolsIndexed, dependencies: dependenciesIndexed });
 
+    const resolvedTargetsDirty = this.repo.getMeta("resolved_targets_dirty") === "1";
     const updatedTargetsCount = this.refreshResolvedDependencyTargets(projectRoot, config, {
-      fullRefresh: removedFiles > 0,
+      fullRefresh: removedFiles > 0 || resolvedTargetsDirty,
       updatedPaths: updatedRelPaths,
     });
 
@@ -996,7 +1001,7 @@ export class IngestionPipeline {
 
     const nextUnsupported = JSON.stringify([...unsupportedSet]);
     const nextSkipped = JSON.stringify([...skippedMap.values()]);
-    const baseline = captureSeptumGitBaseline(projectRoot);
+    const baseline = await captureSeptumGitBaseline(projectRoot);
     const prevRevision = this.repo.getWorkspaceRevision();
     const durationMs = Math.round(performance.now() - startTime);
 
@@ -1009,6 +1014,7 @@ export class IngestionPipeline {
       this.repo.setMeta("dependencies_indexed", String(dependenciesIndexed));
       this.repo.setMeta("unsupported_files", nextUnsupported);
       this.repo.setMeta("skipped_files", nextSkipped);
+      this.repo.setMeta("resolved_targets_dirty", "");
       if (baseline) {
         this.repo.setMeta("last_synced_git_sha", baseline.headSha);
         this.repo.setMeta("last_synced_dirty_paths", JSON.stringify(baseline.dirtyRelPaths));
@@ -1324,11 +1330,54 @@ export class IngestionPipeline {
     ]));
   }
 
+  public refreshDependencyTargets(
+    config: ValidatedSeptumConfig,
+    options: { fullRefresh?: boolean; updatedPaths?: ReadonlySet<string> } = {}
+  ): number {
+    const resolvedTargetsDirty = this.repo.getMeta("resolved_targets_dirty") === "1";
+    const fullRefresh = Boolean(options.fullRefresh || resolvedTargetsDirty);
+    const updatedPaths = options.updatedPaths ?? new Set<string>();
+    if (!fullRefresh && updatedPaths.size === 0) return 0;
+
+    const projectRoot = this.resolveWorkspaceRoot(config, Object.values(config.domains)[0]?.root ?? ".");
+    let effectiveConfig = config;
+    if (Object.keys(config.domains).length === 0) {
+      const discovered = this.repo.getAllDomains().length
+        ? ConfigLoader.loadFromRepository(this.repo).domains
+        : this.autoDiscoverDomains(projectRoot);
+      const normalizedDomains: ValidatedSeptumConfig["domains"] = {};
+      for (const [dName, dCfg] of Object.entries(discovered)) {
+        normalizedDomains[dName] = {
+          root: dCfg.root,
+          description: dCfg.description,
+          allowed_dependencies: dCfg.allowed_dependencies || [],
+          forbidden_dependencies: dCfg.forbidden_dependencies || [],
+          archetypes: dCfg.archetypes || {},
+        };
+      }
+      effectiveConfig = { ...config, domains: normalizedDomains };
+    }
+    const updatedCount = this.refreshResolvedDependencyTargets(projectRoot, effectiveConfig, {
+      fullRefresh,
+      updatedPaths,
+    });
+    this.repo.runInTransaction(() => {
+      this.repo.setMeta("resolved_targets_dirty", "");
+      this.repo.setMeta("resolved_targets_ready", "1");
+      this.repo.setMeta("resolved_targets_revision", RESOLVER_REVISION);
+      if (updatedCount > 0) {
+        this.repo.bumpWorkspaceRevision();
+      }
+    });
+    return updatedCount;
+  }
+
   public removeFile(path: string, reason?: "file_too_large" | "unsupported"): void {
     this.repo.runInTransaction(() => {
       this.removeIndexedFile(path);
       this.repo.clearVerticalSlices();
       this.updateFileDiagnostics(path, reason);
+      this.repo.setMeta("resolved_targets_dirty", "1");
       this.repo.bumpWorkspaceRevision();
     });
   }
@@ -1432,6 +1481,7 @@ export class IngestionPipeline {
       });
       this.repo.clearVerticalSlices();
       this.updateFileDiagnostics(relPath);
+      this.repo.setMeta("resolved_targets_dirty", "1");
       this.repo.bumpWorkspaceRevision();
     });
 

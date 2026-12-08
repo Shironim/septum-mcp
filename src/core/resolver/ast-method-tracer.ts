@@ -34,7 +34,7 @@ export function findAstNodeForSymbol(unit: BoundUnit, sym: SymbolRecord): ts.Nod
     }
   };
   ts.forEachChild(unit.source, visit);
-  return best ?? unit.declaration(sym.line_start, sym.line_end);
+  return best ?? unit.declaration(sym.line_start, sym.line_end, sym.name);
 }
 
 /** Collect non-type-only AST import declarations and their referenced symbol names. */
