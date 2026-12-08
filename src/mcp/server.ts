@@ -426,7 +426,7 @@ export function createMcpServer(manager: WorkspaceManager, sessionOptions: Septu
         }, {
           signal,
           isDomainRegistration,
-          mode: isDomainRegistration || isMapSyncOrClassify || isSymbolLocate || (parsed.name === "septum_slice" && lease.context.repo.getMeta("slices_dirty") === "1")
+          mode: isDomainRegistration || isMapSyncOrClassify || isSymbolLocate || parsed.name === "septum_slice"
             ? "write"
             : "read",
           onSync,

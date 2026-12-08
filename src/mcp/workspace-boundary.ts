@@ -20,7 +20,7 @@ export async function runWorkspaceBoundary(
   const format = args.format ?? "text";
   const first = await audit(options.onSync, options.onAudit);
   if (!("stale_files" in first.payload) || !first.payload.stale_files.length) {
-    return renderBoundaryAudit(first, args.max_bytes, format);
+    return renderBoundaryAudit(first, args.max_bytes, format, context.root);
   }
 
   // The first audit has released the serial lane. The watcher uses that lane
@@ -31,7 +31,7 @@ export async function runWorkspaceBoundary(
     await waitForSharedWork(context.watcher.reconcileForAudit(), signal);
     const retried = await audit();
     signal?.throwIfAborted();
-    return renderBoundaryAudit(retried, args.max_bytes, format);
+    return renderBoundaryAudit(retried, args.max_bytes, format, context.root);
   } catch {
     if (signal?.aborted && !(signal.reason instanceof Error && signal.reason.name === "TimeoutError")) {
       signal.throwIfAborted();
@@ -46,6 +46,6 @@ export async function runWorkspaceBoundary(
           ? "Boundary audit deadline expired during index reconciliation or retry. The available evidence is incomplete."
           : "Boundary audit could not reconcile the index and complete the retry. The available evidence is incomplete. See workspace health for details.",
       },
-    }, args.max_bytes, format);
+    }, args.max_bytes, format, context.root);
   }
 }

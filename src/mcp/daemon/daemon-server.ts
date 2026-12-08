@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import {
   appendSeptumDaemonLog,
@@ -34,12 +34,13 @@ export interface SeptumHelloResponse {
   buildHash: string;
 }
 
-function readHandshakeLine(
+export function readHandshakeLine(
   socket: Socket,
   timeoutMs = 5000
-): Promise<{ rawLine: string; leftover: string }> {
+): Promise<{ rawLine: string; leftover: Buffer }> {
   return new Promise((resolve, reject) => {
-    let buffer = "";
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
     let settled = false;
     const timer = setTimeout(() => {
       cleanup();
@@ -66,16 +67,27 @@ function readHandshakeLine(
     };
 
     const onData = (chunk: Buffer | string) => {
-      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      const nl = buffer.indexOf("\n");
+      const bufChunk = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const nl = bufChunk.indexOf(0x0a);
       if (nl !== -1) {
-        const rawLine = buffer.slice(0, nl).replace(/\r$/, "");
-        const leftover = buffer.slice(nl + 1);
+        if (totalBytes + nl > 65_536) {
+          cleanup();
+          reject(new Error("Handshake frame too large"));
+          return;
+        }
+        chunks.push(bufChunk.subarray(0, nl));
+        const rawLine = Buffer.concat(chunks).toString("utf8").replace(/\r$/, "");
+        const leftover = bufChunk.subarray(nl + 1);
         cleanup();
         resolve({ rawLine, leftover });
-      } else if (buffer.length > 65_536) {
-        cleanup();
-        reject(new Error("Handshake frame too large"));
+      } else {
+        totalBytes += bufChunk.length;
+        if (totalBytes > 65_536) {
+          cleanup();
+          reject(new Error("Handshake frame too large"));
+          return;
+        }
+        chunks.push(bufChunk);
       }
     };
 
@@ -83,6 +95,28 @@ function readHandshakeLine(
     socket.on("error", onError);
     socket.on("close", onClose);
   });
+}
+
+export function unlinkOwnedDaemonFiles(
+  paths: Pick<SeptumDaemonPaths, "sockPath" | "pidPath">,
+  skipSock: boolean,
+  ownerPid: number = process.pid
+): void {
+  try {
+    if (!skipSock && existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
+  } catch {
+    // ignore
+  }
+  try {
+    if (existsSync(paths.pidPath)) {
+      const parsed = JSON.parse(readFileSync(paths.pidPath, "utf8")) as { pid?: unknown };
+      if (parsed.pid === ownerPid) {
+        unlinkSync(paths.pidPath);
+      }
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export async function runSeptumDaemonServer(options: {
@@ -122,12 +156,7 @@ export async function runSeptumDaemonServer(options: {
       activeSessions: activeSessions.size,
     });
     const deadline = setTimeout(() => {
-      try {
-        if (existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
-        if (existsSync(paths.pidPath)) unlinkSync(paths.pidPath);
-      } catch {
-        // ignore
-      }
+      unlinkOwnedDaemonFiles(paths, draining);
       process.exit(1);
     }, Math.max(RESOURCE_LIMITS.shutdownMs, 5000));
     deadline.unref();
@@ -141,12 +170,7 @@ export async function runSeptumDaemonServer(options: {
       await Promise.allSettled([...activeSessions].map((s) => s.close()));
       await manager.close();
     } finally {
-      try {
-        if (existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
-        if (existsSync(paths.pidPath)) unlinkSync(paths.pidPath);
-      } catch {
-        // ignore
-      }
+      unlinkOwnedDaemonFiles(paths, draining);
       clearTimeout(deadline);
       appendSeptumDaemonLog(paths, "daemon_stopped", { reason });
       process.exit(0);

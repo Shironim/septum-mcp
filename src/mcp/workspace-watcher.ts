@@ -202,7 +202,15 @@ export class WorkspaceWatcher {
     // SV-07: forceVerify forces verification in both native and polling modes
     const verify = forceVerify || this.mode === 'polling' || Date.now() - this.lastVerify >= RESOURCE_LIMITS.verifyMs;
     const poll = this.mode === 'polling';
-    if (!poll && !verify && !this.reconcile && !this.pending.size && !this.repo.getMeta('sync_error')) return;
+    if (
+      !poll &&
+      !verify &&
+      !this.reconcile &&
+      !this.pending.size &&
+      !this.repo.getMeta('sync_error') &&
+      this.repo.getMeta('resolved_targets_dirty') !== '1' &&
+      this.repo.getMeta('slices_dirty') !== '1'
+    ) return;
     this.flushing = this.queue.run(async () => {
       await this.ready;
       signal?.throwIfAborted();
@@ -216,6 +224,8 @@ export class WorkspaceWatcher {
         if (this.enableWatch) this.registerDirectories();
       }
       let sourceEvents = false;
+      const updatedPaths = new Set<string>();
+      let removedAny = false;
       while (this.pending.size) {
         sourceEvents = true;
         const paths = [...this.pending]; this.pending.clear();
@@ -223,9 +233,21 @@ export class WorkspaceWatcher {
           signal?.throwIfAborted();
           this.abort.signal.throwIfAborted();
           const target = resolve(this.root, filename);
-          if (existsSync(target)) await this.pipeline.ingestFile(target, config);
-          else this.pipeline.removeFile(filename);
+          if (existsSync(target)) {
+            if (await this.pipeline.ingestFile(target, config)) {
+              updatedPaths.add(filename);
+            }
+          } else {
+            this.pipeline.removeFile(filename);
+            removedAny = true;
+          }
         }
+      }
+      if (sourceEvents || this.repo.getMeta('resolved_targets_dirty') === '1') {
+        this.pipeline.refreshDependencyTargets(config, {
+          fullRefresh: removedAny,
+          updatedPaths,
+        });
       }
       if (this.repo.getMeta('slices_dirty') === '1') {
         await rebuildSliceCatalog(this.repo, this.root, {
