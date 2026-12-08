@@ -54,7 +54,7 @@ export async function handleInitCommand(forceOrOptions: boolean | InitCommandOpt
   const db = new SeptumDatabase(dbPath);
   try {
     const repo = new SeptumRepository(db.raw);
-    const domains = TopologyDetector.discoverAndPersist(repo, workspaceRoot, force);
+    const domains = TopologyDetector.discoverAndPersist(repo, workspaceRoot, true);
     const domainNames = Object.keys(domains);
     console.log(`\x1b[36m│\x1b[0m  \x1b[32m✓\x1b[0m Discovered and registered ${domainNames.length} domain(s) in SQLite SSOT:`);
     for (const name of domainNames) {
@@ -185,7 +185,7 @@ export async function handleInitCommand(forceOrOptions: boolean | InitCommandOpt
 
     const harnessSummaryMap: Record<string, string> = {
       antigravity: "Antigravity skills & rules active in '.agents/' (hooks template saved in '.agents/hooks.json' for global copy)",
-      claude: "Claude Code skills, boundary hooks, and MCP server active in '.claude/', '.mcp.json', and 'CLAUDE.md'",
+      claude: "Claude Code skills, boundary hooks, and MCP server active in '.claude/' and '.mcp.json'",
       codex: "Codex CLI skills, boundary hooks, and MCP server active in '.codex/'",
       opencode: "OpenCode skills, boundary plugin, and MCP server active in '.opencode/' and 'opencode.json'",
     };

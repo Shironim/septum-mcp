@@ -41,6 +41,7 @@ export interface SelfUpdateDeps {
 
 const GITHUB_REPO = "Shironim/septum-mcp";
 const BINARY_PREFIX = "septum";
+const PACKAGE_MANAGER_TIMEOUT_MS = 120_000;
 
 export function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^v/, "");
@@ -246,11 +247,19 @@ export async function runSelfUpdate(
   const runCmd =
     deps.runCommandFn ??
     ((bin: string, args: string[]) => {
-      const res = spawnSync(bin, args, { encoding: "utf8" });
+      const res = spawnSync(bin, args, {
+        encoding: "utf8",
+        timeout: PACKAGE_MANAGER_TIMEOUT_MS,
+      });
+      const errMsg =
+        res.error && "code" in res.error && res.error.code === "ETIMEDOUT"
+          ? `timed out after ${PACKAGE_MANAGER_TIMEOUT_MS}ms`
+          : res.error?.message;
+      const stderr = [res.stderr?.trim(), errMsg].filter(Boolean).join("; ") || undefined;
       return {
         status: res.status ?? 1,
         stdout: res.stdout,
-        stderr: res.stderr,
+        stderr,
       };
     });
 

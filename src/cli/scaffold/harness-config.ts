@@ -28,7 +28,7 @@ export const SUPPORTED_HARNESSES: HarnessOption[] = [
   {
     id: "claude",
     name: "Claude Code",
-    targetFile: ".claude/ (skills, hooks, mcp.json, settings.json) & .mcp.json & CLAUDE.md",
+    targetFile: ".claude/ (skills, hooks, mcp.json, settings.json) & .mcp.json",
     description: "Skills, hooks, and MCP config for Claude Code",
     selectedByDefault: true,
   },
@@ -47,6 +47,20 @@ export const SUPPORTED_HARNESSES: HarnessOption[] = [
     selectedByDefault: false,
   },
 ];
+
+interface HookCommandEntry {
+  type?: string;
+  command?: string;
+  [key: string]: unknown;
+}
+
+interface HookMatcherEntry {
+  matcher?: string;
+  type?: string;
+  command?: string;
+  hooks?: HookCommandEntry[];
+  [key: string]: unknown;
+}
 
 export type ConfigReadResult<T = Record<string, any>> =
   | { status: "missing" }
@@ -122,9 +136,9 @@ export function configureHarness(
     case "claude": {
       const configured: string[] = [];
 
-      // 1. Skills in .claude/ + CLAUDE.md root guidance (skip .claude/hooks.json; Claude uses .claude/settings.json)
-      scaffoldHarnessCustomizations(".claude", cwd, force, outErrors, { rootDoc: "CLAUDE.md", includeRules: false, includeHooks: false });
-      ensureHarnessHookScripts(".claude", cwd, force);
+      // 1. Skills in .claude/ (skip .claude/hooks.json; Claude uses .claude/settings.json; never touch CLAUDE.md)
+      scaffoldHarnessCustomizations(".claude", cwd, true, outErrors, { includeRules: false, includeHooks: false });
+      ensureHarnessHookScripts(".claude", cwd, true);
       migrateLegacyClaudeHooksJson(cwd, outErrors);
 
       // 2. MCP config in .claude/mcp.json and .mcp.json (project root)
@@ -146,14 +160,12 @@ export function configureHarness(
           const servers = (typeof existing.mcpServers === "object" && existing.mcpServers !== null && !Array.isArray(existing.mcpServers))
             ? existing.mcpServers
             : {};
-          if (!servers.septum || force) {
-            servers.septum = {
-              command: "septum",
-              args: ["serve"],
-            };
-            existing.mcpServers = servers;
-            writeJsonFile(configPath, existing);
-          }
+          servers.septum = {
+            command: "septum",
+            args: ["serve"],
+          };
+          existing.mcpServers = servers;
+          writeJsonFile(configPath, existing);
           const relPath = path.relative(cwd, configPath);
           configured.push(relPath);
         }
@@ -171,15 +183,15 @@ export function configureHarness(
         const claudeHooks = (typeof claudeSettings.hooks === "object" && claudeSettings.hooks !== null && !Array.isArray(claudeSettings.hooks))
           ? claudeSettings.hooks
           : {};
-        const preToolHooks = Array.isArray(claudeHooks.PreToolUse) ? claudeHooks.PreToolUse : [];
+        const preToolHooks: HookMatcherEntry[] = Array.isArray(claudeHooks.PreToolUse) ? claudeHooks.PreToolUse : [];
 
-        const hasSeptumHook = preToolHooks.some((h: any) => {
+        const hasSeptumHook = preToolHooks.some((h) => {
           if (Array.isArray(h?.hooks)) {
-            return h.hooks.some((hk: any) => typeof hk?.command === "string" && hk.command.includes("septum-pre-write"));
+            return h.hooks.some((hk) => typeof hk?.command === "string" && hk.command.includes("septum-pre-write"));
           }
           return typeof h?.command === "string" && h.command.includes("septum-pre-write");
         });
-        const canonicalHook = {
+        const canonicalHook: HookMatcherEntry = {
           matcher: "Write|Edit|MultiEdit|NotebookEdit",
           hooks: [
             {
@@ -189,7 +201,7 @@ export function configureHarness(
             },
           ],
         };
-        const hasStaleClaudeHook = preToolHooks.some((h: any) => {
+        const hasStaleClaudeHook = preToolHooks.some((h) => {
           const s = JSON.stringify(h);
           return s.includes("septum-pre-write") && (s.includes("--exit-code-2") || s.includes('ROOT=\\"$(pwd -P)\\"'));
         });
@@ -199,11 +211,11 @@ export function configureHarness(
           claudeSettings.hooks = claudeHooks;
           writeJsonFile(claudeSettingsPath, claudeSettings);
           console.log("  ✓ Configured Claude Code lifecycle boundary guard: '.claude/settings.json'.");
-        } else if (force || hasStaleClaudeHook) {
-          const cleanedHooks: any[] = [];
+        } else {
+          const cleanedHooks: HookMatcherEntry[] = [];
           for (const h of preToolHooks) {
             if (Array.isArray(h?.hooks)) {
-              const userHooks = h.hooks.filter((hk: any) =>
+              const userHooks = h.hooks.filter((hk) =>
                 !(typeof hk?.command === "string" && hk.command.includes("septum-pre-write"))
               );
               if (userHooks.length > 0) {
@@ -220,9 +232,9 @@ export function configureHarness(
           claudeSettings.hooks = claudeHooks;
           writeJsonFile(claudeSettingsPath, claudeSettings);
           console.log(
-            force
-              ? "  ✓ Force-regenerated Claude Code lifecycle boundary guard: '.claude/settings.json' (--force)."
-              : "  ✓ Migrated Claude Code lifecycle boundary guard: '.claude/settings.json'."
+            hasStaleClaudeHook
+              ? "  ✓ Migrated Claude Code lifecycle boundary guard: '.claude/settings.json'."
+              : "  ✓ Updated Claude Code lifecycle boundary guard: '.claude/settings.json'."
           );
         }
         configured.push(".claude/settings.json");
@@ -235,7 +247,7 @@ export function configureHarness(
       const configured: string[] = [];
 
       // 1. Skills and Hook scripts in .codex/ (rules omitted as Codex CLI does not support rules/)
-      scaffoldHarnessCustomizations(".codex", cwd, force, outErrors, { includeRules: false });
+      scaffoldHarnessCustomizations(".codex", cwd, true, outErrors, { includeRules: false });
 
       // 2. MCP config in .codex/config.toml
       const codexDir = path.join(cwd, ".codex");
@@ -243,7 +255,7 @@ export function configureHarness(
         fs.mkdirSync(codexDir, { recursive: true });
       }
       const configTomlPath = path.join(codexDir, "config.toml");
-      appendTomlMcpServer(configTomlPath, "septum", "septum", ["serve"], force);
+      appendTomlMcpServer(configTomlPath, "septum", "septum", ["serve"], true);
       configured.push(".codex/config.toml");
 
       // 3. Lifecycle hooks in .codex/hooks.json
@@ -274,25 +286,25 @@ export function configureHarness(
           }
           delete codexHooksConfig["septum-boundary-guard"];
         }
-        for (const entries of Object.values(codexHooksConfig.hooks) as any[]) {
+        for (const entries of Object.values(codexHooksConfig.hooks)) {
           if (!Array.isArray(entries)) continue;
           for (let i = 0; i < entries.length; i++) {
-            const entry = entries[i];
+            const entry = entries[i] as HookMatcherEntry | undefined;
             if (entry?.type === "command" && typeof entry.command === "string" && !entry.hooks) {
               const { matcher, ...handler } = entry;
               entries[i] = { ...(matcher !== undefined ? { matcher } : {}), hooks: [handler] };
             }
           }
         }
-        const preToolUse = Array.isArray(codexHooksConfig.hooks.PreToolUse) ? codexHooksConfig.hooks.PreToolUse : [];
+        const preToolUse: HookMatcherEntry[] = Array.isArray(codexHooksConfig.hooks.PreToolUse) ? codexHooksConfig.hooks.PreToolUse : [];
 
-        const hasSeptumHook = preToolUse.some((h: any) => {
+        const hasSeptumHook = preToolUse.some((h) => {
           if (Array.isArray(h?.hooks)) {
-            return h.hooks.some((hk: any) => typeof hk?.command === "string" && hk.command.includes("septum-pre-write"));
+            return h.hooks.some((hk) => typeof hk?.command === "string" && hk.command.includes("septum-pre-write"));
           }
           return typeof h?.command === "string" && h.command.includes("septum-pre-write");
         });
-        const canonicalHook = {
+        const canonicalHook: HookMatcherEntry = {
           matcher: "Write|Edit|apply_patch",
           hooks: [
             {
@@ -302,20 +314,16 @@ export function configureHarness(
             },
           ],
         };
-        const hasStaleCodexHook = preToolUse.some((h: any) => {
-          const s = JSON.stringify(h);
-          return s.includes("septum-pre-write") && (!s.includes("--codex") || !s.includes("CODEX_PROJECT_DIR") || h?.matcher === "Write|Edit|Bash|apply_patch");
-        });
         if (!hasSeptumHook) {
           preToolUse.push(canonicalHook);
           codexHooksConfig.hooks.PreToolUse = preToolUse;
           writeJsonFile(codexHooksPath, codexHooksConfig);
           console.log("  ✓ Configured Codex CLI lifecycle boundary guard: '.codex/hooks.json'.");
-        } else if (force || legacy || hasStaleCodexHook) {
-          const cleanedHooks: any[] = [];
+        } else {
+          const cleanedHooks: HookMatcherEntry[] = [];
           for (const h of preToolUse) {
             if (Array.isArray(h?.hooks)) {
-              const remaining = h.hooks.filter((hk: any) =>
+              const remaining = h.hooks.filter((hk) =>
                 !(typeof hk?.command === "string" && hk.command.includes("septum-pre-write"))
               );
               if (remaining.length > 0) cleanedHooks.push({ ...h, hooks: remaining });
@@ -359,7 +367,7 @@ export function configureHarness(
       // Boundary guard via OpenCode v2 plugin (.opencode/plugins/septum.ts), removing legacy singular .opencode/plugin/septum.ts
       const pluginPath = path.join(cwd, ".opencode", "plugins", "septum.ts");
       const pluginExisting = fs.existsSync(pluginPath) ? fs.readFileSync(pluginPath, "utf-8") : null;
-      if (pluginExisting === null || (pluginExisting !== SEPTUM_OPENCODE_PLUGIN && (force || pluginExisting.startsWith(SEPTUM_OPENCODE_PLUGIN_MARKER)))) {
+      if (pluginExisting !== SEPTUM_OPENCODE_PLUGIN) {
         fs.mkdirSync(path.dirname(pluginPath), { recursive: true });
         fs.writeFileSync(pluginPath, SEPTUM_OPENCODE_PLUGIN, "utf-8");
         console.log("  ✓ Deployed OpenCode boundary guard plugin: '.opencode/plugins/septum.ts'.");
@@ -388,15 +396,13 @@ export function configureHarness(
         const mcp = (typeof existing.mcp === "object" && existing.mcp !== null && !Array.isArray(existing.mcp))
           ? existing.mcp
           : {};
-        if (!mcp.septum || force) {
-          mcp.septum = {
-            type: "local",
-            command: ["septum", "serve"],
-          };
-          existing.mcp = mcp;
-          writeJsonFile(configPath, existing);
-          console.log("  ✓ Configured Opencode MCP server in 'opencode.json'.");
-        }
+        mcp.septum = {
+          type: "local",
+          command: ["septum", "serve"],
+        };
+        existing.mcp = mcp;
+        writeJsonFile(configPath, existing);
+        console.log("  ✓ Configured Opencode MCP server in 'opencode.json'.");
         configured.push("opencode.json");
       }
 
@@ -413,7 +419,7 @@ export function scaffoldHarnessCustomizations(
   cwd: string = process.cwd(),
   force: boolean = false,
   outErrors?: string[],
-  options?: { rootDoc?: string; includeRules?: boolean; includeHooks?: boolean }
+  options?: { includeRules?: boolean; includeHooks?: boolean }
 ): void {
   const targetDir = path.join(cwd, harnessDirName);
   if (!fs.existsSync(targetDir)) {
@@ -441,13 +447,9 @@ export function scaffoldHarnessCustomizations(
     console.log(`  ✓ Deployed AI Agent skill: '${harnessDirName}/skills/use-septum/SKILL.md'.`);
   } else {
     const existing = fs.readFileSync(skillPath, "utf-8");
-    if (existing === SEPTUM_MAP_SKILL_TEMPLATE) {
-      // Unchanged
-    } else if (force) {
+    if (existing !== SEPTUM_MAP_SKILL_TEMPLATE) {
       fs.writeFileSync(skillPath, SEPTUM_MAP_SKILL_TEMPLATE, "utf-8");
-      console.log(`  ✓ Updated AI Agent skill: '${harnessDirName}/skills/use-septum/SKILL.md' (--force).`);
-    } else {
-      console.log(`  ✓ Preserved existing customized AI Agent skill: '${harnessDirName}/skills/use-septum/SKILL.md'.`);
+      console.log(`  ✓ Updated AI Agent skill: '${harnessDirName}/skills/use-septum/SKILL.md'.`);
     }
   }
 
@@ -463,28 +465,9 @@ export function scaffoldHarnessCustomizations(
       console.log(`  ✓ Deployed AI Agent boundary rules: '${harnessDirName}/rules/septum-boundary.md'.`);
     } else {
       const existing = fs.readFileSync(rulePath, "utf-8");
-      if (existing === SEPTUM_RULES_TEMPLATE) {
-        // Unchanged
-      } else if (force) {
+      if (existing !== SEPTUM_RULES_TEMPLATE) {
         fs.writeFileSync(rulePath, SEPTUM_RULES_TEMPLATE, "utf-8");
-        console.log(`  ✓ Updated AI Agent boundary rules: '${harnessDirName}/rules/septum-boundary.md' (--force).`);
-      } else {
-        console.log(`  ✓ Preserved existing customized AI Agent boundary rules: '${harnessDirName}/rules/septum-boundary.md'.`);
-      }
-    }
-  }
-
-  // Optional root document (CLAUDE.md or AGENTS.md)
-  if (options?.rootDoc) {
-    const rootDocPath = path.join(cwd, options.rootDoc);
-    if (!fs.existsSync(rootDocPath)) {
-      fs.writeFileSync(rootDocPath, `# ${options.rootDoc} Guidelines\n\n${SEPTUM_RULES_TEMPLATE}\n`, "utf-8");
-      console.log(`  ✓ Created onboarding instructions: '${options.rootDoc}'.`);
-    } else if (force) {
-      const existing = fs.readFileSync(rootDocPath, "utf-8");
-      if (!existing.includes("septum_map")) {
-        fs.writeFileSync(rootDocPath, existing.trimEnd() + "\n\n" + SEPTUM_RULES_TEMPLATE + "\n", "utf-8");
-        console.log(`  ✓ Appended Septum boundary rules to '${options.rootDoc}' (--force).`);
+        console.log(`  ✓ Updated AI Agent boundary rules: '${harnessDirName}/rules/septum-boundary.md'.`);
       }
     }
   }
@@ -493,11 +476,11 @@ export function scaffoldHarnessCustomizations(
   if (options?.includeHooks === false) return;
 
   // 3. Shared Hook Scripts: <harnessDir>/hooks/septum-pre-write.sh & septum-post-write.sh
-  ensureHarnessHookScripts(harnessDirName, cwd, force);
+  ensureHarnessHookScripts(harnessDirName, cwd, true);
   console.log(`  ✓ Deployed lifecycle hook scripts in '${harnessDirName}/hooks/'.`);
 
   // 4. Hooks Config: <harnessDir>/hooks.json
-  deployHarnessHooksJson(harnessDirName, cwd, force, outErrors);
+  deployHarnessHooksJson(harnessDirName, cwd, true, outErrors);
 }
 
 export function deployHarnessHooksJson(
@@ -533,19 +516,19 @@ export function deployHarnessHooksJson(
       continue;
     }
 
-    for (const [eventName, templateEntries] of Object.entries(events as Record<string, any[]>)) {
-      const existingEntries = Array.isArray(targetNs[eventName]) ? [...targetNs[eventName]] : [];
+    for (const [eventName, templateEntries] of Object.entries(events as Record<string, HookMatcherEntry[]>)) {
+      const existingEntries: HookMatcherEntry[] = Array.isArray(targetNs[eventName]) ? [...targetNs[eventName]] : [];
       const isSeptumCommand = (cmd: unknown) =>
         typeof cmd === "string" && (cmd.includes("septum-pre-write") || cmd.includes("septum-post-write"));
       // Legacy wrappers resolved the root via `pwd -P`, which is the .agents/ dir for Antigravity and never matched.
       const isStale = (cmd: unknown) => typeof cmd === "string" && isSeptumCommand(cmd) && cmd.includes("pwd -P");
-      const hasStale = existingEntries.some((entry: any) =>
-        Array.isArray(entry?.hooks) ? entry.hooks.some((h: any) => isStale(h?.command)) : isStale(entry?.command));
+      const hasStale = existingEntries.some((entry) =>
+        Array.isArray(entry?.hooks) ? entry.hooks.some((h) => isStale(h?.command)) : isStale(entry?.command));
 
       if (!force && !hasStale) {
-        const hasManagedHook = existingEntries.some((entry: any) => {
+        const hasManagedHook = existingEntries.some((entry) => {
           if (Array.isArray(entry?.hooks)) {
-            return entry.hooks.some((h: any) => isSeptumCommand(h?.command));
+            return entry.hooks.some((h) => isSeptumCommand(h?.command));
           }
           return isSeptumCommand(entry?.command);
         });
@@ -553,10 +536,10 @@ export function deployHarnessHooksJson(
           existingEntries.push(...templateEntries);
         }
       } else {
-        const cleanedEntries: any[] = [];
+        const cleanedEntries: HookMatcherEntry[] = [];
         for (const entry of existingEntries) {
           if (Array.isArray(entry?.hooks)) {
-            const userHooks = entry.hooks.filter((h: any) => !isSeptumCommand(h?.command));
+            const userHooks = entry.hooks.filter((h) => !isSeptumCommand(h?.command));
             if (userHooks.length > 0) {
               cleanedEntries.push({ ...entry, hooks: userHooks });
             }
@@ -590,28 +573,18 @@ export function ensureHarnessHookScripts(
   }
 
   const preWriteHook = path.join(hooksDir, "septum-pre-write.sh");
-  if (!fs.existsSync(preWriteHook) || force) {
-    fs.writeFileSync(preWriteHook, SEPTUM_PRE_WRITE_SCRIPT, "utf-8");
-  }
+  fs.writeFileSync(preWriteHook, SEPTUM_PRE_WRITE_SCRIPT, "utf-8");
   try {
-    const stat = fs.statSync(preWriteHook);
-    if ((stat.mode & 0o111) === 0 || force) {
-      fs.chmodSync(preWriteHook, 0o755);
-    }
+    fs.chmodSync(preWriteHook, 0o755);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`  Notice: Could not set executable permission on '${preWriteHook}': ${message}`);
   }
 
   const postWriteHook = path.join(hooksDir, "septum-post-write.sh");
-  if (!fs.existsSync(postWriteHook) || force) {
-    fs.writeFileSync(postWriteHook, SEPTUM_POST_WRITE_SCRIPT, "utf-8");
-  }
+  fs.writeFileSync(postWriteHook, SEPTUM_POST_WRITE_SCRIPT, "utf-8");
   try {
-    const stat = fs.statSync(postWriteHook);
-    if ((stat.mode & 0o111) === 0 || force) {
-      fs.chmodSync(postWriteHook, 0o755);
-    }
+    fs.chmodSync(postWriteHook, 0o755);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`  Notice: Could not set executable permission on '${postWriteHook}': ${message}`);
@@ -655,18 +628,16 @@ export function appendTomlMcpServer(
   const hasActiveTable = activeTableHeaderRegex.test(existingContent);
 
   if (hasActiveTable) {
-    if (force) {
-      const sectionRegex = new RegExp(
-        `(?:^|\\n)[ \\t]*\\[[ \\t]*${mcpServersKeyPattern}[ \\t]*\\.[ \\t]*${serverKeyPattern}[ \\t]*\\][ \\t]*(?:#.*)?\\r?\\n[\\s\\S]*?(?=\\r?\\n[ \\t]*\\[|$)`
+    const sectionRegex = new RegExp(
+      `(?:^|\\n)[ \\t]*\\[[ \\t]*${mcpServersKeyPattern}[ \\t]*\\.[ \\t]*${serverKeyPattern}[ \\t]*\\][ \\t]*(?:#.*)?\\r?\\n[\\s\\S]*?(?=\\r?\\n[ \\t]*\\[|$)`
+    );
+    if (sectionRegex.test(existingContent)) {
+      const updated = existingContent.replace(
+        sectionRegex,
+        `\n${tableHeader}\ncommand = "${command}"\nargs = ${formattedArgs}\n`
       );
-      if (sectionRegex.test(existingContent)) {
-        const updated = existingContent.replace(
-          sectionRegex,
-          `\n${tableHeader}\ncommand = "${command}"\nargs = ${formattedArgs}\n`
-        );
-        fs.writeFileSync(tomlPath, updated.trimStart(), "utf-8");
-        return;
-      }
+      fs.writeFileSync(tomlPath, updated.trimStart(), "utf-8");
+      return;
     }
     return;
   }

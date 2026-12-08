@@ -123,15 +123,8 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       fs.writeFileSync(preWriteFile, customPreWrite, "utf-8");
       fs.writeFileSync(postWriteFile, customPostWrite, "utf-8");
 
-      // Without force: user customizations are preserved
+      // Overwrites Septum-owned templates and hook scripts by default without requiring --force
       scaffoldAgentCustomizations(tmpDir, false);
-      expect(fs.readFileSync(skillFile, "utf-8")).toBe(customSkill);
-      expect(fs.readFileSync(ruleFile, "utf-8")).toBe(customRule);
-      expect(fs.readFileSync(preWriteFile, "utf-8")).toBe(customPreWrite);
-      expect(fs.readFileSync(postWriteFile, "utf-8")).toBe(customPostWrite);
-
-      // With force: force-regenerates templates and hook scripts
-      scaffoldAgentCustomizations(tmpDir, true);
       expect(fs.readFileSync(skillFile, "utf-8")).toBe(SEPTUM_MAP_SKILL_TEMPLATE);
       expect(fs.readFileSync(ruleFile, "utf-8")).toBe(SEPTUM_RULES_TEMPLATE);
       expect(fs.readFileSync(preWriteFile, "utf-8")).toBe(SEPTUM_PRE_WRITE_SCRIPT);
@@ -167,21 +160,15 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
         "utf-8"
       );
 
-      // Without force: leaves existing hooks untouched
+      // Updates Septum hook to canonical by default without requiring --force, keeping user hook and preferences intact
       configureHarness("claude", tmpDir, false);
-      const afterWithoutForce = JSON.parse(fs.readFileSync(settingsPath, "utf-8"));
-      expect(afterWithoutForce.hooks.PreToolUse).toHaveLength(2);
-      expect(afterWithoutForce.hooks.PreToolUse[1].hooks[0].command).toContain("OLD_SEPTUM_COMMAND");
-
-      // With force: updates Septum hook to canonical, keeps user hook and preferences intact
-      configureHarness("claude", tmpDir, true);
-      const afterWithForce = JSON.parse(fs.readFileSync(settingsPath, "utf-8"));
-      expect(afterWithForce.user_preference).toBe("dark_mode");
-      expect(afterWithForce.hooks.PreToolUse).toHaveLength(2);
-      expect(afterWithForce.hooks.PreToolUse[0]).toEqual(userHook);
-      expect(afterWithForce.hooks.PreToolUse[1].matcher).toBe("Write|Edit|MultiEdit|NotebookEdit");
-      expect(afterWithForce.hooks.PreToolUse[1].hooks[0].command).toContain("--claude");
-      expect(afterWithForce.hooks.PreToolUse[1].hooks[0].command).not.toContain("OLD_SEPTUM_COMMAND");
+      const afterDefault = JSON.parse(fs.readFileSync(settingsPath, "utf-8"));
+      expect(afterDefault.user_preference).toBe("dark_mode");
+      expect(afterDefault.hooks.PreToolUse).toHaveLength(2);
+      expect(afterDefault.hooks.PreToolUse[0]).toEqual(userHook);
+      expect(afterDefault.hooks.PreToolUse[1].matcher).toBe("Write|Edit|MultiEdit|NotebookEdit");
+      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).toContain("--claude");
+      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).not.toContain("OLD_SEPTUM_COMMAND");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -248,12 +235,8 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       const initialToml = `[general]\nmodel = "o3"\n\n[mcp_servers.septum]\ncommand = "old_septum"\nargs = ["legacy"]\n\n[mcp_servers.other]\ncommand = "other_tool"\nargs = []\n`;
       fs.writeFileSync(tomlPath, initialToml, "utf-8");
 
-      // Without force: leaves old septum config untouched
+      // Updates [mcp_servers.septum] to canonical by default without requiring --force while preserving [general] and [mcp_servers.other]
       configureHarness("codex", tmpDir, false);
-      expect(fs.readFileSync(tomlPath, "utf-8")).toBe(initialToml);
-
-      // With force: updates [mcp_servers.septum] to canonical while preserving [general] and [mcp_servers.other]
-      configureHarness("codex", tmpDir, true);
       const updatedToml = fs.readFileSync(tomlPath, "utf-8");
       expect(updatedToml).toContain('[general]\nmodel = "o3"');
       expect(updatedToml).toContain('[mcp_servers.other]\ncommand = "other_tool"');

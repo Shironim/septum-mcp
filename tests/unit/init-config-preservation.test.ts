@@ -62,7 +62,7 @@ describe("F2-06: Config & Template Preservation on Init", () => {
     }
   });
 
-  it("should preserve user customizations in skill, rule, and guard on init without force", () => {
+  it("should overwrite Septum skill, rule, and guard by default on init without force while preserving user hooks", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-cfg-custom-agent-"));
     try {
       const geminiDir = path.join(tmpDir, ".agents");
@@ -87,12 +87,12 @@ describe("F2-06: Config & Template Preservation on Init", () => {
 
       scaffoldAgentCustomizations(tmpDir, false);
 
-      expect(fs.readFileSync(skillPath, "utf-8")).toBe(customSkill);
-      expect(fs.readFileSync(rulePath, "utf-8")).toBe(customRule);
+      expect(fs.readFileSync(skillPath, "utf-8")).toContain("name: use-septum");
+      expect(fs.readFileSync(rulePath, "utf-8")).toContain("septum_map");
 
       const parsedHooks = JSON.parse(fs.readFileSync(hooksJsonPath, "utf-8"));
       expect(parsedHooks["user-custom-hook"]).toEqual({ enabled: true });
-      expect(parsedHooks["septum-boundary-guard"]).toEqual({ user_override: true });
+      expect(parsedHooks["septum-boundary-guard"].PreToolUse).toBeDefined();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -134,7 +134,7 @@ describe("F2-06: Config & Template Preservation on Init", () => {
     }
   });
 
-  it("should preserve existing user custom septum server and unrelated servers in .mcp.json", () => {
+  it("should overwrite septum server entry by default while preserving unrelated servers in .mcp.json", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-cfg-custom-mcp-"));
     try {
       const mcpPath = path.join(tmpDir, ".mcp.json");
@@ -152,7 +152,7 @@ describe("F2-06: Config & Template Preservation on Init", () => {
       const parsedMcp = JSON.parse(fs.readFileSync(mcpPath, "utf-8"));
       expect(parsedMcp.user_setting).toBe(true);
       expect(parsedMcp.mcpServers.other).toEqual({ command: "keep" });
-      expect(parsedMcp.mcpServers.septum).toEqual({ command: "user-septum", args: ["custom"] });
+      expect(parsedMcp.mcpServers.septum).toEqual({ command: "septum", args: ["serve"] });
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -214,16 +214,18 @@ describe("F2-06: Config & Template Preservation on Init", () => {
       }
     });
 
-    it("should scaffold skills, hooks, CLAUDE.md and mcp in .claude and root for Claude Code (.claude)", () => {
+    it("should scaffold skills, hooks, and mcp in .claude and root for Claude Code (.claude) without creating CLAUDE.md", () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-test-claude-"));
       try {
         const res = configureHarness("claude", tmpDir, false);
         expect(res).toContain(".mcp.json");
 
         expect(fs.existsSync(path.join(tmpDir, ".claude", "skills", "use-septum", "SKILL.md"))).toBe(true);
-        // Rules must NOT be generated for Claude Code
+        // Rules and root CLAUDE.md must NOT be generated for Claude Code
         expect(fs.existsSync(path.join(tmpDir, ".claude", "rules", "septum-boundary.md"))).toBe(false);
-        expect(fs.existsSync(path.join(tmpDir, "CLAUDE.md"))).toBe(true);
+        expect(fs.existsSync(path.join(tmpDir, "CLAUDE.md"))).toBe(false);
+        expect(fs.existsSync(path.join(tmpDir, "AGENTS.md"))).toBe(false);
+        expect(fs.existsSync(path.join(tmpDir, "GEMINI.md"))).toBe(false);
         expect(fs.existsSync(path.join(tmpDir, ".claude", "hooks", "septum-pre-write.sh"))).toBe(true);
         expect(fs.existsSync(path.join(tmpDir, ".claude", "settings.json"))).toBe(true);
 
