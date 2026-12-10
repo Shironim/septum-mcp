@@ -5,6 +5,29 @@ import { initializeDatabaseSchema } from "./schema.ts";
 
 const BUSY_TIMEOUT_MS = 15000;
 
+function isSqliteBusyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string };
+  return err.code === "SQLITE_BUSY" || /database is locked/i.test(err.message ?? "");
+}
+
+function runWithBusyRetry<T>(fn: () => T, timeoutMs = BUSY_TIMEOUT_MS): T {
+  const deadline = Date.now() + timeoutMs;
+  let delayMs = 5;
+  while (true) {
+    try {
+      return fn();
+    } catch (error) {
+      if (!isSqliteBusyError(error) || Date.now() >= deadline) {
+        throw error;
+      }
+      const jitter = Math.floor(Math.random() * 5);
+      Bun.sleepSync(delayMs + jitter);
+      delayMs = Math.min(delayMs * 2, 50);
+    }
+  }
+}
+
 export class SeptumDatabase {
   private db: Database;
   private dbPath: string;
@@ -42,12 +65,16 @@ export class SeptumDatabase {
   }
 
   private configurePragmas(): void {
-    // Install busy_timeout first so SQLite's C busy handler waits natively without blocking JS with Atomics.wait.
+    // Install busy_timeout first so SQLite's C busy handler waits natively for normal lock contention.
     this.db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
-    const journalMode = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get()?.journal_mode;
-    if (journalMode?.toLowerCase() !== "wal") {
-      this.db.run("PRAGMA journal_mode = WAL;");
-    }
+    // Switching DELETE -> WAL on a brand-new DB can still return SQLITE_BUSY immediately
+    // without invoking the busy handler when two processes upgrade locks concurrently.
+    runWithBusyRetry(() => {
+      const journalMode = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get()?.journal_mode;
+      if (journalMode?.toLowerCase() !== "wal") {
+        this.db.run("PRAGMA journal_mode = WAL;");
+      }
+    });
     this.db.run("PRAGMA foreign_keys = ON;");
     this.db.run("PRAGMA synchronous = NORMAL;");
     this.db.run("PRAGMA temp_store = MEMORY;");
@@ -56,7 +83,7 @@ export class SeptumDatabase {
   }
 
   private initSchema(): void {
-    initializeDatabaseSchema(this.db);
+    runWithBusyRetry(() => initializeDatabaseSchema(this.db));
   }
 
   public get raw(): Database {
