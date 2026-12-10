@@ -46,6 +46,7 @@ export class BladeExtractor implements CodeExtractor {
     // 2. Line-by-line scanning for Blade directives, components, and DOM IDs
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (line === undefined) continue;
       const trimmed = line.trim();
       const lineNum = i + 1;
 
@@ -53,7 +54,7 @@ export class BladeExtractor implements CodeExtractor {
 
       // Extends: @extends('layouts.app')
       const extendsMatch = /@extends\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(trimmed);
-      if (extendsMatch) {
+      if (extendsMatch?.[1]) {
         dependencies.push({
           target: extendsMatch[1],
           statement: trimmed,
@@ -66,8 +67,10 @@ export class BladeExtractor implements CodeExtractor {
       const includeRegex = /@include(?:If|When|Unless)?\s*\(\s*['"]([^'"]+)['"]/g;
       let incMatch: RegExpExecArray | null;
       while ((incMatch = includeRegex.exec(trimmed)) !== null) {
+        const incTarget = incMatch[1];
+        if (!incTarget) continue;
         dependencies.push({
-          target: incMatch[1],
+          target: incTarget,
           statement: trimmed,
           line_number: lineNum,
           is_external: false,
@@ -79,6 +82,7 @@ export class BladeExtractor implements CodeExtractor {
       let compMatch: RegExpExecArray | null;
       while ((compMatch = componentRegex.exec(trimmed)) !== null) {
         const compTag = compMatch[1];
+        if (!compTag) continue;
         // Convert foo-bar to components.foo-bar or components.foo.bar
         const compTarget = `components.${compTag.replace(/-/g, ".")}`;
         dependencies.push({

@@ -103,7 +103,7 @@ export function parseChecksumForAsset(checksumsText: string, assetName: string):
     const trimmed = line.trim();
     if (!trimmed) continue;
     const match = trimmed.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-    if (match && path.basename(match[2].trim()) === assetName) {
+    if (match && match[1] !== undefined && match[2] !== undefined && path.basename(match[2].trim()) === assetName) {
       return match[1].toLowerCase();
     }
   }

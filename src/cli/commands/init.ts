@@ -57,8 +57,8 @@ export async function handleInitCommand(forceOrOptions: boolean | InitCommandOpt
     const domains = TopologyDetector.discoverAndPersist(repo, workspaceRoot, true);
     const domainNames = Object.keys(domains);
     console.log(`\x1b[36m│\x1b[0m  \x1b[32m✓\x1b[0m Discovered and registered ${domainNames.length} domain(s) in SQLite SSOT:`);
-    for (const name of domainNames) {
-      console.log(`\x1b[36m│\x1b[0m    - \x1b[1m${name}\x1b[0m: root -> '${domains[name].root}'`);
+    for (const [name, domain] of Object.entries(domains)) {
+      console.log(`\x1b[36m│\x1b[0m    - \x1b[1m${name}\x1b[0m: root -> '${domain.root}'`);
     }
     const scanned = JSON.parse(repo.getMeta("scanned_folders") || "[]");
     const ignored = JSON.parse(repo.getMeta("ignored_folders") || "[]");

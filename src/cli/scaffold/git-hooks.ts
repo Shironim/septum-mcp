@@ -127,7 +127,7 @@ export function resolveGitHooksDir(cwd: string): string {
     if (stat.isFile()) {
       const gitContent = fs.readFileSync(gitEntry, "utf-8");
       const match = gitContent.match(/^gitdir:\s*(.+)$/m);
-      if (match) {
+      if (match && match[1] !== undefined) {
         const gitDirTarget = path.resolve(cwd, match[1].trim());
         const commondirFile = path.join(gitDirTarget, "commondir");
         if (fs.existsSync(commondirFile)) {

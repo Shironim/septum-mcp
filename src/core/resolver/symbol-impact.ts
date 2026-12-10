@@ -351,6 +351,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
             const lines = content.split(/\r?\n/);
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
+              if (line === undefined) continue;
               const trimmedLine = line.trim();
               if (!trimmedLine || trimmedLine.startsWith("//") || trimmedLine.startsWith("#") || trimmedLine.startsWith("*")) {
                 continue;
@@ -450,6 +451,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
           const lineNum = i + 1;
           if (isLineInsideTargetSpan(filePath, lineNum)) continue;
           const line = lines[i];
+          if (line === undefined) continue;
           const trimmedLine = line.trim();
           if (!trimmedLine || trimmedLine.startsWith("//") || trimmedLine.startsWith("#") || trimmedLine.startsWith("*")) {
             continue;
@@ -512,6 +514,7 @@ export function analyzeSymbolImpact(facts: ImpactFacts): GetSymbolImpactResponse
         for (let i = 0; i < lines.length; i++) {
           const lineNum = i + 1;
           const line = lines[i];
+          if (line === undefined) continue;
           const trimmedLine = line.trim();
           if (!trimmedLine || trimmedLine.startsWith("//") || trimmedLine.startsWith("#") || trimmedLine.startsWith("*")) {
             continue;

@@ -88,10 +88,10 @@ export function normalizeApplyPatchEdits(payload: unknown): HookEdit[] {
   };
   for (const line of command.split(/\r?\n/)) {
     const header = /^\*\*\* (Add|Update) File: (.+)$/.exec(line);
-    if (header) { flush(); current = { target: header[2].trim(), lines: [], add: header[1] === "Add" }; continue; }
+    if (header && header[1] !== undefined && header[2] !== undefined) { flush(); current = { target: header[2].trim(), lines: [], add: header[1] === "Add" }; continue; }
     if (line.startsWith("*** Delete File:") || line.startsWith("*** End Patch")) { flush(); continue; }
     const move = /^\*\*\* Move to: (.+)$/.exec(line);
-    if (move && current) { current.target = move[1].trim(); continue; }
+    if (move && move[1] !== undefined && current) { current.target = move[1].trim(); continue; }
     if (current && line.startsWith("+") && !line.startsWith("+++")) current.lines.push(line.slice(1));
   }
   flush();

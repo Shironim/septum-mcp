@@ -81,9 +81,16 @@ export function handleTraceVerticalSlice(
       summary = `[UNKNOWN: ${result.diagnostics.join(", ")}]\n${summary}`;
     }
 
+    const syntheticActionNames = new Set(["closure", "anonymous", "<anonymous>"]);
+    const isSyntheticAction =
+      Boolean(result.entrypoint?.action) &&
+      syntheticActionNames.has(result.entrypoint!.action.toLowerCase());
+    const entryLine = result.entrypoint?.line ?? 1;
     const nextHints = result.next ?? [
       result.found && result.entrypoint?.action && result.entrypoint?.file
-        ? `Use septum_symbol(action='context', query='${result.entrypoint.action}', file_path='${result.entrypoint.file}') to inspect handler source/contracts; read the selected mode, freshness and omissions.`
+        ? isSyntheticAction
+          ? `Use septum_symbol(action='read_slice', file_path='${result.entrypoint.file}', start_line=${entryLine}, end_line=${entryLine + 40}) to inspect the anonymous/closure handler source.`
+          : `Use septum_symbol(action='context', query='${result.entrypoint.action}', file_path='${result.entrypoint.file}') to inspect handler source/contracts; read the selected mode, freshness and omissions.`
         : result.found
         ? "Inspect the selected implementation and unresolved relationships before planning edits."
         : "Refine the query or synchronize the workspace; no match does not prove runtime absence.",

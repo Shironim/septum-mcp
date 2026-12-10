@@ -441,23 +441,37 @@ export function formatImpactAsText(payload: Record<string, any>): string {
   }
 
   if (callSites.length) {
+    const maxCallSites = 50;
     lines.push("", `## Call Sites (${callSites.length})`);
-    for (const c of callSites) {
-      lines.push(`- ${c.file}:${c.line} ${c.caller} [${c.kind ?? "call"}${c.domain ? `, ${c.domain}` : ""}]`);
+    for (const c of callSites.slice(0, maxCallSites)) {
+      const loc = `${c.file}:${c.line}`;
+      const callerPart = c.caller && c.caller !== loc ? ` ${c.caller}` : "";
+      lines.push(`- ${loc}${callerPart} [${c.kind ?? "call"}${c.domain ? `, ${c.domain}` : ""}]`);
+    }
+    if (callSites.length > maxCallSites) {
+      lines.push(`  ... and ${callSites.length - maxCallSites} more call sites (pass format='json' or narrow scope to inspect all).`);
     }
   }
 
   if (runtimeImports.length) {
+    const maxImports = 50;
     lines.push("", `## Runtime Imports (${runtimeImports.length})`);
-    for (const r of runtimeImports) {
+    for (const r of runtimeImports.slice(0, maxImports)) {
       lines.push(`- ${r.file}:${r.line}${r.domain ? ` [${r.domain}]` : ""}`);
+    }
+    if (runtimeImports.length > maxImports) {
+      lines.push(`  ... and ${runtimeImports.length - maxImports} more runtime imports.`);
     }
   }
 
   if (typeOnlyImports.length) {
+    const maxTypeImports = 30;
     lines.push("", `## Type-Only Imports (${typeOnlyImports.length})`);
-    for (const t of typeOnlyImports) {
+    for (const t of typeOnlyImports.slice(0, maxTypeImports)) {
       lines.push(`- ${t.file}:${t.line}${t.domain ? ` [${t.domain}]` : ""}`);
+    }
+    if (typeOnlyImports.length > maxTypeImports) {
+      lines.push(`  ... and ${typeOnlyImports.length - maxTypeImports} more type-only imports.`);
     }
   }
 
@@ -552,9 +566,26 @@ export function formatBoundaryAsText(payload: Record<string, any>): string {
   }
 
   if (Array.isArray(payload.circular_dependencies) && payload.circular_dependencies.length) {
-    lines.push("", `## Circular Dependencies (${payload.circular_dependencies.length})`);
-    for (const c of payload.circular_dependencies) {
-      lines.push(`- ${typeof c === "string" ? c : JSON.stringify(c)}`);
+    const hasCycleViolations =
+      Array.isArray(payload.violations) &&
+      payload.violations.some((v: any) => v?.rule === "circular_dependency");
+    if (!hasCycleViolations) {
+      const maxCycles = 20;
+      lines.push("", `## Circular Dependencies (${payload.circular_dependencies.length})`);
+      for (const c of payload.circular_dependencies.slice(0, maxCycles)) {
+        if (typeof c === "string") {
+          lines.push(`- ${c}`);
+        } else if (Array.isArray(c?.cycle)) {
+          lines.push(`- ${c.cycle.join(" -> ")}`);
+        } else if (c?.message) {
+          lines.push(`- ${c.message}`);
+        } else {
+          lines.push(`- ${JSON.stringify(c)}`);
+        }
+      }
+      if (payload.circular_dependencies.length > maxCycles) {
+        lines.push(`  ... and ${payload.circular_dependencies.length - maxCycles} more circular dependencies.`);
+      }
     }
   }
 

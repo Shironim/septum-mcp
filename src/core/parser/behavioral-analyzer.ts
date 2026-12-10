@@ -63,7 +63,7 @@ export class BehavioralAnalyzer {
       // 2. Authorization Guards
       // Laravel: $this->authorize('update', $order); or Gate::authorize(...)
       const authMatch = matchCode(/(?:\$this->authorize|Gate::authorize)\s*\(\s*['"]([^'"]+)['"]/);
-      if (authMatch) {
+      if (authMatch && authMatch[1] !== undefined) {
         guards.add(authMatch[1]);
       }
       // Laravel: abort_if(!..., 403, '...');
@@ -72,7 +72,7 @@ export class BehavioralAnalyzer {
       }
       // TS / NestJS: @UseGuards(AuthGuard, RolesGuard)
       const guardDecoratorMatch = matchCode(/@UseGuards\s*\(([^)]+)\)/);
-      if (guardDecoratorMatch) {
+      if (guardDecoratorMatch && guardDecoratorMatch[1] !== undefined) {
         const guardNames = guardDecoratorMatch[1].split(",").map((g) => g.trim());
         for (const g of guardNames) guards.add(g);
       }
@@ -80,39 +80,39 @@ export class BehavioralAnalyzer {
       // 3. Emitted Events
       // Laravel: event(new OrderPlaced($order));
       const eventNewMatch = matchCode(/\bevent\s*\(\s*new\s+([A-Za-z0-9_]+)/);
-      if (eventNewMatch) {
+      if (eventNewMatch && eventNewMatch[1] !== undefined) {
         emittedEvents.add(eventNewMatch[1]);
       }
       // Laravel: Event::dispatch(new OrderPlaced($order)); or Event::dispatch('name');
       const eventDispatchMatch = matchCode(/\bEvent::dispatch\s*\(\s*(?:new\s+)?([A-Za-z0-9_]+)/);
-      if (eventDispatchMatch) {
+      if (eventDispatchMatch && eventDispatchMatch[1] !== undefined) {
         emittedEvents.add(eventDispatchMatch[1]);
       }
       // Laravel: broadcast(new OrderUpdated($order));
       const broadcastMatch = matchCode(/\bbroadcast\s*\(\s*new\s+([A-Za-z0-9_]+)/);
-      if (broadcastMatch) {
+      if (broadcastMatch && broadcastMatch[1] !== undefined) {
         emittedEvents.add(broadcastMatch[1]);
       }
       // EventEmitter: this.eventEmitter.emit('order.created', ...)
       const nodeEmitMatch = matchCode(/(?:eventEmitter|\$emit)\.emit\s*\(\s*['"]([^'"]+)['"]/);
-      if (nodeEmitMatch) {
+      if (nodeEmitMatch && nodeEmitMatch[1] !== undefined) {
         emittedEvents.add(nodeEmitMatch[1]);
       }
 
       // 4. Dispatched Background Jobs
       // Laravel: ProcessPaymentJob::dispatch($order); or ProcessPayment::dispatchSync(...)
       const jobDispatchStaticMatch = matchCode(/\b([A-Z][a-zA-Z0-9_]*(?:Job|Queue|Task|Process)[a-zA-Z0-9_]*)::dispatch/);
-      if (jobDispatchStaticMatch) {
+      if (jobDispatchStaticMatch && jobDispatchStaticMatch[1] !== undefined) {
         dispatchedJobs.add(jobDispatchStaticMatch[1]);
       }
       // Laravel: dispatch(new ProcessPayment($order));
       const dispatchNewMatch = matchCode(/\bdispatch\s*\(\s*new\s+([A-Za-z0-9_]+)/);
-      if (dispatchNewMatch) {
+      if (dispatchNewMatch && dispatchNewMatch[1] !== undefined) {
         dispatchedJobs.add(dispatchNewMatch[1]);
       }
       // BullMQ / Queue: queue.add('process-payment', ...)
       const queueAddMatch = matchCode(/(?:queue|queueService)\.add\s*\(\s*['"]([^'"]+)['"]/);
-      if (queueAddMatch) {
+      if (queueAddMatch && queueAddMatch[1] !== undefined) {
         dispatchedJobs.add(queueAddMatch[1]);
       }
 
@@ -129,7 +129,7 @@ export class BehavioralAnalyzer {
       }
       // Direct property assignment: $order->status = 'completed';
       const assignMatch = matchCode(/\$([a-zA-Z0-9_]+)->([a-zA-Z0-9_]+)\s*=(?![=>])\s*([^;]+);/);
-      if (assignMatch && !["this", "request"].includes(assignMatch[1])) {
+      if (assignMatch && assignMatch[1] !== undefined && !["this", "request"].includes(assignMatch[1])) {
         mutations.add(`${assignMatch[1]}.${assignMatch[2]}`);
       }
 

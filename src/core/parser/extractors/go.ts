@@ -55,8 +55,10 @@ export class GoExtractor implements CodeExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      const cleanLine = cleanLines[i];
+      if (line === undefined || cleanLine === undefined) continue;
       const trimmed = line.trim();
-      const cleanTrimmed = cleanLines[i].trim();
+      const cleanTrimmed = cleanLine.trim();
       const lineNum = i + 1;
 
       if (!cleanTrimmed || trimmed.startsWith("//")) continue;
@@ -73,7 +75,7 @@ export class GoExtractor implements CodeExtractor {
         }
 
         const blockMatch = /^(?:([\w.]+)\s+)?["'`]([^"'`]+)["'`]/.exec(trimmed);
-        if (blockMatch) {
+        if (blockMatch?.[2]) {
           const alias = blockMatch[1];
           const importPath = blockMatch[2];
           const isExternal = this.isExternalImport(importPath, filePath);
@@ -90,7 +92,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const singleMatch = /^import\s+(?:([\w.]+)\s+)?["'`]([^"'`]+)["'`]/.exec(trimmed);
-      if (singleMatch) {
+      if (singleMatch?.[2]) {
         const alias = singleMatch[1];
         const importPath = singleMatch[2];
         const isExternal = this.isExternalImport(importPath, filePath);
@@ -108,8 +110,11 @@ export class GoExtractor implements CodeExtractor {
     // 2. Extract Go Types, Structs, Interfaces, Constants, and Functions
     let inConstBlock = false;
     for (let i = 0; i < cleanLines.length; i++) {
-      const trimmed = cleanLines[i].trim();
-      const rawTrimmed = lines[i].trim();
+      const cleanLine = cleanLines[i];
+      const rawLine = lines[i];
+      if (cleanLine === undefined || rawLine === undefined) continue;
+      const trimmed = cleanLine.trim();
+      const rawTrimmed = rawLine.trim();
       const lineNum = i + 1;
 
       if (!trimmed) continue;
@@ -124,7 +129,7 @@ export class GoExtractor implements CodeExtractor {
           continue;
         }
         const constIdMatch = /^([A-Za-z0-9_]+)/.exec(trimmed);
-        if (constIdMatch && constIdMatch[1] !== "_") {
+        if (constIdMatch?.[1] && constIdMatch[1] !== "_") {
           const constName = constIdMatch[1];
           const visibility: Visibility = /^[A-Z]/.test(constName) ? "public" : "private";
           symbols.push({
@@ -141,7 +146,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const singleConstMatch = /^const\s+([A-Za-z0-9_]+)\b/.exec(trimmed);
-      if (singleConstMatch) {
+      if (singleConstMatch?.[1]) {
         const constName = singleConstMatch[1];
         const visibility: Visibility = /^[A-Z]/.test(constName) ? "public" : "private";
         symbols.push({
@@ -157,7 +162,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const typeMatch = /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+(struct|interface)\b/.exec(trimmed);
-      if (typeMatch) {
+      if (typeMatch?.[1]) {
         const typeName = typeMatch[1];
         const kind = typeMatch[2] === "interface" ? "interface" : "struct";
         const visibility: Visibility = /^[A-Z]/.test(typeName) ? "public" : "private";
@@ -176,7 +181,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const typeDefMatch = /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+([A-Za-z0-9_]+|\[\]|map|func)\b/.exec(trimmed);
-      if (typeDefMatch) {
+      if (typeDefMatch?.[1]) {
         const typeName = typeDefMatch[1];
         const visibility: Visibility = /^[A-Z]/.test(typeName) ? "public" : "private";
         symbols.push({
@@ -192,7 +197,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const methodMatch = /^func\s*\([^)]+\)\s*([A-Za-z0-9_]+)\s*\([^)]*\)/.exec(trimmed);
-      if (methodMatch) {
+      if (methodMatch?.[1]) {
         const methodName = methodMatch[1];
         const visibility: Visibility = /^[A-Z]/.test(methodName) ? "public" : "private";
         const endLine = findBraceBlockEnd(cleanLines, i);
@@ -212,7 +217,7 @@ export class GoExtractor implements CodeExtractor {
       }
 
       const funcMatch = /^func\s+([A-Za-z0-9_]+)\s*\([^)]*\)/.exec(trimmed);
-      if (funcMatch) {
+      if (funcMatch?.[1]) {
         const funcName = funcMatch[1];
         const visibility: Visibility = /^[A-Z]/.test(funcName) ? "public" : "private";
         const endLine = findBraceBlockEnd(cleanLines, i);
@@ -269,7 +274,7 @@ export class GoExtractor implements CodeExtractor {
         if (fs.existsSync(goModPath)) {
           const content = fs.readFileSync(goModPath, "utf-8");
           const match = /^module\s+([^\s\r\n]+)/m.exec(content);
-          if (match) return match[1];
+          if (match?.[1]) return match[1];
         }
         currentDir = path.dirname(currentDir);
       }
@@ -280,7 +285,7 @@ export class GoExtractor implements CodeExtractor {
   }
 
   private isGoStdlib(importPath: string): boolean {
-    const rootSegment = importPath.split("/")[0];
+    const rootSegment = importPath.split("/")[0] ?? "";
     return GO_STDLIB_PREFIXES.has(rootSegment);
   }
 

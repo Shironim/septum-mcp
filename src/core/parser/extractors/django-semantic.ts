@@ -301,7 +301,8 @@ export class DjangoSemanticExtractor implements SemanticSliceExtractor {
       });
 
       if (parsed?.status !== "parsed") {
-        throw new Error(`Django AST unavailable or degraded: ${relPath}`);
+        // Gracefully skip degraded/unparseable files instead of aborting the entire Django adapter.
+        return;
       }
     };
 

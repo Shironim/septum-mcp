@@ -179,13 +179,14 @@ export class RubyExtractor implements CodeExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (line === undefined) continue;
       const trimmed = line.trim();
       const lineNum = i + 1;
 
       if (!trimmed || trimmed.startsWith("#")) continue;
 
       const requireMatch = /^(?:require|require_relative)\s+["']([^"']+)["']/.exec(trimmed);
-      if (requireMatch) {
+      if (requireMatch?.[1]) {
         const target = requireMatch[1].trim();
         const isRel = trimmed.startsWith("require_relative");
         const leaf = target.split("/").pop() || target;
@@ -200,7 +201,7 @@ export class RubyExtractor implements CodeExtractor {
       }
 
       const classMatch = /^(?:class|module)\s+([a-zA-Z0-9_:]+)/.exec(trimmed);
-      if (classMatch) {
+      if (classMatch?.[1]) {
         const name = classMatch[1];
         symbols.push({
           name,
@@ -216,7 +217,7 @@ export class RubyExtractor implements CodeExtractor {
       }
 
       const defMatch = /^def\s+([a-zA-Z0-9_.:]+)/.exec(trimmed);
-      if (defMatch) {
+      if (defMatch?.[1]) {
         const name = defMatch[1];
         symbols.push({
           name,

@@ -44,6 +44,7 @@ export interface SeptumToolCallEvent {
   } | null;
   status: "success" | "error";
   outcome?: string;
+  domain?: Record<string, unknown>;
   error?: {
     code?: string;
     message: string;
@@ -134,6 +135,30 @@ export class SeptumTelemetry {
         }
       }
 
+      const domainSignals: Record<string, unknown> = {};
+      const metaObj = (response.metadata && typeof response.metadata === "object"
+        ? response.metadata
+        : undefined) as Record<string, unknown> | undefined;
+      if (typeof metaObj?.coverage === "string") domainSignals.coverage = metaObj.coverage;
+      if (typeof metaObj?.unresolved_count === "number") domainSignals.unresolved_count = metaObj.unresolved_count;
+      if (typeof metaObj?.unclassified_count === "number") domainSignals.unclassified_count = metaObj.unclassified_count;
+      const firstChunk = response.content?.find((c) => typeof c.text === "string")?.text;
+      if (typeof firstChunk === "string") {
+        if (!domainSignals.coverage) {
+          const m = firstChunk.match(/\bcoverage=([a-z_]+)/i);
+          if (m?.[1]) domainSignals.coverage = m[1];
+        }
+        if (domainSignals.unresolved_count === undefined) {
+          const m = firstChunk.match(/\bunresolved=(\d+)/i);
+          if (m?.[1]) domainSignals.unresolved_count = Number(m[1]);
+        }
+        if (domainSignals.unclassified_count === undefined && firstChunk.includes("## Unclassified Folders")) {
+          const section = firstChunk.split("## Unclassified Folders")[1]?.split("\n## ")[0] ?? "";
+          const count = section.split("\n").filter((l) => l.trimStart().startsWith("- ")).length;
+          if (count > 0) domainSignals.unclassified_count = count;
+        }
+      }
+
       const responseBytes = Buffer.byteLength(JSON.stringify(response));
       const isEmptyResult = !response.isError && outcome === "not_found" ? true : undefined;
       this.recordToolCall({
@@ -141,6 +166,7 @@ export class SeptumTelemetry {
         event: response.isError ? "tool_call_failed" : "tool_call_completed",
         status: response.isError ? "error" : "success",
         outcome,
+        ...(Object.keys(domainSignals).length > 0 ? { domain: domainSignals } : {}),
         ...(isEmptyResult ? { empty_result: true } : {}),
         metrics: {
           ...(event.metrics?.source_bytes !== undefined ? { source_bytes: event.metrics.source_bytes } : {}),

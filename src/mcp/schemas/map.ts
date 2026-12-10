@@ -143,7 +143,7 @@ export const RegisterDomainSchema = z.preprocess(
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),
     forbidden_dependencies: z.array(z.string()).optional(),
-    archetypes: z.record(z.string()).optional(),
+    archetypes: z.record(z.string(), z.string()).optional(),
     ingest_now: z.boolean().optional().default(false),
     workspace_path: z.string().optional(),
   })
@@ -285,7 +285,7 @@ export const MapToolSchema = z.preprocess(
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),
     forbidden_dependencies: z.array(z.string()).optional(),
-    archetypes: z.record(z.string()).optional(),
+    archetypes: z.record(z.string(), z.string()).optional(),
     ingest_now: z.boolean().optional().default(false),
     workspace_path: z.string().optional(),
   })

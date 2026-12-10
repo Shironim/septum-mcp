@@ -140,7 +140,8 @@ export class FlaskSemanticExtractor implements SemanticSliceExtractor {
       });
 
       if (parsed?.status !== "parsed") {
-        throw new Error(`Flask AST parsing degraded in file: ${relPath}`);
+        // Gracefully skip degraded/unparseable files instead of aborting the entire Flask adapter.
+        continue;
       }
     }
 

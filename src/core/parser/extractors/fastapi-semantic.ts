@@ -66,7 +66,7 @@ function normalizeRouteUri(prefix: string, rawPath: string): string {
 
 function extractSchemaType(rawType: string): string | undefined {
   const clean = rawType.replace(/^(?:typing\.)?(?:Optional|List|Union)\[(.*)\]$/, "$1").trim();
-  const name = clean.split(/[\[,|]/)[0].trim().replace(/^.*?\./, "");
+  const name = (clean.split(/[\[,|]/)[0] ?? "").trim().replace(/^.*?\./, "");
   if (!name || !/^[A-Z]/.test(name)) return undefined;
   const builtins = new Set([
     "Str", "Int", "Float", "Bool", "Dict", "List", "Set", "Tuple", "Bytes",
@@ -295,7 +295,8 @@ export class FastApiSemanticExtractor implements SemanticSliceExtractor {
       });
 
       if (parsed?.status !== "parsed") {
-        throw new Error(`FastAPI AST unavailable or degraded: ${relPath}`);
+        // Gracefully skip degraded/unparseable files instead of aborting the entire FastAPI adapter.
+        continue;
       }
     }
 
@@ -368,7 +369,7 @@ export class FastApiSemanticExtractor implements SemanticSliceExtractor {
         }
 
         if (route.service) {
-          const serviceName = route.service.symbol.split("::")[0];
+          const serviceName = route.service.symbol.split("::")[0] ?? "";
           const serviceMethod = route.service.symbol.split("::")[1];
           const importsInFile = fileImports.get(route.relPath);
           const binding = importsInFile?.get(serviceName);
@@ -424,7 +425,7 @@ export class FastApiSemanticExtractor implements SemanticSliceExtractor {
                 const modelImportMatch = serviceContent.match(
                   new RegExp(`from\\s+([a-zA-Z0-9_.]+)\\s+import\\s+[^\\n]*\\b${modelName}\\b`)
                 );
-                if (modelImportMatch) {
+                if (modelImportMatch && modelImportMatch[1] !== undefined) {
                   const mRes = resolver.resolve(modelImportMatch[1], fullServicePath);
                   if (mRes.status === "resolved" && mRes.targets[0]?.files?.[0]) {
                     modelFile = mRes.targets[0].files[0];

@@ -367,12 +367,12 @@ export function buildSymbolImpact(
   let targetMethod = "";
   if (trimmed.includes("::")) {
     const parts = trimmed.split("::");
-    targetContainer = parts[0];
-    targetMethod = parts[1];
+    targetContainer = parts[0] ?? "";
+    targetMethod = parts[1] ?? "";
   } else if (trimmed.includes("@")) {
     const parts = trimmed.split("@");
-    targetContainer = parts[0];
-    targetMethod = parts[1];
+    targetContainer = parts[0] ?? "";
+    targetMethod = parts[1] ?? "";
   }
 
   let targetSymRows: Array<{

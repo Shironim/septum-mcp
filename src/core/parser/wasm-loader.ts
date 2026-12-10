@@ -7,6 +7,7 @@ import { grammarFileForKey } from "./language-capabilities.ts";
 import type { ParserDiagnostic, ParsedFileAST } from "../../types/index.ts";
 
 let initPromise: Promise<boolean> | null = null;
+let lastInitError: string | null = null;
 let sharedParser: Parser | null = null;
 const languageCache = new Map<string, Parser.Language>();
 const languageLoadingPromises = new Map<string, Promise<LanguageResult>>();
@@ -46,14 +47,25 @@ export function resolveWasmPath(fileName: string, isCoreRuntime: boolean = false
     candidates.push(embedded);
   }
 
-  // Tier 2: Walk up from import.meta.dir to package root
-  let currentDir = getModuleDir();
-  for (let depth = 0; depth < 7; depth++) {
-    candidates.push(path.join(currentDir, relativeNodeModulesPath));
-    candidates.push(path.join(currentDir, "wasm", fileName));
-    const parent = path.dirname(currentDir);
-    if (parent === currentDir) break;
-    currentDir = parent;
+  // Tier 2: Walk up from import.meta.dir (and resolved argv[1] for symlinked global CLIs) to package root
+  const startDirs = [getModuleDir()];
+  if (process.argv[1]) {
+    try {
+      const realEntry = fs.realpathSync(process.argv[1]);
+      startDirs.push(path.dirname(realEntry));
+    } catch {
+      startDirs.push(path.dirname(process.argv[1]));
+    }
+  }
+  for (const startDir of startDirs) {
+    let currentDir = startDir;
+    for (let depth = 0; depth < 7; depth++) {
+      candidates.push(path.join(currentDir, relativeNodeModulesPath));
+      candidates.push(path.join(currentDir, "wasm", fileName));
+      const parent = path.dirname(currentDir);
+      if (parent === currentDir) break;
+      currentDir = parent;
+    }
   }
 
   // Tier 3: Relative to process.execPath (for `bun build --compile` standalone binaries)
@@ -103,9 +115,11 @@ export async function ensureTreeSitterInitialized(): Promise<boolean> {
     try {
       const coreWasmPath = resolveWasmPath("tree-sitter.wasm", true);
       if (!coreWasmPath) {
+        lastInitError = "Could not locate tree-sitter.wasm in any candidate path.";
         return false;
       }
-      const wasmBinary = fs.readFileSync(coreWasmPath);
+      const rawBuf = fs.readFileSync(coreWasmPath);
+      const wasmBinary = new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength);
       await Parser.init({
         wasmBinary,
         locateFile: () => coreWasmPath,
@@ -113,8 +127,10 @@ export async function ensureTreeSitterInitialized(): Promise<boolean> {
       if (!sharedParser) {
         sharedParser = new Parser();
       }
+      lastInitError = null;
       return true;
-    } catch {
+    } catch (error) {
+      lastInitError = error instanceof Error ? error.message : String(error);
       initPromise = null;
       return false;
     }
@@ -152,7 +168,8 @@ async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult
     try {
       const initialized = await ensureTreeSitterInitialized();
       if (!initialized) {
-        return { error: { code: "runtime_unavailable", message: "Tree-sitter runtime initialization failed." } };
+        const suffix = lastInitError ? ` (${lastInitError})` : "";
+        return { error: { code: "runtime_unavailable", message: `Tree-sitter runtime initialization failed.${suffix}` } };
       }
 
       const wasmPath = resolveWasmPath(wasmFileName, false);

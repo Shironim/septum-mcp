@@ -73,7 +73,9 @@ export class PythonExtractor implements CodeExtractor {
     // 1. Extract Python Imports
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const trimmed = cleanLines[i].trim();
+      const cleanLine = cleanLines[i];
+      if (line === undefined || cleanLine === undefined) continue;
+      const trimmed = cleanLine.trim();
       const rawTrimmed = line.trim();
       const lineNum = i + 1;
 
@@ -81,15 +83,15 @@ export class PythonExtractor implements CodeExtractor {
 
       // Pattern A: from <module> import <symbols>
       const fromMatch = /^from\s+([.\w]+)\s+import\s+([*\w\s,()]+)/.exec(trimmed);
-      if (fromMatch) {
+      if (fromMatch?.[1] && fromMatch[2]) {
         const modulePath = fromMatch[1];
         const importedList = fromMatch[2]
           .replace(/[()]/g, " ")
           .split(",")
-          .map((s) => s.trim().split(/\s+as\s+/)[0].trim())
+          .map((s) => (s.trim().split(/\s+as\s+/)[0] ?? "").trim())
           .filter((s) => Boolean(s) && s !== "*");
         const isRelative = modulePath.startsWith(".");
-        const topPackage = isRelative ? "" : modulePath.split(".")[0];
+        const topPackage = isRelative ? "" : (modulePath.split(".")[0] ?? "");
         const isExternal = !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
 
         dependencies.push({
@@ -104,10 +106,10 @@ export class PythonExtractor implements CodeExtractor {
 
       // Pattern B: import <module> [as <alias>]
       const importMatch = /^import\s+([.\w]+)(?:\s+as\s+(\w+))?/.exec(trimmed);
-      if (importMatch) {
+      if (importMatch?.[1]) {
         const modulePath = importMatch[1];
         const alias = importMatch[2];
-        const topPackage = modulePath.split(".")[0];
+        const topPackage = modulePath.split(".")[0] ?? "";
         const isExternal = PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
         const shortName = alias || modulePath.split(".").pop() || modulePath;
 
@@ -128,13 +130,14 @@ export class PythonExtractor implements CodeExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (line === undefined) continue;
       const trimmed = line.trim();
       const lineNum = i + 1;
 
       if (!trimmed || trimmed.startsWith("#")) continue;
 
       const indentMatch = /^(\s*)/.exec(line);
-      const indent = indentMatch ? indentMatch[1].length : 0;
+      const indent = indentMatch?.[1]?.length ?? 0;
 
       // Check if we exited current class scope
       if (currentClass !== null && indent <= currentClassIndent) {
@@ -144,7 +147,7 @@ export class PythonExtractor implements CodeExtractor {
 
       // Class Definition
       const classMatch = /^class\s+([A-Za-z0-9_]+)(?:\s*\([^)]*\))?\s*:/.exec(trimmed);
-      if (classMatch) {
+      if (classMatch?.[1]) {
         const className = classMatch[1];
         currentClass = className;
         currentClassIndent = indent;
@@ -174,7 +177,7 @@ export class PythonExtractor implements CodeExtractor {
       if (currentClass !== null && indent > currentClassIndent) {
         const attrMatch = /^([A-Za-z0-9_]+)\s*(?::\s*([^=]+))?(?:\s*=\s*(.+))?$/.exec(trimmed);
         if (
-          attrMatch &&
+          attrMatch?.[1] &&
           !trimmed.startsWith("def ") &&
           !trimmed.startsWith("async def ") &&
           !["return", "pass", "raise", "assert", "import", "from", "yield"].includes(attrMatch[1])
@@ -202,7 +205,7 @@ export class PythonExtractor implements CodeExtractor {
       // Module-level UPPERCASE constants: MAX_RETRIES = 5
       if (currentClass === null && indent === 0) {
         const constMatch = /^([A-Z][A-Z0-9_]*)\s*(?::\s*([^=]+))?\s*=\s*(.+)$/.exec(trimmed);
-        if (constMatch) {
+        if (constMatch?.[1]) {
           const constName = constMatch[1];
           symbols.push({
             name: constName,
@@ -219,7 +222,7 @@ export class PythonExtractor implements CodeExtractor {
 
       // Function or Method Definition
       const funcMatch = /^(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*[^:]+)?\s*:/.exec(trimmed);
-      if (funcMatch) {
+      if (funcMatch?.[1]) {
         const funcName = funcMatch[1];
         const isMethod = currentClass !== null && indent > currentClassIndent;
 
@@ -274,7 +277,7 @@ export class PythonExtractor implements CodeExtractor {
         if (modNode) {
           const modulePath = modNode.text.trim();
           const isRelative = modulePath.startsWith(".");
-          const topPackage = isRelative ? "" : modulePath.split(".")[0];
+          const topPackage = isRelative ? "" : (modulePath.split(".")[0] ?? "");
           const isExternal = !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
           const importedSymbols: string[] = [];
 
@@ -305,7 +308,7 @@ export class PythonExtractor implements CodeExtractor {
         for (const child of node.namedChildren) {
           if (child.type === "dotted_name") {
             const modulePath = child.text.trim();
-            const topPackage = modulePath.split(".")[0];
+            const topPackage = modulePath.split(".")[0] ?? "";
             const shortName = modulePath.split(".").pop() || modulePath;
             dependencies.push({
               target: modulePath,
@@ -319,7 +322,7 @@ export class PythonExtractor implements CodeExtractor {
             const alias = child.childForFieldName("alias") ?? child.namedChildren[1];
             if (orig) {
               const modulePath = orig.text.trim();
-              const topPackage = modulePath.split(".")[0];
+              const topPackage = modulePath.split(".")[0] ?? "";
               const shortName = alias?.text?.trim() || modulePath.split(".").pop() || modulePath;
               dependencies.push({
                 target: modulePath,

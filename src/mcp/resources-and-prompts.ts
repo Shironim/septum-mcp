@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import appHtmlPath from "../../dist/ui/app.html" with { type: "file" };
@@ -164,12 +164,6 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
         command: "septum sync",
       });
     }
-    if (unsupportedFiles.length > 0) {
-      actionableActions.push({
-        action: "Review unsupported files",
-        reason: `${unsupportedFiles.length} file(s) use extensions or languages not covered by Septum AST extractors.`,
-      });
-    }
     if (skippedFiles.length > 0) {
       actionableActions.push({
         action: "Review skipped files",
@@ -217,9 +211,16 @@ function parseResourceUri(uri: string): { baseUri: string; workspaceParam?: stri
 
 function loadSeptumAppHtml(): string {
   const envPath = process.env.SEPTUM_APP_HTML?.trim();
+  const bundledCandidates =
+    typeof appHtmlPath === "string"
+      ? isAbsolute(appHtmlPath)
+        ? [appHtmlPath]
+        : [resolve(import.meta.dir, appHtmlPath), appHtmlPath]
+      : [];
   const candidates = [
     ...(envPath ? [resolve(envPath)] : []),
-    ...(typeof appHtmlPath === "string" ? [appHtmlPath] : []),
+    ...bundledCandidates,
+    resolve(import.meta.dir, "ui/app.html"),
     resolve(import.meta.dir, "../../dist/ui/app.html"),
     resolve(process.cwd(), "dist/ui/app.html"),
   ];

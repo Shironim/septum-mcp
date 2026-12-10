@@ -202,7 +202,7 @@ export function buildSymbolDetails(
           for (const branch of splitTopLevel(typeExpr, "|")) {
             const trimmedBranch = branch.trim();
             const wrapperMatch = /^(?:Promise|Array|ReadonlyArray|Partial|Required|Readonly)\s*<(.+)>$/s.exec(trimmedBranch);
-            registerTypeToken(wrapperMatch ? wrapperMatch[1] : trimmedBranch, rawParamName);
+            registerTypeToken(wrapperMatch?.[1] ?? trimmedBranch, rawParamName);
           }
         } else {
           const parts = p
@@ -210,10 +210,13 @@ export function buildSymbolDetails(
             .split(/\s+/)
             .filter((t) => !modifierWords.has(t.toLowerCase()));
           if (parts.length >= 2) {
-            if (isGo) {
-              registerTypeToken(parts[parts.length - 1], parts[0]);
-            } else {
-              registerTypeToken(parts[0], parts[1].replace(/^[$&]+/, ""));
+            const firstPart = parts[0];
+            const secondPart = parts[1];
+            const lastPart = parts[parts.length - 1];
+            if (isGo && lastPart !== undefined && firstPart !== undefined) {
+              registerTypeToken(lastPart, firstPart);
+            } else if (firstPart !== undefined && secondPart !== undefined) {
+              registerTypeToken(firstPart, secondPart.replace(/^[$&]+/, ""));
             }
           }
         }
@@ -243,14 +246,14 @@ export function buildSymbolDetails(
         const sanitizedSlice = stripCommentsAndStrings(rawSlice);
 
         for (const m of sanitizedSlice.matchAll(/(?:const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*new\s+([A-Z][a-zA-Z0-9_]*)\s*\(/g)) {
-          varTypes.set(m[1], m[2]);
+          if (m[1] && m[2]) varTypes.set(m[1], m[2]);
         }
         for (const m of sanitizedSlice.matchAll(/\$([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*new\s+([A-Z][a-zA-Z0-9_]*)\s*\(/g)) {
-          varTypes.set(m[1], m[2]);
+          if (m[1] && m[2]) varTypes.set(m[1], m[2]);
         }
 
         for (const m of sanitizedSlice.matchAll(/([A-Z][a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)\s*\(/g)) {
-          if (m[1] !== "self" && m[1] !== "parent" && m[1] !== "static") {
+          if (m[1] && m[2] && m[1] !== "self" && m[1] !== "parent" && m[1] !== "static") {
             outboundCalls.add(`${m[1]}::${m[2]}`);
           }
         }
@@ -258,6 +261,7 @@ export function buildSymbolDetails(
         for (const m of sanitizedSlice.matchAll(/\$this->([a-zA-Z0-9_]+)->([a-zA-Z0-9_]+)\s*\(/g)) {
           const propName = m[1];
           const methodName = m[2];
+          if (!propName || !methodName) continue;
           const mappedType = varTypes.get(propName);
           const inferredClass = mappedType || propName.charAt(0).toUpperCase() + propName.slice(1);
           outboundCalls.add(`${inferredClass}::${methodName}`);
@@ -266,7 +270,7 @@ export function buildSymbolDetails(
         for (const m of sanitizedSlice.matchAll(/\bthis\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\s*\(/g)) {
           const propName = m[1];
           const methodName = m[2];
-          if (propName !== "db") {
+          if (propName && methodName && propName !== "db") {
             const mappedType = varTypes.get(propName);
             const inferredClass = mappedType || propName.charAt(0).toUpperCase() + propName.slice(1);
             outboundCalls.add(`${inferredClass}::${methodName}`);
@@ -280,11 +284,13 @@ export function buildSymbolDetails(
           for (const m of sanitizedSlice.matchAll(/\bself\.([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
             const propName = m[1];
             const methodName = m[2];
+            if (!propName || !methodName) continue;
             const mappedType = varTypes.get(propName) || propName.charAt(0).toUpperCase() + propName.slice(1);
             outboundCalls.add(`${mappedType}::${methodName}`);
           }
           for (const m of sanitizedSlice.matchAll(/\bself\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
             const methodName = m[1];
+            if (!methodName) continue;
             if (className) {
               outboundCalls.add(`${className}::${methodName}`);
             } else {
@@ -305,7 +311,7 @@ export function buildSymbolDetails(
         for (const stmt of store.getInternalImportStatements(row.file_id)) {
           if (/^\s*import\s+type\b/.test(stmt)) continue;
           const braceMatch = stmt.match(/\{([^}]+)\}/);
-          if (braceMatch) {
+          if (braceMatch?.[1] !== undefined) {
             for (const spec of braceMatch[1].split(",")) {
               const trimmedSpec = spec.trim();
               if (/^type\s+/.test(trimmedSpec)) continue;
@@ -316,14 +322,14 @@ export function buildSymbolDetails(
             }
           }
           const defaultMatch = stmt.match(/^\s*import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\b/);
-          if (defaultMatch) {
+          if (defaultMatch?.[1] !== undefined) {
             const localName = defaultMatch[1];
             if (/^[a-z_$]/.test(localName)) knownDirectCallables.add(localName);
             else knownStaticReceivers.add(localName);
           }
           // Python: from x import a, B as C
           const pyFromMatch = stmt.match(/^\s*from\s+[\w.]+\s+import\s+(.+)$/);
-          if (pyFromMatch) {
+          if (pyFromMatch?.[1] !== undefined) {
             for (const item of pyFromMatch[1].replace(/[()]/g, "").split(",")) {
               const trimmed = item.trim();
               if (!trimmed) continue;
@@ -335,7 +341,7 @@ export function buildSymbolDetails(
           }
           // Python: import foo as bar
           const pyImportMatch = stmt.match(/^\s*import\s+([\w.]+)(?:\s+as\s+(\w+))?/);
-          if (pyImportMatch) {
+          if (pyImportMatch?.[1] !== undefined) {
             const localName = pyImportMatch[2] || pyImportMatch[1].split(".").pop() || "";
             if (/^[a-z_][a-zA-Z0-9_]*$/.test(localName)) knownDirectCallables.add(localName);
             else if (/^[A-Z][a-zA-Z0-9_]*$/.test(localName)) knownStaticReceivers.add(localName);
@@ -345,6 +351,7 @@ export function buildSymbolDetails(
         for (const m of sanitizedSlice.matchAll(/\b([a-zA-Z_$][a-zA-Z0-9_$]*)\.([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
           const receiver = m[1];
           const method = m[2];
+          if (!receiver || !method) continue;
           if (
             receiver === "this" || receiver === "super" || receiver === "console" || receiver === "process" ||
             receiver === "Math" || receiver === "JSON" || receiver === "Object" || receiver === "Array" ||
@@ -356,7 +363,7 @@ export function buildSymbolDetails(
         }
         for (const m of sanitizedSlice.matchAll(/\$([a-zA-Z_][a-zA-Z0-9_]*)\s*->\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
           const receiver = m[1];
-          if (receiver === "this") continue;
+          if (!receiver || !m[2] || receiver === "this") continue;
           const mappedType = varTypes.get(receiver);
           if (mappedType) outboundCalls.add(`${mappedType}::${m[2]}`);
         }
@@ -372,7 +379,7 @@ export function buildSymbolDetails(
         if (bodySlice && knownDirectCallables.size > 0) {
           for (const m of bodySlice.matchAll(/(?:^|[^.\w$:])([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
             const fnName = m[1];
-            if (fnName !== row.name && knownDirectCallables.has(fnName)) {
+            if (fnName && fnName !== row.name && knownDirectCallables.has(fnName)) {
               outboundCalls.add(fnName);
             }
           }

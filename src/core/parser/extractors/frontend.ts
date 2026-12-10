@@ -44,7 +44,7 @@ export class FrontendExtractor implements CodeExtractor {
     while ((match = scriptRegex.exec(content)) !== null) {
       const fullMatch = match[0];
       const attributes = match[1] || "";
-      const scriptBody = match[2];
+      const scriptBody = match[2] ?? "";
       const isSetup = /\bsetup\b/i.test(attributes);
 
       const tagOpenMatch = fullMatch.match(/<script(\s+[^>]*?)?>/i);
@@ -91,7 +91,7 @@ export class FrontendExtractor implements CodeExtractor {
   ): Promise<void> {
     const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (frontmatterMatch) {
-      const scriptBody = frontmatterMatch[1];
+      const scriptBody = frontmatterMatch[1] ?? "";
       const startLine = 2;
       await this.extractScriptContent(scriptBody, startLine, symbols, dependencies);
     }
@@ -107,7 +107,7 @@ export class FrontendExtractor implements CodeExtractor {
 
     while ((match = scriptRegex.exec(content)) !== null) {
       const fullMatch = match[0];
-      const scriptBody = match[2];
+      const scriptBody = match[2] ?? "";
       const tagOpenMatch = fullMatch.match(/<script(\s+[^>]*?)?>/i);
       const tagOpenLen = tagOpenMatch ? tagOpenMatch[0].length : 0;
       const scriptStartOffset = match.index + tagOpenLen;

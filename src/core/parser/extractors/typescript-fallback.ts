@@ -15,6 +15,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
   for (let i = 0; i < rawLines.length; i++) {
     if (!cleanLines[i]?.trim()) continue;
     const line = rawLines[i];
+    if (line === undefined) continue;
     const match = importRegex.exec(line);
     if (match) {
       const target = match[2] || match[4] || match[5];
@@ -42,8 +43,11 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
   let braceDepth = 0;
 
   for (let i = 0; i < cleanLines.length; i++) {
-    const cleanTrimmed = cleanLines[i].trim();
-    const rawTrimmed = rawLines[i].trim();
+    const cleanLine = cleanLines[i];
+    const rawLine = rawLines[i];
+    if (cleanLine === undefined || rawLine === undefined) continue;
+    const cleanTrimmed = cleanLine.trim();
+    const rawTrimmed = rawLine.trim();
     const lineNum = i + 1;
 
     if (currentClass && braceDepth < currentClassDepth) {
@@ -56,7 +60,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
         /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?\b(class|interface)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/.exec(
           cleanTrimmed
         );
-      if (classMatch) {
+      if (classMatch?.[2]) {
         currentClass = classMatch[2];
         currentClassDepth = braceDepth + 1;
         const endLine = findBraceBlockEnd(cleanLines, i);
@@ -71,7 +75,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
         });
       } else {
         const typeMatch = /^(?:export\s+)?\btype\s+([A-Za-z_$][A-Za-z0-9_$]*)\b\s*=/.exec(cleanTrimmed);
-        if (typeMatch) {
+        if (typeMatch?.[1]) {
           const endLine = cleanTrimmed.endsWith(";") ? lineNum : findBraceBlockEnd(cleanLines, i);
           symbols.push({
             name: typeMatch[1],
@@ -85,7 +89,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
         }
 
         const enumMatch = /^(?:export\s+)?(?:const\s+)?\benum\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/.exec(cleanTrimmed);
-        if (enumMatch) {
+        if (enumMatch?.[1]) {
           const endLine = findBraceBlockEnd(cleanLines, i);
           symbols.push({
             name: enumMatch[1],
@@ -102,9 +106,9 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
           /^(?:export\s+)?(?:default\s+)?(?:async\s+)?\bfunction\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(
             cleanTrimmed
           );
-        if (fnMatch) {
+        if (fnMatch?.[1]) {
           const name = fnMatch[1];
-          const params = fnMatch[2];
+          const params = fnMatch[2] ?? "";
           const retType = fnMatch[3] ? `: ${fnMatch[3].trim()}` : "";
           const endLine = findBraceBlockEnd(cleanLines, i);
           const nestingDepth = calculateControlFlowNesting(rawLines, i, endLine - 1);
@@ -124,11 +128,11 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
           /^(?:export\s+)?\b(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*([^=;]+))?\s*=\s*(.*)$/.exec(
             cleanTrimmed
           );
-        if (varMatch) {
+        if (varMatch?.[2]) {
           const declKind = varMatch[1];
           const varName = varMatch[2];
           const typeStr = varMatch[3] ? `: ${varMatch[3].trim()}` : "";
-          const rhs = varMatch[4].trim();
+          const rhs = (varMatch[4] ?? "").trim();
           const isArrowOrFn = /^(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>|^function\b/.test(rhs);
           symbols.push({
             name: varName,
@@ -147,12 +151,12 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
           cleanTrimmed
         );
       if (
-        methodMatch &&
+        methodMatch?.[2] &&
         !["if", "for", "while", "switch", "catch", "function", "return"].includes(methodMatch[2])
       ) {
         const vis = (methodMatch[1] as Visibility) || "public";
         const name = methodMatch[2];
-        const params = methodMatch[3];
+        const params = methodMatch[3] ?? "";
         const retType = methodMatch[4] ? `: ${methodMatch[4].trim()}` : "";
         const endLine = findBraceBlockEnd(cleanLines, i);
         const nestingDepth = calculateControlFlowNesting(rawLines, i, endLine - 1);
@@ -172,7 +176,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
             cleanTrimmed
           );
         if (
-          propMatch &&
+          propMatch?.[2] &&
           !["return", "const", "let", "var", "throw", "import", "export", "continue", "break"].includes(
             propMatch[2]
           )
@@ -193,7 +197,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
       }
     }
 
-    for (const ch of cleanLines[i]) {
+    for (const ch of cleanLine) {
       if (ch === "{") braceDepth++;
       else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
     }

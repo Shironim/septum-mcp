@@ -109,10 +109,9 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
       signal?.throwIfAborted();
       const content = readCached(file);
       if (!content) return undefined;
-      let reason: string | undefined;
-      const result = await parseWithTreeSitter("go", content, visitor, diagnostic => { reason = diagnostic.message; });
+      const result = await parseWithTreeSitter("go", content, visitor);
       signal?.throwIfAborted();
-      if (result === null) throw new Error(`Could not extract Go AST from '${path.relative(projectRoot, file)}': ${reason}`);
+      if (result === null) return undefined;
       return result;
     };
     const relative = (file: string) => path.relative(projectRoot, file).replace(/\\/g, "/");

@@ -245,13 +245,14 @@ export class RustExtractor implements CodeExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (line === undefined) continue;
       const trimmed = line.trim();
       const lineNum = i + 1;
 
       if (!trimmed || trimmed.startsWith("//")) continue;
 
       const useMatch = /^(?:pub\s+)?use\s+([^;]+);/.exec(trimmed);
-      if (useMatch) {
+      if (useMatch?.[1]) {
         const target = useMatch[1].trim();
         const leaf = target.split("::").pop()?.replace(/[{}\s]/g, "") || target;
         dependencies.push({
@@ -265,7 +266,7 @@ export class RustExtractor implements CodeExtractor {
       }
 
       const fnMatch = /^(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?fn\s+([a-zA-Z0-9_]+)/.exec(trimmed);
-      if (fnMatch) {
+      if (fnMatch?.[1]) {
         const name = fnMatch[1];
         const lineEnd = findBraceBlockEnd(lines, i);
         symbols.push({
@@ -282,7 +283,7 @@ export class RustExtractor implements CodeExtractor {
       }
 
       const structMatch = /^(?:pub(?:\([^)]+\))?\s+)?struct\s+([a-zA-Z0-9_]+)/.exec(trimmed);
-      if (structMatch) {
+      if (structMatch?.[1]) {
         const name = structMatch[1];
         const lineEnd = trimmed.endsWith(";") ? lineNum : findBraceBlockEnd(lines, i);
         symbols.push({

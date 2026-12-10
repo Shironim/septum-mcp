@@ -15,6 +15,7 @@ import {
 import { handleMapTool } from "./mcp/tools/map.ts";
 import { handleSliceTool } from "./mcp/tools/slice.ts";
 import { handleSymbolTool } from "./mcp/tools/symbol.ts";
+import { resolveToolAccessMode } from "./mcp/tool-catalog.ts";
 import { runWorkspaceBoundary } from "./mcp/workspace-boundary.ts";
 import { isWorkspaceInitialized, resolveServerWorkspace, WorkspaceManager } from "./mcp/workspace-manager.ts";
 
@@ -151,14 +152,13 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
         workspace_path: workspaceRoot,
       });
       const isRegistration = parsed.action === "register";
-      const isSyncOrClassify = parsed.action === "sync" || parsed.action === "classify";
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleMapTool(ctx.repo, ctx.config, parsed, ctx.root, signal, ctx.pipeline),
         {
           signal,
           isDomainRegistration: isRegistration,
-          mode: isRegistration || isSyncOrClassify ? "write" : "read",
+          mode: resolveToolAccessMode("septum_map", parsed),
         }
       );
       return unwrapToolPayload(response);
@@ -177,7 +177,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleMapTool(ctx.repo, ctx.config, parsed, ctx.root, signal, ctx.pipeline),
-        { signal, mode: "write" }
+        { signal, mode: resolveToolAccessMode("septum_map", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -194,7 +194,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleMapTool(ctx.repo, ctx.config, parsed, ctx.root, signal, ctx.pipeline),
-        { signal, isDomainRegistration: true, mode: "write" }
+        { signal, isDomainRegistration: true, mode: resolveToolAccessMode("septum_map", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -211,7 +211,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSymbolTool(ctx.repo, ctx.config, parsed, ctx.pipeline, ctx.root, signal),
-        { signal, mode: "write" }
+        { signal, mode: resolveToolAccessMode("septum_symbol", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -228,7 +228,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSymbolTool(ctx.repo, ctx.config, parsed, ctx.pipeline, ctx.root, signal),
-        { signal, mode: "read" }
+        { signal, mode: resolveToolAccessMode("septum_symbol", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -245,7 +245,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSymbolTool(ctx.repo, ctx.config, parsed, ctx.pipeline, ctx.root, signal),
-        { signal, mode: "read" }
+        { signal, mode: resolveToolAccessMode("septum_symbol", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -262,7 +262,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSymbolTool(ctx.repo, ctx.config, parsed, ctx.pipeline, ctx.root, signal),
-        { signal, mode: "read" }
+        { signal, mode: resolveToolAccessMode("septum_symbol", parsed) }
       );
       return unwrapToolPayload(response);
     },
@@ -278,7 +278,7 @@ export function createSeptumEngine(options: CreateSeptumEngineOptions): SeptumEn
       const response = await manager.runInWorkspace(
         lease.context,
         (ctx) => handleSliceTool(ctx.repo, ctx.config, parsed, ctx.root, signal),
-        { signal, mode: "write" }
+        { signal, mode: resolveToolAccessMode("septum_slice", parsed) }
       );
       return unwrapToolPayload(response);
     },

@@ -442,7 +442,7 @@ function resolveDelegatorImplementation(
   let targetMethodName: string | undefined;
 
   if (phpPropMatch) {
-    const propName = phpPropMatch[1];
+    const propName = phpPropMatch[1] ?? "";
     targetMethodName = phpPropMatch[2];
     const ctorPropRegex = new RegExp(
       `(?:protected|private|public)\\s+(?:readonly\\s+)?(?:\\\\?[A-Za-z0-9_\\\\]+\\\\)?([A-Z][A-Za-z0-9_]*)\\s+\\\$${propName}\\b`,
@@ -451,13 +451,13 @@ function resolveDelegatorImplementation(
     const ctorMatch = ctorPropRegex.exec(sourceCode);
     targetClassName = ctorMatch ? ctorMatch[1] : toPascalCase(propName);
   } else if (tsPropMatch) {
-    const propName = tsPropMatch[1];
+    const propName = tsPropMatch[1] ?? "";
     targetMethodName = tsPropMatch[2];
     const tsPropRegex = new RegExp(`(?:private|protected|public|readonly)\\s+${propName}\\s*:\\s*([A-Z][A-Za-z0-9_]*)`, "i");
     const tsMatch = tsPropRegex.exec(sourceCode);
     targetClassName = tsMatch ? tsMatch[1] : toPascalCase(propName);
   } else if (pySelfMatch) {
-    const propName = pySelfMatch[1];
+    const propName = pySelfMatch[1] ?? "";
     targetMethodName = pySelfMatch[2];
     const assignMatch = new RegExp(`\\bself\\.${propName}\\s*=\\s*([a-zA-Z_][a-zA-Z0-9_]*)\\b`).exec(sourceCode);
     const paramName = assignMatch ? assignMatch[1] : propName;
@@ -471,7 +471,7 @@ function resolveDelegatorImplementation(
     const goPropRegex = new RegExp(`\\b${recvVar}\\.([a-zA-Z_]\\w*)\\s*\\.\\s*([a-zA-Z_]\\w*)\\s*\\(`);
     const goCallMatch = goPropRegex.exec(sliceText);
     if (goCallMatch) {
-      const propName = goCallMatch[1];
+      const propName = goCallMatch[1] ?? "";
       targetMethodName = goCallMatch[2];
       const fieldTypeRegex = new RegExp(`\\b${propName}\\s+\\*?(?:[a-zA-Z0-9_]+\\.)?([A-Z][A-Za-z0-9_]*)\\b`);
       const fieldMatch = fieldTypeRegex.exec(sourceCode);
@@ -542,8 +542,8 @@ function resolveDelegatorImplementation(
 
   if (!targetSymbol) {
     const classMatches = repo.findSymbolsByName(targetClassName);
-    if (classMatches.length >= 1) {
-      const cls = classMatches[0];
+    const cls = classMatches[0];
+    if (cls) {
       const fileSymbols = repo.getSymbolsByFileId(cls.file_id);
       const methodSym = fileSymbols.find(
         s => s.kind === "method" && (s.name.endsWith(`::${targetMethodName}`) || s.name.endsWith(`@${targetMethodName}`) || s.name === targetMethodName)

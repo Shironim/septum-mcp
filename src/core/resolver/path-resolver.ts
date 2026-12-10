@@ -15,8 +15,6 @@ export const PROJECT_ROOT_MARKERS = [
   "jsconfig.json",
 ];
 
-let lastKnownProjectRoot: string | undefined;
-
 /**
  * Normalizes and canonicalizes a path for cross-platform consistency.
  * On Windows, uppercases drive letters (e.g. "c:\" -> "C:\") to eliminate map lookup misses.
@@ -33,18 +31,19 @@ export function canonicalizePath(targetPath: string): string {
   return abs;
 }
 
-export function setLastKnownProjectRoot(root: string): void {
-  if (root && typeof root === "string") {
-    lastKnownProjectRoot = canonicalizePath(root);
-  }
+/** @deprecated No-op: global workspace root caching was removed to prevent cross-session root leakage. */
+export function setLastKnownProjectRoot(_root: string): void {
+  // Intentionally a no-op to prevent cross-session workspace root races.
 }
 
+/** @deprecated Always returns undefined: global workspace root caching was removed. */
 export function getLastKnownProjectRoot(): string | undefined {
-  return lastKnownProjectRoot;
+  return undefined;
 }
 
+/** @deprecated No-op: global workspace root caching was removed. */
 export function clearLastKnownProjectRoot(): void {
-  lastKnownProjectRoot = undefined;
+  // Intentionally a no-op.
 }
 
 /**
@@ -111,9 +110,8 @@ export function findProjectRoot(fromPath: string): string {
 /**
  * Ergonomically resolves the active workspace root:
  * 1. Explicit pathHint (if provided and valid).
- * 2. SEPTUM_WORKSPACE_ROOT environment variable.
- * 3. lastKnownProjectRoot (if cached from earlier tool calls).
- * 4. findProjectRoot from process.cwd() (if not an app host directory).
+ * 2. SEPTUM_WORKSPACE_ROOT / WORKSPACE_ROOT environment variable.
+ * 3. findProjectRoot from process.cwd() (if not an app host directory).
  */
 export function resolveWorkspaceRoot(pathHint?: string): string {
   if (pathHint && typeof pathHint === "string" && pathHint.trim()) {
@@ -124,30 +122,20 @@ export function resolveWorkspaceRoot(pathHint?: string): string {
     const absHint = unquoted !== trimmed && !existsSync(literalPath) ? resolve(unquoted) : literalPath;
     const candidate = existsSync(absHint) && statSync(absHint).isDirectory() ? canonicalizePath(absHint) : findProjectRoot(absHint);
     if (candidate && existsSync(candidate) && !isAppHostDirectory(candidate)) {
-      setLastKnownProjectRoot(candidate);
       return candidate;
     }
   }
 
   const envRoot = process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT;
   if (envRoot && existsSync(envRoot) && !isAppHostDirectory(envRoot)) {
-    const candidate = canonicalizePath(envRoot);
-    setLastKnownProjectRoot(candidate);
-    return candidate;
-  }
-
-  if (lastKnownProjectRoot && existsSync(lastKnownProjectRoot)) {
-    return lastKnownProjectRoot;
+    return canonicalizePath(envRoot);
   }
 
   const cwd = process.cwd();
   if (!isAppHostDirectory(cwd)) {
-    const candidate = findProjectRoot(cwd);
-    setLastKnownProjectRoot(candidate);
-    return candidate;
+    return findProjectRoot(cwd);
   }
 
-  // Fallback if inside app host directory: keep looking in lastKnown or return cwd
   return canonicalizePath(cwd);
 }
 

@@ -811,6 +811,9 @@ export async function evaluateBoundary(
 
   // Single file evaluation
   const singleFile = filesToCheck[0];
+  if (singleFile === undefined) {
+    throw new Error("Expected at least one file to evaluate");
+  }
   const violations = evaluator.evaluate(singleFile, proposedImports, config, evidence);
   const impact = repo?.getFileInboundImpact(singleFile, evidence?.relationships);
   const impactSummary = impact

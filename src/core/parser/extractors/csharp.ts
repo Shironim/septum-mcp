@@ -206,13 +206,14 @@ export class CSharpExtractor implements CodeExtractor {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (line === undefined) continue;
       const trimmed = line.trim();
       const lineNum = i + 1;
 
       if (!trimmed || trimmed.startsWith("//")) continue;
 
       const usingMatch = /^using\s+(?:static\s+)?([^;]+);/.exec(trimmed);
-      if (usingMatch) {
+      if (usingMatch && usingMatch[1] !== undefined) {
         const target = usingMatch[1].trim();
         const leaf = target.split(".").pop() || target;
         dependencies.push({
@@ -226,7 +227,7 @@ export class CSharpExtractor implements CodeExtractor {
       }
 
       const classMatch = /^(?:(?:public|protected|private|internal|static|abstract|sealed|partial)\s+)*(?:class|interface|struct|record|enum)\s+([a-zA-Z0-9_]+)/.exec(trimmed);
-      if (classMatch) {
+      if (classMatch && classMatch[1] !== undefined) {
         const name = classMatch[1];
         const lineEnd = findBraceBlockEnd(lines, i);
         symbols.push({

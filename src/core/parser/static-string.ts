@@ -16,8 +16,10 @@ export function readPythonStaticString(node: Parser.SyntaxNode | null | undefine
   if (node.type !== "string") return undefined;
   const match = /^([rRuU]*)("""|'''|"|')([\s\S]*)\2$/.exec(node.text);
   if (!match || node.namedChildren.some(child => child.type === "interpolation")) return undefined;
+  const prefix = match[1];
   const body = match[3];
-  if (match[1].toLowerCase().includes("r")) return body;
+  if (prefix === undefined || body === undefined) return undefined;
+  if (prefix.toLowerCase().includes("r")) return body;
 
   let value = "";
   const escapes: Record<string, string> = { "\\": "\\", "'": "'", '"': '"', a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };

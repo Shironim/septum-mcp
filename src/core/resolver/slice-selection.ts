@@ -34,7 +34,7 @@ export function selectSliceTarget(
 
   // 1. Exact HTTP Method + URI match: "POST /orders/{id}/status" or "POST /api/orders"
   const methodUriMatch = trimmed.match(/^([A-Z][A-Z0-9-]*)\s+(\/[^\s]*)$/i);
-  if (methodUriMatch) {
+  if (methodUriMatch && methodUriMatch[1] !== undefined && methodUriMatch[2] !== undefined) {
     const httpMethod = methodUriMatch[1].toUpperCase();
     const uri = methodUriMatch[2];
     const candidates = allSlices.filter((s) => {
@@ -43,15 +43,24 @@ export function selectSliceTarget(
     });
     const normUri = stripTrailingSlash(uri);
     const literal = candidates.filter(s => stripTrailingSlash(s.route_uri) === normUri);
-    if (literal.length === 1) {
+    if (literal.length === 1 && literal[0]) {
       const confidence = literal[0].http_method.toUpperCase() === httpMethod ? "exact" : "inferred";
       return match(trimmed, literal[0], confidence, undefined);
     }
     if (literal.length > 1 || candidates.length > 1) {
       return ambiguousResponse(trimmed, literal.length ? literal : candidates, effectiveMaxDepth);
     }
-    if (candidates.length === 1) {
+    if (candidates.length === 1 && candidates[0]) {
       return match(trimmed, candidates[0], "inferred", undefined);
+    }
+    if (controllerFile && candidates.length === 0) {
+      const byMethod = allSlices.filter((s) => {
+        const method = s.http_method.toUpperCase();
+        return method === httpMethod || method === "ANY";
+      });
+      if (byMethod.length === 1 && byMethod[0]) {
+        return match(trimmed, byMethod[0], "inferred", undefined);
+      }
     }
     return { query: trimmed, found: false, coverage: "partial", max_depth_applied: effectiveMaxDepth, message: `No vertical slice found matching query '${trimmed}'.` };
   }
@@ -61,7 +70,7 @@ export function selectSliceTarget(
   const uriMatches = literalUriMatches.length ? literalUriMatches : allSlices.filter((s) => urisMatch(s.route_uri, trimmed));
   if (uriMatches.length > 0) {
     const confidence = literalUriMatches.length ? "exact" : "inferred";
-    if (uriMatches.length === 1) {
+    if (uriMatches.length === 1 && uriMatches[0]) {
       return match(trimmed, uriMatches[0], confidence, undefined);
     }
     return ambiguousResponse(trimmed, uriMatches, effectiveMaxDepth);
@@ -71,14 +80,14 @@ export function selectSliceTarget(
   const nameMatches = allSlices.filter(
     (s) => s.route_name && s.route_name.toLowerCase() === lowerTrimmed
   );
-  if (nameMatches.length) {
+  if (nameMatches.length && nameMatches[0]) {
     return nameMatches.length > 1 ? ambiguousResponse(trimmed, nameMatches, effectiveMaxDepth)
       : match(trimmed, nameMatches[0], "exact", undefined);
   }
 
   // 3b. Omni-Trigger Match: "JOB ProcessOrderJob", "CLI command:check", "MCP tool:septum_symbol", "EVENT OrderPlacedListener"
   const omniTriggerMatch = trimmed.match(/^(JOB|CLI|EVENT|MCP|RPC|QUEUE|CRON|WS)\s+([A-Za-z0-9_:\-\./]+)$/i);
-  if (omniTriggerMatch) {
+  if (omniTriggerMatch && omniTriggerMatch[1] !== undefined && omniTriggerMatch[2] !== undefined) {
     const triggerKind = omniTriggerMatch[1].toUpperCase();
     const targetName = omniTriggerMatch[2].toLowerCase();
     const exact = allSlices.filter(
@@ -89,7 +98,7 @@ export function selectSliceTarget(
           s.route_uri.toLowerCase() === `${triggerKind.toLowerCase()}:${targetName}` ||
           (s.route_name && s.route_name.toLowerCase() === targetName))
     );
-    if (exact.length) {
+    if (exact.length && exact[0]) {
       return exact.length > 1 ? ambiguousResponse(trimmed, exact, effectiveMaxDepth)
         : match(trimmed, exact[0], "exact", undefined);
     }
@@ -97,7 +106,7 @@ export function selectSliceTarget(
 
   // 4. Controller@Action match: "OrderController@updateStatus" or "OrderController"
   const controllerActionMatch = trimmed.match(/^([A-Za-z0-9_\\/.]+?)(?:(?:@|::)([A-Za-z0-9_]+))?$/);
-  if (controllerActionMatch) {
+  if (controllerActionMatch && controllerActionMatch[1] !== undefined) {
     const [, rawCtrl, act] = controllerActionMatch;
     const ctrl = rawCtrl.split(/[\\/]/).pop()?.replace(/\.(php|ts|js)$/i, "") || rawCtrl;
     const lowerCtrl = ctrl.toLowerCase();
@@ -116,7 +125,7 @@ export function selectSliceTarget(
       }
       return true;
     });
-    if (exact.length) {
+    if (exact.length && exact[0]) {
       return exact.length > 1 ? ambiguousResponse(trimmed, exact, effectiveMaxDepth)
         : match(trimmed, exact[0], "exact", undefined);
     }
@@ -143,7 +152,7 @@ export function selectSliceTarget(
     }
     return false;
   });
-  if (symbolMatches.length) {
+  if (symbolMatches.length && symbolMatches[0]) {
     return symbolMatches.length > 1 ? ambiguousResponse(trimmed, symbolMatches, effectiveMaxDepth)
       : match(trimmed, symbolMatches[0], "inferred", undefined);
   }
@@ -173,10 +182,11 @@ export function selectSliceTarget(
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  if (scoredSlices.length > 0) {
-    const tied = scoredSlices.filter(item => item.score === scoredSlices[0].score);
+  const topScored = scoredSlices[0];
+  if (topScored) {
+    const tied = scoredSlices.filter(item => item.score === topScored.score);
     if (tied.length > 1) return ambiguousResponse(trimmed, tied.map(item => item.slice), effectiveMaxDepth);
-    const primary = scoredSlices[0].slice;
+    const primary = topScored.slice;
     const alternatives = scoredSlices.slice(1, 4).map((item) => item.slice);
     return match(trimmed, primary, "inferred", alternatives);
   }
@@ -214,17 +224,14 @@ function stripTrailingSlash(uri: string): string {
 }
 
 function urisMatch(uriA: string, uriB: string): boolean {
-  const normA = stripTrailingSlash(
-    uriA
-      .replace(/\{[^}]+\}/g, ":param")
-      .replace(/:[a-zA-Z0-9_]+/g, ":param")
-  );
-  const normB = stripTrailingSlash(
-    uriB
-      .replace(/\{[^}]+\}/g, ":param")
-      .replace(/:[a-zA-Z0-9_]+/g, ":param")
-  );
-  return normA === normB;
+  const normalize = (uri: string) =>
+    stripTrailingSlash(
+      uri
+        .replace(/\[\[\.\.\.[^\]]+\]\]|\[\.\.\.[^\]]+\]|\[[^\]]+\]/g, ":param")
+        .replace(/\{[^}]+\}/g, ":param")
+        .replace(/:[a-zA-Z0-9_]+/g, ":param")
+    );
+  return normalize(uriA) === normalize(uriB);
 }
 
 function tokenize(str: string): string[] {

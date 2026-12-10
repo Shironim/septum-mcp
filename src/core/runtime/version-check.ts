@@ -27,12 +27,12 @@ export function getDefaultCachePath(): string {
 }
 
 export function parseSemver(v: string): [number, number, number] {
-  const clean = v.trim().replace(/^v/, "").split("-")[0].split("+")[0];
-  const parts = clean.split(".").map((n) => parseInt(n, 10));
+  const clean = (v.trim().replace(/^v/, "").split("-")[0] ?? "").split("+")[0] ?? "";
+  const [maj, min, patch] = clean.split(".").map((n) => parseInt(n, 10));
   return [
-    Number.isFinite(parts[0]) ? parts[0] : 0,
-    Number.isFinite(parts[1]) ? parts[1] : 0,
-    Number.isFinite(parts[2]) ? parts[2] : 0,
+    maj !== undefined && Number.isFinite(maj) ? maj : 0,
+    min !== undefined && Number.isFinite(min) ? min : 0,
+    patch !== undefined && Number.isFinite(patch) ? patch : 0,
   ];
 }
 

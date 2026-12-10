@@ -122,7 +122,7 @@ export function buildLegacyDomainCatalog(
 
         if (sym.name.includes("::")) {
           const containerName = sym.name.split("::")[0];
-          const candidate = symbolMap.get(containerName);
+          const candidate = containerName !== undefined ? symbolMap.get(containerName) : undefined;
           if (candidate && CONTAINER_KINDS.has(candidate.kind)) {
             targetContainer = candidate;
           }

@@ -38,6 +38,7 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
 
     for (let i = 0; i < options.length; i++) {
       const opt = options[i];
+      if (!opt) continue;
       const isCurrent = i === cursor;
       const isChecked = selected.has(opt.id);
 
@@ -72,7 +73,9 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
         cursor = (cursor + 1) % options.length;
         render();
       } else if (key.name === "space") {
-        const id = options[cursor].id;
+        const currentOpt = options[cursor];
+        if (!currentOpt) return;
+        const id = currentOpt.id;
         if (selected.has(id)) {
           selected.delete(id);
         } else {

@@ -76,7 +76,7 @@ export class PHPExtractor implements CodeExtractor {
     const nsRegex = /^\s*namespace\s+([^;{]+)[;{]/;
     for (const cl of cleanLines) {
       const nsMatch = nsRegex.exec(cl);
-      if (nsMatch) {
+      if (nsMatch?.[1]) {
         currentNamespace = nsMatch[1].trim();
         break;
       }
@@ -85,16 +85,19 @@ export class PHPExtractor implements CodeExtractor {
     // 1. Extract PHP use / import statements (excluding inside class bodies)
     const useRegex = /^\s*use\s+([^;]+);/;
     for (let i = 0; i < lines.length; i++) {
-      if (!cleanLines[i]?.trim()) continue;
+      const cleanLine = cleanLines[i];
       const line = lines[i];
-      const match = useRegex.exec(cleanLines[i]);
-      if (match) {
+      if (!cleanLine?.trim() || line === undefined) continue;
+      const match = useRegex.exec(cleanLine);
+      if (match?.[1]) {
         // Check if inside a class container
         const lineNum = i + 1;
         let isInsideClass = false;
         let tempContainerEnd = 0;
         for (let j = 0; j < i; j++) {
-          const cMatch = /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(cleanLines[j].trim());
+          const prevClean = cleanLines[j];
+          if (prevClean === undefined) continue;
+          const cMatch = /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(prevClean.trim());
           if (cMatch) {
             tempContainerEnd = findBraceBlockEnd(cleanLines, j);
           }
@@ -107,7 +110,7 @@ export class PHPExtractor implements CodeExtractor {
         const rawBody = match[1].trim();
         // Check grouped imports: prefix\{A, B as C}
         const groupMatch = /^([A-Za-z0-9_\\]+)\s*\\\{\s*([^}]+)\s*\}/.exec(rawBody);
-        if (groupMatch) {
+        if (groupMatch?.[1] && groupMatch[2]) {
           const prefix = groupMatch[1].trim();
           const items = groupMatch[2].split(",");
           for (const item of items) {
@@ -117,7 +120,7 @@ export class PHPExtractor implements CodeExtractor {
             const rawTarget = trimmedItem.replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").trim();
             const target = `${prefix}\\${rawTarget}`;
             const shortName = rawTarget.split("\\").pop() || rawTarget;
-            const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch ? [aliasMatch[1]] : [])])).filter(Boolean);
+            const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])).filter(Boolean);
             dependencies.push({
               target,
               statement: line.trim(),
@@ -133,7 +136,7 @@ export class PHPExtractor implements CodeExtractor {
         const cleaned = fullTarget.replace(/^(function|const)\s+/, "").replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").trim();
         const aliasMatch = /\bas\s+([A-Za-z0-9_]+)$/i.exec(fullTarget);
         const shortName = cleaned.split("\\").pop() || cleaned;
-        const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch ? [aliasMatch[1]] : [])])).filter(Boolean);
+        const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])).filter(Boolean);
 
         dependencies.push({
           target: cleaned,
@@ -147,14 +150,17 @@ export class PHPExtractor implements CodeExtractor {
 
     // 2. Extract PHP Class / Interface / Trait / Enum
     for (let i = 0; i < cleanLines.length; i++) {
-      const trimmed = cleanLines[i].trim();
-      const rawTrimmed = lines[i].trim();
+      const cleanLine = cleanLines[i];
+      const rawLine = lines[i];
+      if (cleanLine === undefined || rawLine === undefined) continue;
+      const trimmed = cleanLine.trim();
+      const rawTrimmed = rawLine.trim();
       const lineNum = i + 1;
 
       if (!trimmed) continue;
 
       const inlineNs = nsRegex.exec(trimmed);
-      if (inlineNs) {
+      if (inlineNs?.[1]) {
         currentNamespace = inlineNs[1].trim();
       }
 
@@ -166,13 +172,14 @@ export class PHPExtractor implements CodeExtractor {
       const classMatch = /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(
         trimmed
       );
-      if (classMatch) {
+      if (classMatch?.[2]) {
         const shortClassName = classMatch[2];
-        currentContainer = currentNamespace ? `${currentNamespace}\\${shortClassName}` : shortClassName;
+        const containerName = currentNamespace ? `${currentNamespace}\\${shortClassName}` : shortClassName;
+        currentContainer = containerName;
         const endLine = findBraceBlockEnd(cleanLines, i);
         currentContainerEndLine = endLine;
         symbols.push({
-          name: currentContainer,
+          name: containerName,
           kind: classMatch[1] as SymbolKind,
           signature: rawTrimmed.replace(/\{$/, "").trim(),
           visibility: "public",
@@ -223,10 +230,10 @@ export class PHPExtractor implements CodeExtractor {
           /^(?:(public|protected|private)\s+)?(?:static\s+)?(?:final\s+)?\bfunction\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(
             trimmed
           );
-        if (methodMatch) {
+        if (methodMatch?.[2]) {
           const vis = (methodMatch[1] as Visibility) || "public";
           const name = methodMatch[2];
-          const params = methodMatch[3].trim();
+          const params = (methodMatch[3] ?? "").trim();
           const retType = methodMatch[4] ? `: ${methodMatch[4].trim()}` : "";
           const endLine = findBraceBlockEnd(cleanLines, i);
           const nestingDepth = calculateControlFlowNesting(lines, i, endLine - 1);
@@ -245,10 +252,10 @@ export class PHPExtractor implements CodeExtractor {
       }
 
       const funcMatch = /^(?:final\s+)?\bfunction\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(trimmed);
-      if (funcMatch && !currentContainer) {
+      if (funcMatch?.[1] && !currentContainer) {
         const shortFnName = funcMatch[1];
         const fnName = currentNamespace ? `${currentNamespace}\\${shortFnName}` : shortFnName;
-        const params = funcMatch[2].trim();
+        const params = (funcMatch[2] ?? "").trim();
         const retType = funcMatch[3] ? `: ${funcMatch[3].trim()}` : "";
         const endLine = findBraceBlockEnd(cleanLines, i);
         const nestingDepth = calculateControlFlowNesting(lines, i, endLine - 1);
@@ -330,13 +337,13 @@ export class PHPExtractor implements CodeExtractor {
 
         // Fallback for unexpected use format
         const bodyMatch = /^\s*use\s+([^;]+);/i.exec(node.text.replace(/\r?\n/g, " "));
-        if (bodyMatch) {
+        if (bodyMatch?.[1]) {
           const fullTarget = bodyMatch[1].trim();
           const cleaned = fullTarget.replace(/^(function|const)\s+/i, "").replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").replace(/^\\/, "").trim();
           const aliasMatch = /\bas\s+([A-Za-z0-9_]+)$/i.exec(fullTarget);
           const shortName = cleaned.split("\\").pop() || cleaned;
           const importedSymbols = Array.from(
-            new Set([shortName, ...(aliasMatch ? [aliasMatch[1]] : [])])
+            new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])
           ).filter(Boolean);
 
           dependencies.push({

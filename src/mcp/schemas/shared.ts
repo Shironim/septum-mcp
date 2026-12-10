@@ -30,8 +30,9 @@ export function extractSingleStringFallback(
     const nonIgnoredEntries = Object.entries(obj).filter(
       ([key, val]) => !ignoredKeys.includes(key) && typeof val === "string" && (val as string).trim() !== ""
     );
-    if (nonIgnoredEntries.length === 1) {
-      obj[targetField] = nonIgnoredEntries[0][1];
+    const firstEntry = nonIgnoredEntries[0];
+    if (nonIgnoredEntries.length === 1 && firstEntry) {
+      obj[targetField] = firstEntry[1];
     }
     return obj;
   }

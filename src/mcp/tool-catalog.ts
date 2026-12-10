@@ -425,6 +425,33 @@ export const TOOL_CATALOG = [
   }),
 ];
 
+export type ToolAccessMode = "read" | "write";
+
+/**
+ * Single source of truth for workspace lock mode ("read" vs "write") across
+ * the MCP server and programmatic engine entrypoints.
+ */
+export function resolveToolAccessMode(
+  toolName: string,
+  args?: Record<string, unknown>,
+): ToolAccessMode {
+  const action = typeof args?.action === "string" ? args.action : undefined;
+  switch (toolName) {
+    case "septum_map":
+      return action === "register" || action === "sync" || action === "classify"
+        ? "write"
+        : "read";
+    case "septum_symbol":
+      return !action || action === "locate" ? "write" : "read";
+    case "septum_slice":
+      return "write";
+    case "septum_boundary":
+    case "septum_app":
+    default:
+      return "read";
+  }
+}
+
 export function parseToolRequest(name: string, args: unknown) {
   const tool = TOOL_CATALOG.find(entry => entry.name === name);
   if (!tool) throw new Error(`Unknown tool: '${name}'`);

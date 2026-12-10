@@ -139,12 +139,74 @@ export class TopologyDetector {
       }
       const candidates: WorkspaceCandidate[] = [];
 
+      const seenRelRoots = new Set<string>();
+      const addCandidate = (parent: string, sub: string, relRoot: string) => {
+        const norm = relRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+        if (!norm || seenRelRoots.has(norm)) return;
+        const full = path.join(projectRoot, norm);
+        if (fs.existsSync(full) && fs.statSync(full).isDirectory()) {
+          seenRelRoots.add(norm);
+          candidates.push({ parent, sub, relRoot: norm });
+        }
+      };
+
+      // 1a. Read explicit workspace globs/dirs from pnpm-workspace.yaml & package.json#workspaces
+      const declaredPatterns: string[] = [];
+      const pnpmWorkspacePath = path.join(projectRoot, "pnpm-workspace.yaml");
+      if (fs.existsSync(pnpmWorkspacePath)) {
+        try {
+          const rawYaml = fs.readFileSync(pnpmWorkspacePath, "utf-8");
+          for (const line of rawYaml.split(/\r?\n/)) {
+            const m = line.match(/^\s*-\s*["']?([^"'\s#]+)["']?/);
+            if (m && m[1] && !m[1].startsWith("!")) declaredPatterns.push(m[1]);
+          }
+        } catch {
+          // Ignore malformed pnpm-workspace.yaml
+        }
+      }
+      const rootPkgPath = path.join(projectRoot, "package.json");
+      if (fs.existsSync(rootPkgPath)) {
+        try {
+          const pkg = JSON.parse(fs.readFileSync(rootPkgPath, "utf-8"));
+          const ws = Array.isArray(pkg.workspaces)
+            ? pkg.workspaces
+            : Array.isArray(pkg.workspaces?.packages)
+            ? pkg.workspaces.packages
+            : [];
+          for (const entry of ws) {
+            if (typeof entry === "string" && !entry.startsWith("!")) declaredPatterns.push(entry);
+          }
+        } catch {
+          // Ignore malformed package.json
+        }
+      }
+
+      for (const rawPattern of declaredPatterns) {
+        const cleaned = rawPattern.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+        if (!cleaned || cleaned === "." || cleaned === "*") continue;
+        if (cleaned.endsWith("/*")) {
+          const parent = cleaned.slice(0, -2);
+          const fullParent = path.join(projectRoot, parent);
+          if (fs.existsSync(fullParent) && fs.statSync(fullParent).isDirectory()) {
+            for (const sub of this.getSubdirectories(fullParent)) {
+              addCandidate(parent, sub, path.join(parent, sub));
+            }
+          }
+        } else if (!cleaned.includes("*")) {
+          const parts = cleaned.split("/");
+          const sub = parts[parts.length - 1]!;
+          const parent = parts.length > 1 ? parts.slice(0, -1).join("/") : "root";
+          addCandidate(parent, sub, cleaned);
+        }
+      }
+
+      // 1b. Standard monorepo parent directories fallback
       for (const parent of workspaceDirs) {
         const fullParent = path.join(projectRoot, parent);
         if (fs.existsSync(fullParent) && fs.statSync(fullParent).isDirectory()) {
           const subs = this.getSubdirectories(fullParent);
           for (const sub of subs) {
-            candidates.push({ parent, sub, relRoot: path.join(parent, sub) });
+            addCandidate(parent, sub, path.join(parent, sub));
           }
         }
       }

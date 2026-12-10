@@ -201,7 +201,10 @@ export class TypeScriptExtractor implements CodeExtractor {
           const firstSymbol = symbols.length;
           for (const child of body.namedChildren) processTopLevelNode(child, false);
           for (let i = firstSymbol; i < symbols.length; i++) {
-            symbols[i].name = `${name.text}::${symbols[i].name}`;
+            const sym = symbols[i];
+            if (sym) {
+              sym.name = `${name.text}::${sym.name}`;
+            }
           }
         }
         return;

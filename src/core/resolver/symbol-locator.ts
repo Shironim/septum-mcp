@@ -294,39 +294,47 @@ export function calculateSimilarity(source: string, target: string): number {
   // Damerau-Levenshtein Matrix
   const len1 = s1.length;
   const len2 = s2.length;
-  const matrix: number[][] = [];
-
-  for (let i = 0; i <= len1; i++) {
-    matrix[i] = [i];
-  }
-  for (let j = 0; j <= len2; j++) {
-    matrix[0][j] = j;
+  const matrix: number[][] = Array.from({ length: len1 + 1 }, (_, i) => {
+    const row = new Array<number>(len2 + 1).fill(0);
+    row[0] = i;
+    return row;
+  });
+  const firstRow = matrix[0];
+  if (firstRow) {
+    for (let j = 0; j <= len2; j++) {
+      firstRow[j] = j;
+    }
   }
 
   for (let i = 1; i <= len1; i++) {
+    const currRow = matrix[i];
+    const prevRow = matrix[i - 1];
+    const prevPrevRow = i > 1 ? matrix[i - 2] : undefined;
+    if (!currRow || !prevRow) continue;
     for (let j = 1; j <= len2; j++) {
       const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
       let minCost = Math.min(
-        matrix[i - 1][j] + 1, // deletion
-        matrix[i][j - 1] + 1, // insertion
-        matrix[i - 1][j - 1] + cost // substitution
+        (prevRow[j] ?? 0) + 1, // deletion
+        (currRow[j - 1] ?? 0) + 1, // insertion
+        (prevRow[j - 1] ?? 0) + cost // substitution
       );
 
       // Transposition check (Damerau)
       if (
         i > 1 &&
         j > 1 &&
+        prevPrevRow &&
         s1[i - 1] === s2[j - 2] &&
         s1[i - 2] === s2[j - 1]
       ) {
-        minCost = Math.min(minCost, matrix[i - 2][j - 2] + 1);
+        minCost = Math.min(minCost, (prevPrevRow[j - 2] ?? 0) + 1);
       }
 
-      matrix[i][j] = minCost;
+      currRow[j] = minCost;
     }
   }
 
-  const distance = matrix[len1][len2];
+  const distance = matrix[len1]?.[len2] ?? 0;
   const maxLen = Math.max(len1, len2);
   let rawSimilarity = 1.0 - distance / maxLen;
 

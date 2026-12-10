@@ -42,14 +42,14 @@ export class ImportCandidateResolver {
     if (result.status !== "resolved" || result.coverage === "conditional") {
       // Fallback: check symbols in repository (e.g. PHP namespace classes, Go packages, Python modules)
       const matching = this.repo.findSymbolsByName(importTarget);
-      if (matching.length === 1) {
+      if (matching.length === 1 && matching[0]) {
         const file = this.findFile(matching[0].file_path);
         if (file) return [file];
       }
       const shortName = importTarget.split(/[\/\\]/).pop();
       if (shortName && shortName !== importTarget) {
         const shortMatches = this.repo.findSymbolsByName(shortName);
-        if (shortMatches.length === 1) {
+        if (shortMatches.length === 1 && shortMatches[0]) {
           const file = this.findFile(shortMatches[0].file_path);
           if (file) return [file];
         }

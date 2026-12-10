@@ -181,7 +181,7 @@ USAGE:
 COMMANDS:
   Core Lifecycle & Indexing:
     init                  Initialize configuration, gitignore, pre-commit hook, harness skills/hooks, and catalog
-                          Flags: -y, --yes, --harness <list>
+                          Flags: -y, --yes, -f, --force, --harness <list>
     sync                  Codebase AST synchronization and catalog update (git-delta / parallel parse pool / full)
                           Flags: --prune-empty, --json
     classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)

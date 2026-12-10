@@ -56,6 +56,20 @@ let promptDraft = "";
 let lastError: string | null = null;
 let statusMessage = "";
 let loading = false;
+let hostToolRunning = false;
+let aiActionInFlight = false;
+const aiActionQueue: Array<{ mode: "context" | "message"; explicitPrompt?: string }> = [];
+
+function isBusy(): boolean {
+  return loading || hostToolRunning || aiActionInFlight;
+}
+
+function flushAiActionQueue(): void {
+  if (isBusy() || aiActionQueue.length === 0) return;
+  const next = aiActionQueue.shift();
+  if (!next) return;
+  void sendAiAction(next.mode, next.explicitPrompt);
+}
 
 function esc(value: unknown): string {
   return String(value ?? "")
@@ -349,11 +363,24 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
 }
 
 async function sendAiAction(mode: "context" | "message", explicitPrompt?: string) {
+  if (isBusy()) {
+    const queuedPrompt = explicitPrompt ?? (mode === "message" && promptDraft.trim() ? promptDraft.trim() : undefined);
+    if (!explicitPrompt && mode === "message" && promptDraft.trim()) {
+      promptDraft = "";
+      const inp = document.getElementById("ai-prompt-input") as HTMLInputElement | null;
+      if (inp) inp.value = "";
+    }
+    aiActionQueue.push({ mode, ...(queuedPrompt !== undefined ? { explicitPrompt: queuedPrompt } : {}) });
+    setStatus(`Queued AI request (${aiActionQueue.length} pending) — will send automatically when current process finishes.`);
+    return;
+  }
+
   const wsState = getWorkspaceState(activeWorkspace);
   const context = buildCompactContext(currentTab, wsState);
   if (!context) return;
   const caps = app.getHostCapabilities();
 
+  aiActionInFlight = true;
   try {
     if (mode === "context") {
       if (!caps?.updateModelContext) return;
@@ -379,6 +406,9 @@ async function sendAiAction(mode: "context" | "message", explicitPrompt?: string
     }
   } catch (err: unknown) {
     setStatus(err instanceof Error ? err.message : String(err));
+  } finally {
+    aiActionInFlight = false;
+    flushAiActionQueue();
   }
 }
 
@@ -405,6 +435,7 @@ async function inspectDomain(domainName: string) {
   } finally {
     loading = false;
     render();
+    flushAiActionQueue();
   }
 }
 
@@ -433,6 +464,7 @@ async function runSliceQuery(queryText: string, targetWorkspace = activeWorkspac
   } finally {
     loading = false;
     render();
+    flushAiActionQueue();
   }
 }
 
@@ -478,6 +510,7 @@ async function refreshActiveTab(targetWorkspace = activeWorkspace) {
   } finally {
     loading = false;
     render();
+    flushAiActionQueue();
   }
 }
 
@@ -497,29 +530,26 @@ function renderCoverageNotice(d: AnyRecord): string {
 
   const health = d.health ?? {};
   const reasons: string[] = Array.isArray(health.reasons) ? health.reasons : [];
-  const unsupported = Number(health.unsupported_files ?? 0);
+  const actionableReasons = reasons.filter((r) => r !== "unsupported_files");
   const skipped = Number(health.skipped_files ?? 0);
   const unresolved = Number(health.unresolved_imports ?? 0);
   const syncNeeded = Boolean(health.sync_needed);
-  const isPartial =
-    health.coverage === "partial" ||
-    (health.index && health.index !== "complete") ||
+  const indexIncomplete = Boolean(health.index && health.index !== "complete");
+  const hasActionableGap =
+    indexIncomplete ||
     syncNeeded ||
-    unsupported > 0 ||
     skipped > 0 ||
-    unresolved > 0;
+    unresolved > 0 ||
+    actionableReasons.length > 0;
 
-  if (!isPartial) return "";
+  if (!hasActionableGap) return "";
 
   const actions: string[] = [];
-  if (syncNeeded || (health.index && health.index !== "complete")) {
+  if (syncNeeded || indexIncomplete) {
     actions.push("Run <code>septum sync</code> to refresh stale or incomplete index state.");
   }
   if (skipped > 0) {
     actions.push(`${skipped} file(s) skipped — register missing directories with <code>septum_map(action="register")</code> or review <code>ignore_patterns</code>.`);
-  }
-  if (unsupported > 0) {
-    actions.push(`${unsupported} file(s) use unsupported extensions/languages and are excluded from AST slicing.`);
   }
   if (unresolved > 0) {
     actions.push(`${unresolved} unresolved import(s) — verify path aliases / <code>tsconfig.json</code> or missing packages.`);
@@ -530,7 +560,7 @@ function renderCoverageNotice(d: AnyRecord): string {
 
   return `
     <div class="warn-box">
-      <div><strong>Partial Index Coverage</strong>${reasons.length ? ` <span class="badge">${esc(reasons.join(", "))}</span>` : ""}</div>
+      <div><strong>Partial Index Coverage</strong>${actionableReasons.length ? ` <span class="badge">${esc(actionableReasons.join(", "))}</span>` : ""}</div>
       <ul>${actions.map((a) => `<li>${a}</li>`).join("")}</ul>
       <div><button type="button" class="mini-btn" id="btn-fix-coverage">Ask AI to Resolve Gaps</button></div>
     </div>
@@ -928,6 +958,7 @@ function render() {
 }
 
 app.ontoolinput = ({ arguments: args }: AnyRecord) => {
+  hostToolRunning = true;
   if (args && typeof args.workspace_path === "string" && args.workspace_path.trim()) {
     pendingWorkspaceRoot = args.workspace_path.trim();
   }
@@ -935,7 +966,9 @@ app.ontoolinput = ({ arguments: args }: AnyRecord) => {
 };
 
 app.ontoolresult = (result: AnyRecord) => {
+  hostToolRunning = false;
   ingestToolResult(result);
+  flushAiActionQueue();
 };
 
 app.onhostcontextchanged = (ctx: AnyRecord) => {

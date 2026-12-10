@@ -81,7 +81,9 @@ export class CallGraphTracer {
     const coveredFiles = options.excludeEntrypointFiles;
     const slices = this.discoverDeclarativeRoutes(coveredFiles).map(route => {
       const chain = this.traceChainFromRoute(route, effectiveMaxDepth);
-      chain[0].relationship = { kind: "route_binding", derivation: "inferred", reason: "ambient_router_convention" };
+      if (chain[0]) {
+        chain[0].relationship = { kind: "route_binding", derivation: "inferred", reason: "ambient_router_convention" };
+      }
       return this.buildSliceRecordFromChain(route.method, route.uri, chain, "clean");
     });
     if (options.includeInferredControllers === false) return slices;

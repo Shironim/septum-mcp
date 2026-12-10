@@ -9,6 +9,7 @@ export function findBraceBlockEnd(lines: string[], startLineIndex: number): numb
 
   for (let i = startLineIndex; i < lines.length; i++) {
     const line = lines[i];
+    if (line === undefined) continue;
     let inSingleQuote = false;
     let inDoubleQuote = false;
     let inTemplateString = false;
@@ -94,14 +95,16 @@ export function findPythonBlockEnd(lines: string[], startLineIndex: number): num
   if (startLineIndex >= lines.length) return startLineIndex + 1;
 
   const startLine = lines[startLineIndex];
+  if (startLine === undefined) return startLineIndex + 1;
   const baseIndentMatch = startLine.match(/^(\s*)/);
-  const baseIndent = baseIndentMatch ? baseIndentMatch[1].length : 0;
+  const baseIndent = baseIndentMatch?.[1]?.length ?? 0;
 
   let lastContentLine = startLineIndex + 1;
   let bodyStarted = false;
 
   for (let i = startLineIndex + 1; i < lines.length; i++) {
     const line = lines[i];
+    if (line === undefined) continue;
     const trimmed = line.trim();
 
     // Skip empty lines or pure comment lines
@@ -110,7 +113,7 @@ export function findPythonBlockEnd(lines: string[], startLineIndex: number): num
     }
 
     const currentIndentMatch = line.match(/^(\s*)/);
-    const currentIndent = currentIndentMatch ? currentIndentMatch[1].length : 0;
+    const currentIndent = currentIndentMatch?.[1]?.length ?? 0;
 
     if (currentIndent > baseIndent) {
       bodyStarted = true;
@@ -156,6 +159,7 @@ export function calculateControlFlowNesting(
 
   for (let i = startIdx; i <= endIdx; i++) {
     const rawLine = lines[i];
+    if (rawLine === undefined) continue;
 
     let cleanLine = "";
     let inSingleQuote = false;
@@ -254,8 +258,9 @@ export function calculatePythonNesting(
   if (startLineIndex >= endLineIndex) return 1;
 
   const startLine = lines[startLineIndex];
+  if (startLine === undefined) return 1;
   const baseIndentMatch = startLine.match(/^(\s*)/);
-  const baseIndent = baseIndentMatch ? baseIndentMatch[1].length : 0;
+  const baseIndent = baseIndentMatch?.[1]?.length ?? 0;
 
   const controlRegex = /^\s*(if|elif|else|for|while|try|except|finally|match|case)\b/;
   const indentStack: number[] = [baseIndent];
@@ -266,13 +271,16 @@ export function calculatePythonNesting(
 
   for (let i = startIdx; i <= endIdx; i++) {
     const line = lines[i];
+    if (line === undefined) continue;
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
     const currentIndentMatch = line.match(/^(\s*)/);
-    const currentIndent = currentIndentMatch ? currentIndentMatch[1].length : 0;
+    const currentIndent = currentIndentMatch?.[1]?.length ?? 0;
 
-    while (indentStack.length > 1 && currentIndent <= indentStack[indentStack.length - 1]) {
+    while (indentStack.length > 1) {
+      const top = indentStack[indentStack.length - 1];
+      if (top === undefined || currentIndent > top) break;
       indentStack.pop();
     }
 

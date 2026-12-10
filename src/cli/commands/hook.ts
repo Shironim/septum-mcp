@@ -287,7 +287,7 @@ async function runPreWriteHook(): Promise<void> {
   try {
    const astEngine = new ASTParserEngine();
    let lastEvaluated = "unmapped_domain";
-   let lastCoverage = edits[0].coverage;
+   let lastCoverage = edits[0]?.coverage ?? "unknown";
    for (const edit of edits) {
     const targetFile = path.relative(workspaceRoot, path.resolve(targetBaseDir, edit.target)).replace(/\\/g, "/");
     const content = edit.content;
@@ -324,8 +324,8 @@ async function runPreWriteHook(): Promise<void> {
         parsed.dependencies.map(d => d.statement)
       );
 
-      if (boundaryViolations.length > 0) {
-        const v = boundaryViolations[0];
+      const v = boundaryViolations[0];
+      if (v) {
         SeptumTelemetry.recordSystemEvent({
           level: "WARN",
           component: "hook",

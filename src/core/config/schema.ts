@@ -38,7 +38,7 @@ export const DomainConfigSchema = z.object({
   description: z.string().optional(),
   allowed_dependencies: z.array(z.string()).default([]),
   forbidden_dependencies: z.array(z.string()).default([]),
-  archetypes: z.record(z.string()).optional().default({}),
+  archetypes: z.record(z.string(), z.string()).optional().default({}),
 });
 
 export const SeptumConfigSchema = z.object({
@@ -50,7 +50,7 @@ export const SeptumConfigSchema = z.object({
       ignore_patterns: z
         .array(z.string())
         .default(() => [...DEFAULT_IGNORE_PATTERNS]),
-      folder_labels: z.record(FolderLabelEntrySchema).default({}),
+      folder_labels: z.record(z.string(), FolderLabelEntrySchema).default({}),
     })
     .default(() => ({
       enforcement: "warn" as const,
@@ -58,7 +58,7 @@ export const SeptumConfigSchema = z.object({
       ignore_patterns: [...DEFAULT_IGNORE_PATTERNS],
       folder_labels: {},
     })),
-  domains: z.record(DomainConfigSchema).default({}),
+  domains: z.record(z.string(), DomainConfigSchema).default({}),
 });
 
 export type ValidatedSeptumConfig = z.infer<typeof SeptumConfigSchema>;

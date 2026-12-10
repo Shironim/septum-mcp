@@ -30,8 +30,8 @@ export class DomainRepository {
         const allMatching = this.db
           .query<DomainRecord, [string]>("SELECT * FROM domains WHERE LOWER(name) = LOWER(?) ORDER BY id ASC")
           .all(normalizedName);
-        if (allMatching.length > 1) {
-          const primary = allMatching[0];
+        const primary = allMatching[0];
+        if (primary && allMatching.length > 1) {
           const fields = [
             ["allowed_dependencies", "allowed_deps_json"],
             ["forbidden_dependencies", "forbidden_deps_json"],
@@ -47,8 +47,7 @@ export class DomainRepository {
               throw new Error(`Conflicting legacy domain '${normalizedName}': provide '${field}' explicitly before consolidating case variants.`);
             }
           }
-          for (let i = 1; i < allMatching.length; i++) {
-            const duplicate = allMatching[i];
+          for (const duplicate of allMatching.slice(1)) {
             this.db.query("UPDATE files SET domain_id = ? WHERE domain_id = ?").run(primary.id, duplicate.id);
             this.db.query("UPDATE vertical_slices SET domain_id = ? WHERE domain_id = ?").run(primary.id, duplicate.id);
             this.db.query("DELETE FROM domains WHERE id = ?").run(duplicate.id);

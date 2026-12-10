@@ -181,7 +181,7 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
 
       // Special shorthand: $table->id('custom_id');
       const customIdMatch = /\$table->id\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(line);
-      if (customIdMatch) {
+      if (customIdMatch && customIdMatch[1] !== undefined) {
         fieldsMap.set(customIdMatch[1], { name: customIdMatch[1], type: "id", isPrimary: true });
         continue;
       }
@@ -218,6 +218,7 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       if (colMatch) {
         const type = colMatch[1];
         const name = colMatch[2];
+        if (type === undefined || name === undefined) continue;
 
         // Skip non-column fluent methods like foreign, dropColumn, index, primary
         if (["index", "unique", "primary", "foreign", "dropColumn", "dropForeign"].includes(type)) {

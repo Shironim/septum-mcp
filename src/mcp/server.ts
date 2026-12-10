@@ -27,7 +27,7 @@ import {
 import { SeptumTelemetry, type ToolCallStage, type ToolResponse } from "../core/telemetry/telemetry.ts";
 import { SeptumError } from "../core/errors.ts";
 import { isPathContained } from "../core/resolver/path-resolver.ts";
-import { TOOL_CATALOG, parseToolRequest } from "./tool-catalog.ts";
+import { TOOL_CATALOG, parseToolRequest, resolveToolAccessMode } from "./tool-catalog.ts";
 import { SEPTUM_VERSION, checkRuntimeVersion } from "../core/runtime/version-check.ts";
 import { runSeptumDaemonProxy } from "./daemon/daemon-proxy.ts";
 import { runSeptumDaemonServer } from "./daemon/daemon-server.ts";
@@ -414,8 +414,6 @@ export function createMcpServer(manager: WorkspaceManager, sessionOptions: Septu
         stage = "execution";
         reportProgress(3, "Running tool");
       };
-      const isSymbolLocate = parsed.name === "septum_symbol" && (!parsed.args.action || parsed.args.action === "locate");
-      const isMapSyncOrClassify = parsed.name === "septum_map" && (parsed.args.action === "sync" || parsed.args.action === "classify");
       const response = parsed.name === "septum_boundary" && parsed.args.scope !== "staged" && parsed.args.scope !== "working_tree" && !parsed.args.staged
         ? await runWorkspaceBoundary(manager, lease.context, parsed.args, {
           signal, onSync, onAudit, onRetry: () => reportProgress(4, "Reconciling stale index before retrying audit"),
@@ -426,9 +424,7 @@ export function createMcpServer(manager: WorkspaceManager, sessionOptions: Septu
         }, {
           signal,
           isDomainRegistration,
-          mode: isDomainRegistration || isMapSyncOrClassify || isSymbolLocate || parsed.name === "septum_slice"
-            ? "write"
-            : "read",
+          mode: resolveToolAccessMode(parsed.name, parsed.args as Record<string, unknown>),
           onSync,
         });
       return finish(response);

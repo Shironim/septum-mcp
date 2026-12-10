@@ -124,13 +124,13 @@ const DROP_ALL_TABLES = `
 
 const EXPECTED_TABLES = TABLE_STATEMENTS.map((sql) => {
   const match = sql.match(/CREATE TABLE IF NOT EXISTS\s+(\w+)/i);
-  if (!match) throw new Error(`Unable to extract table name from statement: ${sql}`);
+  if (!match?.[1]) throw new Error(`Unable to extract table name from statement: ${sql}`);
   return match[1];
 });
 
 const EXPECTED_INDEXES = INDEX_STATEMENTS.map((sql) => {
   const match = sql.match(/CREATE INDEX IF NOT EXISTS\s+(\w+)/i);
-  if (!match) throw new Error(`Unable to extract index name from statement: ${sql}`);
+  if (!match?.[1]) throw new Error(`Unable to extract index name from statement: ${sql}`);
   return match[1];
 });
 

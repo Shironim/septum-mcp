@@ -35,7 +35,7 @@ elif command -v septum >/dev/null 2>&1; then
 elif [ -f "$ROOT_DIR/node_modules/.bin/septum" ]; then
   exec "$ROOT_DIR/node_modules/.bin/septum" hook pre-write "$@"
 elif command -v bunx >/dev/null 2>&1; then
-  exec bunx septum hook pre-write "$@"
+  exec bunx @dimassetoid/septum-mcp hook pre-write "$@"
 fi
 
 exit 0
@@ -81,7 +81,7 @@ run_septum_sync() {
   elif [ -f "$ROOT_DIR/node_modules/.bin/septum" ]; then
     "$ROOT_DIR/node_modules/.bin/septum" sync >/dev/null 2>&1
   elif command -v bunx >/dev/null 2>&1; then
-    bunx septum sync >/dev/null 2>&1
+    bunx @dimassetoid/septum-mcp sync >/dev/null 2>&1
   fi
 }
 

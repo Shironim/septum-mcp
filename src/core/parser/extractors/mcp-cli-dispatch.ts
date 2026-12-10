@@ -172,7 +172,7 @@ function projectedToolCatalog(expression: ts.Expression | undefined, bindings: T
   if (!expression || !ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression) ||
       expression.expression.name.text !== "map" || expression.arguments.length !== 1) return [];
   const projection = expression.arguments[0];
-  if (!ts.isArrowFunction(projection) || !ts.isParenthesizedExpression(projection.body)) return [];
+  if (!projection || !ts.isArrowFunction(projection) || !ts.isParenthesizedExpression(projection.body)) return [];
   const body = unwrap(projection.body);
   if (!ts.isObjectLiteralExpression(body) || !property(body, "name") || !property(body, "inputSchema")) return [];
   const array = bindings.value(expression.expression.expression);
@@ -181,7 +181,7 @@ function projectedToolCatalog(expression: ts.Expression | undefined, bindings: T
     if (!ts.isCallExpression(element) || !ts.isIdentifier(element.expression) ||
         element.expression.text !== "defineTool" || element.arguments.length !== 1) return [];
     const definition = element.arguments[0];
-    if (!ts.isObjectLiteralExpression(definition)) return [];
+    if (!definition || !ts.isObjectLiteralExpression(definition)) return [];
     const name = literal(property(definition, "name"));
     if (!name || !property(definition, "schema") || !property(definition, "inputSchema")) return [];
     const execute = bindings.handler(property(definition, "execute"));

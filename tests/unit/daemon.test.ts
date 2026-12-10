@@ -284,6 +284,14 @@ describe("septum shared daemon multiplexer", () => {
     expect(code).toBe(0);
 
     await waitForCondition(() => !existsSync(join(daemonDir, "daemon.pid")), 4000);
+    await waitForCondition(() => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    }, 4000);
     let alive = true;
     try {
       process.kill(pid, 0);

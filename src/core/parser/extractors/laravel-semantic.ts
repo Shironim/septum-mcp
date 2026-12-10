@@ -362,7 +362,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     const source = /^\s*<\?php\b/i.test(content) ? content : "<?php " + content;
     const routes = await parseWithTreeSitter("php", source, root => readLaravelRoutes(root, signal));
     signal?.throwIfAborted();
-    if (!routes) throw new Error("Laravel route AST extraction failed.");
+    if (!routes) return [];
     return routes;
   }
 
@@ -394,7 +394,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
       })
     );
     signal?.throwIfAborted();
-    if (!routes) throw new Error("Laravel route AST extraction failed.");
+    if (!routes) return [];
     for (const r of routes) r.file = relRoute;
 
     for (const inc of pendingIncludes) {
@@ -452,7 +452,10 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     if (!declaration) {
       const source = readOptionalSourceFile(filePath, "utf-8");
       const classes = await parseWithTreeSitter("php", source, readLaravelActions);
-      if (!classes) throw new Error("Laravel controller AST extraction failed for " + path.relative(this.projectRoot, filePath));
+      if (!classes) {
+        declarations.set(filePath, { classes: new Map(), source });
+        return { line: 0 };
+      }
       declaration = { classes, source };
       declarations.set(filePath, declaration);
     }
@@ -490,12 +493,12 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
   private detectFormRequestClass(controllerCode: string, actionName: string): string | null {
     const paramRegex = new RegExp(`public\\s+function\\s+${actionName}\\s*\\(([^)]*)\\)`, "i");
     const match = paramRegex.exec(controllerCode);
-    if (!match) return null;
+    if (!match?.[1]) return null;
 
     const params = match[1];
     // Find class names ending with Request
     const reqMatch = params.match(/([A-Za-z0-9_]+Request)\s+\$/);
-    if (reqMatch && reqMatch[1] !== "Request") {
+    if (reqMatch?.[1] && reqMatch[1] !== "Request") {
       return reqMatch[1];
     }
     return null;
@@ -505,12 +508,12 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     // 1. Method signature type-hints: (Order $order)
     const paramRegex = new RegExp(`public\\s+function\\s+${actionName}\\s*\\(([^)]*)\\)`, "i");
     const match = paramRegex.exec(controllerCode);
-    if (match) {
+    if (match?.[1]) {
       const parts = match[1].split(",");
       for (const p of parts) {
         const pMatch = p.trim().match(/^([A-Z][A-Za-z0-9_]+)\s+\$/);
         if (
-          pMatch &&
+          pMatch?.[1] &&
           !pMatch[1].endsWith("Request") &&
           pMatch[1] !== "Request" &&
           !/(Action|Service|UseCase)$/i.test(pMatch[1])
@@ -522,7 +525,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
 
     // 2. Action body static calls: Order::find(), Order::create(), Order::query()
     const staticModelMatch = actionBody.match(/([A-Z][A-Za-z0-9_]+)::(?:find|findOrFail|create|where|query)\s*\(/);
-    if (staticModelMatch && !["Inertia", "Route", "DB", "Auth", "Log", "Response"].includes(staticModelMatch[1])) {
+    if (staticModelMatch?.[1] && !["Inertia", "Route", "DB", "Auth", "Log", "Response"].includes(staticModelMatch[1])) {
       return staticModelMatch[1];
     }
 
@@ -1104,6 +1107,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     let rm;
     while ((rm = rulePairRegex.exec(body)) !== null) {
       const field = rm[1];
+      if (!field) continue;
       const singleRule = rm[2];
       const arrayRules = rm[3];
       if (singleRule) {
@@ -1122,19 +1126,23 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
 
     // Match protected $fillable = [...]
     const fillableMatch = modelCode.match(/\$fillable\s*=\s*\[([^\]]*)\]/);
-    if (fillableMatch) {
+    if (fillableMatch?.[1]) {
       const items = fillableMatch[1].matchAll(/['"]([A-Za-z0-9_]+)['"]/g);
       for (const it of items) {
-        fillable.push(it[1]);
+        if (it[1]) fillable.push(it[1]);
       }
     }
 
     // Match protected $casts = [...]
     const castsMatch = modelCode.match(/\$casts\s*=\s*\[([^\]]*)\]/);
-    if (castsMatch) {
+    if (castsMatch?.[1]) {
       const castItems = castsMatch[1].matchAll(/['"]([A-Za-z0-9_]+)['"]\s*=>\s*(?:['"]([^'"]+)['"]|([A-Za-z0-9_]+)::class)/g);
       for (const ci of castItems) {
-        casts[ci[1]] = ci[2] || ci[3];
+        const castKey = ci[1];
+        const castVal = ci[2] || ci[3];
+        if (castKey && castVal) {
+          casts[castKey] = castVal;
+        }
       }
     }
 
@@ -1155,7 +1163,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
       const fullPath = path.join(jobsDir, file);
       const content = readOptionalSourceFile(fullPath, "utf-8");
       const classMatch = content.match(/class\s+([A-Za-z0-9_]+)/);
-      if (!classMatch) continue;
+      if (!classMatch?.[1]) continue;
 
       const className = classMatch[1];
       const actionBody = this.extractActionBody(content, "handle");
@@ -1231,11 +1239,11 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
       const fullPath = path.join(commandsDir, file);
       const content = readOptionalSourceFile(fullPath, "utf-8");
       const classMatch = content.match(/class\s+([A-Za-z0-9_]+)/);
-      if (!classMatch) continue;
+      if (!classMatch?.[1]) continue;
 
       const className = classMatch[1];
       const sigMatch = content.match(/protected\s+\$signature\s*=\s*['"]([^'"]+)['"]/);
-      const commandSignature = sigMatch ? sigMatch[1].split(/\s+/)[0] : this.toSnakeCase(className);
+      const commandSignature = (sigMatch?.[1] ? sigMatch[1].split(/\s+/)[0] : undefined) || this.toSnakeCase(className);
 
       const handleMatch = content.match(/\bfunction\s+handle\s*\(/);
       const handleLine = handleMatch && handleMatch.index !== undefined
@@ -1316,7 +1324,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
       const fullPath = path.join(listenersDir, file);
       const content = readOptionalSourceFile(fullPath, "utf-8");
       const classMatch = content.match(/class\s+([A-Za-z0-9_]+)/);
-      if (!classMatch) continue;
+      if (!classMatch?.[1]) continue;
 
       const className = classMatch[1];
       const actionBody = this.extractActionBody(content, "handle");
