@@ -47,7 +47,7 @@ The package script named `ingest` invokes `sync`; `ingest` is not a CLI subcomma
 - Map uses item limits. Source context uses line limits and can apply a byte budget to source text in automatic mode. Deep context measures the serialized tool response.
 - The four analysis MCP tools (`septum_map`, `septum_symbol`, `septum_slice`, `septum_boundary`) default to `format: "text"` (compact markdown summary) and accept `format: "json"` for structured JSON payloads; `septum_app` only accepts `workspace_path` and returns the map catalog payload. MCP resources always return `application/json`, except `ui://septum/app.html` (`text/html;profile=mcp-app`).
 
-Pass `workspace_path` when calling tools across repositories. The server resolves workspace roots, awaits readiness and flushes pending watcher work before indexed queries. An uninitialized workspace can return a map diagnostic or accept domain registration. Resources use the initial workspace and have their own initialization responses.
+Pass `workspace_path` when calling tools across repositories. The server resolves workspace roots, awaits readiness and flushes pending watcher work before indexed queries. An uninitialized workspace can return a map diagnostic or accept domain registration. Resources accept `?workspace=<path>`, otherwise resolve via client roots, the most recently used workspace, or the initial workspace, and have their own initialization responses.
 
 ## Language coverage
 

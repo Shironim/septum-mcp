@@ -45,6 +45,12 @@ Staged scope freezes the Git index using `git write-tree`. When no interpretatio
 
 Staged analysis rejects snapshots containing symlinks or submodules. Snapshot entry-count, source-size and total-source-byte limits apply. Non-source binary entries are inventoried without materializing their contents or applying the source-size cap. Unmapped source files are skipped by the staged source loop; staged approval does not establish domain ownership for every file.
 
+```json
+{"scope":"working_tree"}
+```
+
+Working-tree scope (also accepted as alias `"changed"`) audits uncommitted staged, unstaged, and untracked changes in the current workspace against configured domain rules (supporting `snapshot: "diff"` against a saved baseline).
+
 ## Completeness and statuses
 
 The MCP handler requires completed workspace synchronization:
@@ -86,7 +92,7 @@ Unsupported/skipped source or operational errors can also fail `septum check`. "
 - [Edge policy SSOT](../../src/core/boundary/policy.ts), [Rule evaluator](../../src/core/boundary/evaluator.ts), [Snapshot diff & fingerprinting](../../src/core/boundary/snapshot.ts), [audit core](../../src/core/boundary/audit.ts), [MCP boundary handler](../../src/mcp/tools/boundary.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
 - [Frozen-index audit](../../src/core/boundary/staged-auditor.ts), [Tarjan SCC graph analysis](../../src/core/resolver/graph-analysis.ts), [CLI check](../../src/cli/commands/check.ts)
 - [Input validation](../../src/mcp/schemas/boundary.ts)
-- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [Snapshot diff tests](../../tests/unit/boundary-snapshot-diff.test.ts), [Tarjan SCC & strategy tests](../../tests/unit/roadmap34-refactor.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts)
+- [Evaluator tests](../../tests/unit/boundary-evaluator.test.ts), [Snapshot diff tests](../../tests/unit/boundary-snapshot-diff.test.ts), [Tarjan SCC & strategy tests](../../tests/unit/roadmap34-refactor.test.ts), [complexity guardrails](../../tests/complexity-guardrails.test.ts), [audit hardening regressions](../../tests/unit/audit-hardening-regressions.test.ts), [prepublish packaging contracts](../../tests/unit/prepublish-packaging-contracts.test.ts), [resolution consumers](../../tests/unit/resolution-consumers.test.ts), [staged contracts](../../tests/unit/refactor-contracts.test.ts), [output curation](../../tests/unit/output-curation.test.ts)
 
 
 Workspace and domain audits reuse one set of indexed dependencies, import resolutions, and source freshness observations for their verdict and diagnostics. Freshness checks also cover in-scope indexed files without imports. This evidence is collected for each audit and reflects the files observed during that collection.

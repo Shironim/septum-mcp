@@ -90,4 +90,4 @@ Locate, source inspection and impact attach `retrieval` metadata describing sele
 - [Source inspection/delegation](../../src/core/retrieval/source-context.ts), [symbol details](../../src/core/retrieval/symbol-details.ts)
 - [Caller analysis](../../src/core/resolver/symbol-impact.ts)
 - [Evidence enrichment](../../src/core/retrieval/symbol-evidence.ts)
-- [Locator tests](../../tests/symbol-locator.test.ts), [identity tests](../../tests/unit/symbol-identity.test.ts), [retrieval evidence](../../tests/unit/symbol-retrieval-evidence.test.ts), [mode selection](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts)
+- [Locator tests](../../tests/symbol-locator.test.ts), [identity tests](../../tests/unit/symbol-identity.test.ts), [retrieval evidence](../../tests/unit/symbol-retrieval-evidence.test.ts), [mode selection](../../tests/unit/refactor-contracts.test.ts), [output curation](../../tests/unit/output-curation.test.ts), [prepublish packaging contracts](../../tests/unit/prepublish-packaging-contracts.test.ts)

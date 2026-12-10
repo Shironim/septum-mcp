@@ -52,7 +52,7 @@ When running via `septum serve`, a shared per-user daemon (`$XDG_RUNTIME_DIR/sep
 
 Tool calls that provide an MCP progress token receive notifications for preparation, index freshness checks, and execution. A cancelled request can stop waiting for shared initialization or reconciliation. The workspace retains ownership of that work until it settles or the workspace closes.
 
-The initial workspace comes from `SEPTUM_WORKSPACE_ROOT`, then `WORKSPACE_ROOT`, or the process's current directory when it has a project marker. Septum validates this root before opening stdio. Index-dependent requests await workspace readiness. [MCP resources](mcp-resources-and-prompts.md) use that workspace. Tool calls can select other roots without changing the resource target.
+The initial workspace comes from `SEPTUM_WORKSPACE_ROOT`, then `WORKSPACE_ROOT`, or the process's current directory when it has a project marker. Septum validates this root before opening stdio. Index-dependent requests await workspace readiness. [MCP resources](mcp-resources-and-prompts.md) resolve `?workspace=<path>` first, then MCP client roots, then the most recently used workspace from tool calls, and finally fall back to the initial workspace.
 
 | Current resource setting | Value |
 | --- | --- |

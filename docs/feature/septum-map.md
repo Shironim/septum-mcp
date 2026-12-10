@@ -87,6 +87,6 @@ Discovery uses filesystem layout and project manifests to infer language, framew
 - [Folder classification](../../src/core/config/folder-classification.ts), [map tool handler](../../src/mcp/tools/map.ts), [compact text formatter](../../src/mcp/formatters/compact-text.ts)
 - [Domain registration](../../src/core/config/domain-registration.ts), [policy file writes](../../src/core/config/loader.ts)
 - [Topology discovery](../../src/core/discovery/topology-detector.ts)
-- [v0.6.0 audit improvements](../../tests/unit/v060-audit-improvements.test.ts), [0.6.0 pre-publish remediation](../../tests/unit/audit-060-prepublish.test.ts), [navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [v0.4.0 output curation](../../tests/unit/v040-output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
+- [audit hardening regressions](../../tests/unit/audit-hardening-regressions.test.ts), [prepublish packaging contracts](../../tests/unit/prepublish-packaging-contracts.test.ts), [navigation/output regressions](../../tests/unit/refactor-contracts.test.ts), [output curation](../../tests/unit/output-curation.test.ts), [policy ownership](../../tests/unit/policy-ownership.test.ts), [domain ownership](../../tests/integration/domain-ownership.py)
 
 These paths describe source and test ownership; a linked test file is not a claim that every discovery layout or live installation was exercised.

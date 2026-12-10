@@ -71,7 +71,7 @@ Other outcomes include `invalid_query`, `not_found`, `ambiguous`, `stale_referen
 - [Selection and identity checks](../../src/core/retrieval/context.ts)
 - [TypeScript binder and projections](../../src/core/retrieval/typescript-references.ts)
 - [Byte accounting and fragmentation](../../src/core/retrieval/context-page.ts)
-- [Retrieval baseline](../../tests/unit/retrieval-baseline.test.ts), [pruning](../../tests/unit/pruning-regressions.test.ts), [mode contracts](../../tests/unit/refactor-contracts.test.ts)
-- [TSX fixtures](../../tests/unit/audit-fixes.test.ts) and [selective-context stdio probe](../../tests/integration/selective-context.py)
+- [Retrieval baseline](../../tests/unit/retrieval-baseline.test.ts), [graph pruning](../../tests/unit/graph-pruning.test.ts), [mode contracts](../../tests/unit/refactor-contracts.test.ts)
+- [Audit hardening regressions](../../tests/unit/audit-hardening-regressions.test.ts) and [selective-context stdio probe](../../tests/integration/selective-context.py)
 
 For policy ownership and synchronization, see [workspace lifecycle](workspace-lifecycle.md).
