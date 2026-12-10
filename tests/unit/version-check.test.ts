@@ -216,13 +216,22 @@ describe("Septum Version & Update Notification Suite", () => {
       const stdoutChunks: Buffer[] = [];
       const stderrChunks: Buffer[] = [];
 
-      child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+      let resolveFirstLine: (() => void) | null = null;
+      const firstLinePromise = new Promise<void>((resolve) => {
+        resolveFirstLine = resolve;
+      });
+
+      child.stdout.on("data", (chunk) => {
+        stdoutChunks.push(chunk);
+        if (resolveFirstLine && Buffer.concat(stdoutChunks).toString("utf8").includes("\n")) {
+          const done = resolveFirstLine;
+          resolveFirstLine = null;
+          done();
+        }
+      });
       child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
 
-      // Wait a moment for server initialization
-      await new Promise((resolve) => setTimeout(resolve, 300));
-
-      // Send JSON-RPC initialize
+      // Send JSON-RPC initialize (buffered by stdin until the server finishes booting)
       const initMessage = JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
@@ -236,8 +245,11 @@ describe("Septum Version & Update Notification Suite", () => {
 
       child.stdin.write(initMessage);
 
-      // Wait for response
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Wait for the JSON-RPC response line instead of a fixed sleep that flakes under CPU load
+      await Promise.race([
+        firstLinePromise,
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]);
 
       // Shutdown server
       child.stdin.end();
