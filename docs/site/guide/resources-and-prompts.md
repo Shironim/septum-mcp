@@ -1,7 +1,7 @@
 ---
 title: Resources, App & Prompts
 description: Built-in MCP resources, the interactive Septum Architecture UI, and guided workflow prompts.
-badge: v0.7.1
+badge: v0.7.2
 ---
 
 Alongside its analysis tools, Septum exposes the `septum_app` MCP App tool, five MCP resources, a resource template (`septum://domain/{name}`), and five workflow prompts.

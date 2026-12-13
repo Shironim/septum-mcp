@@ -1,7 +1,7 @@
 ---
 title: Introduction
 description: Local codebase map, symbol index, and module boundary checker for AI coding agents.
-badge: v0.7.1
+badge: v0.7.2
 ---
 
 **Septum** (`@dimassetoid/septum-mcp`) is a local MCP server and CLI that helps AI coding agents navigate multi-language repositories and respect module dependency rules.
