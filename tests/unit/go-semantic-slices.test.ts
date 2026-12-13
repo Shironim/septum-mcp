@@ -907,4 +907,55 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {}`,
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("resolves Echo route handlers with trailing middleware and multi-return constructors", async () => {
+    const root = createTempDir("echo-mw");
+    try {
+      const files: Record<string, string> = {
+        "go.mod": "module example.com/pos\ngo 1.26\nrequire github.com/labstack/echo/v4 v4.12.0\n",
+        "internal/identity/branch_handler.go": `package identity
+import "github.com/labstack/echo/v4"
+type BranchHandler struct{}
+func NewBranchHandler() (*BranchHandler, error) { return &BranchHandler{}, nil }
+func (h *BranchHandler) List(c echo.Context) error { return nil }
+func (h *BranchHandler) Destroy(c echo.Context) error { return nil }`,
+        "cmd/api/main.go": `package main
+import (
+  "github.com/labstack/echo/v4"
+  "example.com/pos/internal/identity"
+)
+func authMiddleware(next echo.HandlerFunc) echo.HandlerFunc { return next }
+func main() {
+  e := echo.New()
+  v1 := e.Group("/api/v1")
+  branchHandler, err := identity.NewBranchHandler()
+  if err != nil { panic(err) }
+  v1.GET("/branches", branchHandler.List, authMiddleware)
+  v1.DELETE("/branches/:id", branchHandler.Destroy, authMiddleware)
+  v1.Add("PATCH", "/branches/:id", branchHandler.List, authMiddleware)
+}`,
+      };
+      for (const [file, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), content);
+      }
+
+      const slices = await extractor.extractSlices(root);
+      const listSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/api/v1/branches");
+      const deleteSlice = slices.find((s) => s.http_method === "DELETE" && s.route_uri === "/api/v1/branches/:id");
+      const patchSlice = slices.find((s) => s.http_method === "PATCH" && s.route_uri === "/api/v1/branches/:id");
+
+      expect(listSlice).toBeDefined();
+      expect(listSlice?.action_name).toBe("List");
+      expect(listSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+      expect(deleteSlice).toBeDefined();
+      expect(deleteSlice?.action_name).toBe("Destroy");
+      expect(deleteSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+      expect(patchSlice).toBeDefined();
+      expect(patchSlice?.action_name).toBe("List");
+      expect(patchSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

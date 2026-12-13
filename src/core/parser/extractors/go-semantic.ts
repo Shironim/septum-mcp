@@ -193,7 +193,21 @@ export class GoSemanticExtractor implements SemanticSliceExtractor {
       for (const route of found ?? []) routes.push({ file, route });
     }
     for (const { file, route } of routes) {
-      const handler = route.handler.key ? handlers.get(route.handler.key) : undefined;
+      let handler = route.handler.key ? handlers.get(route.handler.key) : undefined;
+      if (!handler && route.handler.key && route.handler.receiver) {
+        const sep = route.handler.key.indexOf("\0");
+        if (sep > 0) {
+          const owner = route.handler.key.slice(0, sep);
+          handler = this.resolveMethodTarget(
+            { owner, name: route.handler.receiver },
+            route.handler.name,
+            structs,
+            handlers,
+            interfaces,
+            structMethods,
+          )?.declaration;
+        }
+      }
       for (const uri of goRouteUris(route)) {
         this.pushSlice(slices, relative(file), uri, route, handler, structs, handlers, interfaces, structMethods, domainId);
       }

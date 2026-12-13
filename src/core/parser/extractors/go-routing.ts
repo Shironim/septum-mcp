@@ -117,13 +117,22 @@ export class GoRouting {
     return goType(node, imports, owner, this.localPackage);
   }
 
+  readResultType(node: Node | null, imports: GoImports, owner: string): GoType | undefined {
+    if (!node) return undefined;
+    if (node.type === "parameter_list") {
+      const firstParam = children(node)[0];
+      return firstParam ? this.readType(firstParam.childForFieldName("type"), imports, owner) : undefined;
+    }
+    return this.readType(node, imports, owner);
+  }
+
   registerFunction(key: string, declaration: Node, imports: GoImports, owner: string) {
     const parameters = this.parameters(declaration.childForFieldName("parameters"), imports, owner).map(entry => entry[1]);
     if (this.functions.has(key)) {
       // Build alternatives with the same name have no unique declaration.
       this.functions.set(key, { parameters: [] });
     } else {
-      const result = this.readType(declaration.childForFieldName("result"), imports, owner);
+      const result = this.readResultType(declaration.childForFieldName("result"), imports, owner);
       this.functions.set(key, { parameters, result });
     }
   }
@@ -212,7 +221,13 @@ export class GoRouting {
         }
       }
       const key = functionKey(callee, scope);
-      const type = key ? this.functions.get(key)?.result : undefined;
+      let type = key ? this.functions.get(key)?.result : undefined;
+      if (!type && call) {
+        const receiverType = value(call.receiver, scope).type;
+        if (receiverType) {
+          type = this.functions.get(goKey(receiverType.owner, `${receiverType.name}.${call.name}`))?.result;
+        }
+      }
       return { type, router: routerFor(type) };
     };
 
@@ -226,7 +241,11 @@ export class GoRouting {
         const names = node.type === "var_spec" ? node.childrenForFieldName("name") : children(node.childForFieldName("left"));
         const expressions = children(node.childForFieldName(node.type === "var_spec" ? "value" : "right"));
         const type = this.readType(node.childForFieldName("type"), imports, owner);
-        const bindings = names.map((_, index) => expressions.length === names.length ? value(expressions[index], scope) : {});
+        const bindings = names.map((_, index) => {
+          if (expressions.length === names.length) return value(expressions[index], scope);
+          if (expressions.length === 1 && index === 0) return value(expressions[0], scope);
+          return {};
+        });
         names.forEach((name, index) => {
           if (name.type !== "identifier") return;
           const binding = bindings[index]!;
@@ -276,12 +295,22 @@ export class GoRouting {
               }
             }
           }
+          if (router && router.framework === "echo" && call.name === "Add") {
+            const addMethod = literal(args[0])?.trim().toUpperCase();
+            const addPath = literal(args[1]);
+            const handlerNode = args[2];
+            if (addMethod && verbs.has(addMethod) && addPath !== undefined && handlerNode) {
+              const binding = value(handlerNode, scope);
+              const handler = binding.handler ?? { name: "unresolved_handler" };
+              routes.push({ router, method: addMethod, uri: addPath, handler, line: node.startPosition.row + 1 });
+            }
+          }
           if (router && prefix !== undefined) {
             const netHttp = router.framework === "http";
             const method = call.name.toUpperCase();
             if (netHttp ? ["HandleFunc", "Handle"].includes(call.name) : verbs.has(method)) {
               const pattern = netHttp ? /^(?:([A-Z]+)\s+)?(\/\S*)$/.exec(prefix.trim()) : null;
-              const handlerNode = args[netHttp ? 1 : args.length - 1];
+              const handlerNode = args[netHttp || router.framework === "echo" ? 1 : args.length - 1];
               if ((!netHttp || pattern) && handlerNode) {
                 const binding = value(handlerNode, scope);
                 const serveHttp = netHttp && call.name === "Handle" && binding.type
