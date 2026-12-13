@@ -25,6 +25,28 @@ function isSafeWorkspaceRoot(root: string): boolean {
   }
 }
 
+export function findInitializedAncestor(startDir: string, boundaryRoot?: string): string | undefined {
+  let current: string;
+  try {
+    current = realpathSync(startDir);
+  } catch {
+    return undefined;
+  }
+  const canonicalBoundary = boundaryRoot
+    ? (() => { try { return realpathSync(boundaryRoot); } catch { return boundaryRoot; } })()
+    : undefined;
+  while (isSafeWorkspaceRoot(current)) {
+    if (canonicalBoundary && !isPathContained(current, canonicalBoundary)) break;
+    if (isWorkspaceInitialized(current)) return current;
+    // Stop walking above a git repository root so we never escape into an unrelated parent workspace.
+    if (existsSync(join(current, '.git'))) break;
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return undefined;
+}
+
 export function normalizeClientRoots(roots: ReadonlyArray<{ uri?: string }>): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
@@ -50,13 +72,24 @@ export function normalizeClientRoots(roots: ReadonlyArray<{ uri?: string }>): st
   return normalized;
 }
 
-export function resolveServerWorkspace(options: {workspacePath?: string; filePath?: string; fallbackRoot?: string; knownRoots?: string[]; clientRoots?: string[]; initial?: boolean; cwd?: string} = {}): string {
+export function resolveServerWorkspace(options: {workspacePath?: string; filePath?: string; fallbackRoot?: string; knownRoots?: string[]; clientRoots?: string[]; boundaryRoot?: string; initial?: boolean; cwd?: string} = {}): string {
   const cwd = options.cwd || process.cwd();
   const envExplicit = !options.filePath ? process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT : undefined;
   const clientRoots = options.clientRoots ?? [];
   let root: string;
   if (options.workspacePath) {
-    root = resolve(cwd, options.workspacePath);
+    const candidate = resolve(cwd, options.workspacePath);
+    if (isWorkspaceInitialized(candidate)) {
+      root = candidate;
+    } else {
+      const containingKnown = options.knownRoots?.find(
+        known =>
+          isPathContained(candidate, known) &&
+          isWorkspaceInitialized(known) &&
+          (!options.boundaryRoot || isPathContained(known, options.boundaryRoot))
+      );
+      root = containingKnown ?? findInitializedAncestor(candidate, options.boundaryRoot) ?? candidate;
+    }
   } else if (options.filePath && (isAbsolute(options.filePath) || /[\\/]/.test(options.filePath))) {
     const absTarget = resolve(options.fallbackRoot || cwd, options.filePath);
     // SV-04: Prefer known/registered workspace roots that already contain this file before falling back to nested markers

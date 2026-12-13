@@ -365,6 +365,7 @@ export function createMcpServer(manager: WorkspaceManager, sessionOptions: Septu
         fallbackRoot,
         knownRoots,
         clientRoots: currentClientRoots,
+        boundaryRoot: sessionAllowedRoot,
         cwd: sessionClientCwd,
       });
       if (sessionAllowedRoot && !isPathContained(root, sessionAllowedRoot)) {

@@ -358,6 +358,21 @@ export async function evaluateBoundary(
         staleFiles.length > 0 ? `${staleFiles.length} stale indexed file(s)` : "",
       ].filter(Boolean);
 
+      const uncoveredFiles = repo
+        ? (JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[])
+        : [];
+      const uncoveredSummary = uncoveredFiles.length > 0
+        ? summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {})
+        : undefined;
+      const unclassifiedFolders = uncoveredSummary?.unclassified_folders ?? [];
+      const diagnosticBreakdown = {
+        real_violations: known.length,
+        unclassified_folders: unclassifiedFolders.length,
+        target_not_fully_indexed: incompleteReasons.target_not_fully_indexed,
+        unresolved_or_external: incompleteReasons.unresolved_or_unsupported,
+        stale_source: incompleteReasons.stale_source,
+      };
+
       const canBypassIncomplete = allowPartialSnapshot && staleFiles.length === 0 && proposed.length === 0;
       if (snapshotAction === "save" && canBypassIncomplete && snapshotKey && (effectiveScope === "all" || effectiveScope === "domain")) {
         const domainCount = Object.keys(config?.domains || {}).length;
@@ -381,7 +396,10 @@ export async function evaluateBoundary(
           isPartial: true,
           partialReasons: reasonParts,
           extra: {
+            real_violations_count: known.length,
             incomplete_reasons: incompleteReasons,
+            diagnostic_breakdown: diagnosticBreakdown,
+            ...(unclassifiedFolders.length > 0 ? { unclassified_folders: unclassifiedFolders } : {}),
             relationships: incomplete.slice(0, 10),
             diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
           },
@@ -401,9 +419,12 @@ export async function evaluateBoundary(
           incompleteEvidencePresent: incompleteBlocking,
           extra: {
             total_domains_checked: Object.keys(config?.domains || {}).length,
+            real_violations_count: known.length,
             is_partial: true,
             partial_reasons: reasonParts,
             incomplete_reasons: incompleteReasons,
+            diagnostic_breakdown: diagnosticBreakdown,
+            ...(unclassifiedFolders.length > 0 ? { unclassified_folders: unclassifiedFolders } : {}),
             relationships: incomplete.slice(0, 10),
             diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
             stale_files: staleFiles,
@@ -414,14 +435,7 @@ export async function evaluateBoundary(
       const reasonSummary = reasonParts.length > 0 ? reasonParts.join(", ") : "incomplete import evidence";
       const message = known.length > 0
         ? `${known.length} boundary violation(s) detected, and relevant import evidence is incomplete (${reasonSummary}).`
-        : `Boundary approval is unknown because relevant import evidence is incomplete (${reasonSummary}).`;
-      const uncoveredFiles = incompleteReasons.target_not_fully_indexed > 0 && repo
-        ? (JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[])
-        : [];
-      const uncoveredSummary = uncoveredFiles.length > 0
-        ? summarizeUncoveredFolders(uncoveredFiles, config.settings.folder_labels ?? {})
-        : undefined;
-      const unclassifiedFolders = uncoveredSummary?.unclassified_folders ?? [];
+        : `0 real domain-boundary violations detected; boundary approval is unknown because relevant import evidence is incomplete (${reasonSummary}).`;
       const nextHints = [
         ...unclassifiedFolders.slice(0, 3).map((folder) =>
           `Register '${folder.path}' as a domain via septum_map(action='register') or classify it with 'septum classify ${folder.path} <label>'.`
@@ -436,11 +450,12 @@ export async function evaluateBoundary(
         scope: effectiveScope,
         ...(args.domain ? { domain: args.domain } : {}),
         ...(snapshotAction === "save" ? { snapshot_action: "save", snapshot_saved: false } : {}),
-        violations: known, total_violations: known.length,
+        violations: known, total_violations: known.length, real_violations_count: known.length,
         circular_dependencies: known.filter(v => v.rule === "circular_dependency"), circular_dependencies_count: known.filter(v => v.rule === "circular_dependency").length,
         relationships: incomplete.slice(0, 10), proposed_resolutions: allProposed,
         diagnostic_accounting: { total: incomplete.length, returned: Math.min(10, incomplete.length), omitted: Math.max(0, incomplete.length - 10) },
         incomplete_reasons: incompleteReasons,
+        diagnostic_breakdown: diagnosticBreakdown,
         ...(unclassifiedFolders.length > 0 ? { unclassified_folders: unclassifiedFolders } : {}),
         next: nextHints,
         stale_files: staleFiles,

@@ -11,6 +11,7 @@ import { handleRegisterDomain } from "../../src/mcp/tools/map.ts";
 import { handleCheckBoundary } from "../../src/mcp/tools/boundary.ts";
 import { handleTraceVerticalSlice } from "../../src/mcp/tools/slice.ts";
 import { extractPathHint } from "../../src/mcp/server.ts";
+import { findInitializedAncestor, resolveServerWorkspace } from "../../src/mcp/workspace-manager.ts";
 
 describe("Multi-Root Workspace Resolution & WorkspaceRoot Propagation", () => {
   let db: SeptumDatabase;
@@ -130,6 +131,45 @@ describe("Multi-Root Workspace Resolution & WorkspaceRoot Propagation", () => {
 
     it("extracts root as workspace root only when domain is not specified", async () => {
       expect(extractPathHint({ root: "/path/to/workspace" })).toBe("/path/to/workspace");
+    });
+  });
+
+  describe("Monorepo sub-path workspace_path resolution", () => {
+    it("auto-resolves an uninitialized sub-path to an initialized parent monorepo root", () => {
+      const monorepoRoot = fs.realpathSync(tempWorkspace1);
+      fs.mkdirSync(path.join(monorepoRoot, ".git"), { recursive: true });
+      fs.mkdirSync(path.join(monorepoRoot, ".septum"), { recursive: true });
+      fs.writeFileSync(path.join(monorepoRoot, ".septum", "septum.db"), "");
+      const backendSubdir = path.join(monorepoRoot, "backend", "cmd", "api");
+      fs.mkdirSync(backendSubdir, { recursive: true });
+
+      expect(findInitializedAncestor(backendSubdir)).toBe(monorepoRoot);
+      expect(resolveServerWorkspace({ workspacePath: backendSubdir })).toBe(monorepoRoot);
+    });
+
+    it("stops walking up at a .git boundary and does not escape to an unrelated parent index", () => {
+      const outerRoot = fs.realpathSync(tempWorkspace1);
+      fs.mkdirSync(path.join(outerRoot, ".septum"), { recursive: true });
+      fs.writeFileSync(path.join(outerRoot, ".septum", "septum.db"), "");
+      const nestedRepo = path.join(outerRoot, "nested-repo");
+      const nestedSubdir = path.join(nestedRepo, "backend");
+      fs.mkdirSync(path.join(nestedRepo, ".git"), { recursive: true });
+      fs.mkdirSync(nestedSubdir, { recursive: true });
+
+      expect(findInitializedAncestor(nestedSubdir)).toBeUndefined();
+      expect(resolveServerWorkspace({ workspacePath: nestedSubdir })).toBe(fs.realpathSync(nestedSubdir));
+    });
+
+    it("respects boundaryRoot (sessionAllowedRoot) and does not walk above it", () => {
+      const monorepoRoot = fs.realpathSync(tempWorkspace1);
+      fs.mkdirSync(path.join(monorepoRoot, ".septum"), { recursive: true });
+      fs.writeFileSync(path.join(monorepoRoot, ".septum", "septum.db"), "");
+      const backendRoot = path.join(monorepoRoot, "backend");
+      const subDir = path.join(backendRoot, "cmd");
+      fs.mkdirSync(subDir, { recursive: true });
+
+      expect(findInitializedAncestor(subDir, backendRoot)).toBeUndefined();
+      expect(resolveServerWorkspace({ workspacePath: subDir, boundaryRoot: backendRoot })).toBe(fs.realpathSync(subDir));
     });
   });
 });
