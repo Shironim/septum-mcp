@@ -52,6 +52,9 @@ async function execGitWithInput(
         rejectPromise(new Error(Buffer.concat(errChunks).toString("utf8") || `git exited with code ${code}`));
       }
     });
+    child.stdin.on("error", () => {
+      // Ignore EPIPE when git exits early; the close handler reports the exit code/stderr.
+    });
     child.stdin.end(input);
   });
 }
@@ -84,6 +87,9 @@ async function execGitBatchToFile(
         } else {
           rejectPromise(new Error(Buffer.concat(errChunks).toString("utf8") || `git exited with code ${code}`));
         }
+      });
+      child.stdin?.on("error", () => {
+        // Ignore EPIPE when git exits early; the close handler reports the exit code/stderr.
       });
       child.stdin?.end(input);
     });
@@ -172,7 +178,7 @@ export async function auditStagedFiles(
       const size = Number(sizeText);
       if (size > RESOURCE_LIMITS.sourceBytes) throw new Error("Staged view exceeds resource limits.");
       const destination = resolve(snapshot, file!);
-      if (!destination.startsWith(snapshot + "/")) throw new Error("Invalid staged path.");
+      assertPathContained(destination, snapshot, "Staged path");
       blobs.push({ oid: oid!, file: file!, size });
     }
     const lastSyncedHead = repo?.getMeta("last_synced_git_sha") ?? "";

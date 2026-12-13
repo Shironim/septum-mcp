@@ -18,6 +18,19 @@ export class WatchBudget {
   release(): void { this.count--; }
 }
 
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolvePromise, rejectPromise) => {
+    const onAbort = () => rejectPromise(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => { signal.removeEventListener('abort', onAbort); resolvePromise(value); },
+      error => { signal.removeEventListener('abort', onAbort); rejectPromise(error); },
+    );
+  });
+}
+
 export class WorkspaceWatcher {
   private watches = new Map<string, FSWatcher>();
   private pending = new Set<string>();
@@ -116,7 +129,14 @@ export class WorkspaceWatcher {
         const dir = stack.pop()!;
         const rel = relative(this.root, dir).replace(/\\/g, '/');
         if (rel && shouldIgnoreSourcePath(rel, config.settings.ignore_patterns)) continue;
-        const stat = lstatSync(dir);
+        let stat;
+        try {
+          stat = lstatSync(dir);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException | undefined)?.code;
+          if (code === 'ENOENT' || code === 'EACCES') continue;
+          throw error;
+        }
         if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
         seen.add(dir);
         if (seen.size > RESOURCE_LIMITS.largeRepoDirThreshold) {
@@ -131,11 +151,24 @@ export class WorkspaceWatcher {
               if (filename) this.notify(relative(this.root, join(dir, String(filename))).replace(/\\/g, '/'));
               else { this.reconcile = true; this.schedule(); }
             });
-          } catch (error) { this.budget.release(); throw error; }
+          } catch (error) {
+            this.budget.release();
+            const code = (error as NodeJS.ErrnoException | undefined)?.code;
+            if (code === 'ENOENT' || code === 'EACCES') { seen.delete(dir); continue; }
+            throw error;
+          }
           this.watches.set(dir, watcher);
           watcher.on('error', error => { if (!this.closed) { this.fallback(error); this.reconcile = true; this.schedule(); } });
         }
-        for (const entry of readdirSync(dir, {withFileTypes: true})) {
+        let entries;
+        try {
+          entries = readdirSync(dir, {withFileTypes: true});
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException | undefined)?.code;
+          if (code === 'ENOENT' || code === 'EACCES') continue;
+          throw error;
+        }
+        for (const entry of entries) {
           if (entry.isDirectory() && !entry.isSymbolicLink()) {
             const childDir = join(dir, entry.name);
             const childRel = relative(this.root, childDir).replace(/\\/g, '/');
@@ -194,7 +227,7 @@ export class WorkspaceWatcher {
     signal?.throwIfAborted();
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.flushing) {
-      await this.flushing;
+      await awaitWithSignal(this.flushing, signal);
       signal?.throwIfAborted();
       if (forceVerify || this.pending.size || this.reconcile) return this.flush(forceVerify, signal);
       return;
@@ -211,9 +244,8 @@ export class WorkspaceWatcher {
       this.repo.getMeta('resolved_targets_dirty') !== '1' &&
       this.repo.getMeta('slices_dirty') !== '1'
     ) return;
-    this.flushing = this.queue.run(async () => {
+    const active = this.queue.run(async () => {
       await this.ready;
-      signal?.throwIfAborted();
       this.abort.signal.throwIfAborted();
       const config = this.loadConfig();
       if (poll || verify || this.reconcile || this.repo.getMeta('sync_error')) {
@@ -230,7 +262,6 @@ export class WorkspaceWatcher {
         sourceEvents = true;
         const paths = [...this.pending]; this.pending.clear();
         for (const filename of paths) {
-          signal?.throwIfAborted();
           this.abort.signal.throwIfAborted();
           const target = resolve(this.root, filename);
           if (existsSync(target)) {
@@ -258,11 +289,15 @@ export class WorkspaceWatcher {
       } else if (sourceEvents) {
         await this.pipeline.run(config, {signal: this.abort.signal});
       }
-    }, signal);
-    try { await this.flushing; }
-    finally { this.flushing = null; }
+    }, this.abort.signal).finally(() => {
+      if (this.flushing === active) this.flushing = null;
+    });
+    this.flushing = active;
+    // Prevent unhandled rejection if the initiating caller aborts before the shared flush settles.
+    active.catch(() => {});
+    await awaitWithSignal(active, signal);
     // A directory event during sync must not be lost behind the coalesced flush.
-    if (!this.closed && (this.reconcile || this.pending.size)) await this.flush(false);
+    if (!this.closed && (this.reconcile || this.pending.size)) await this.flush(false, signal);
   }
 
   close(): Promise<void> {

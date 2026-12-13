@@ -118,9 +118,10 @@ export class FileRepository {
   public rebindFilesToDomain(rootPrefix: string, domainId: number): number {
     const normalized = rootPrefix.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
     if (!normalized || normalized === ".") return 0;
+    const escapedPrefix = normalized.replace(/[\\%_]/g, "\\$&");
     const result = this.db.run(
-      "UPDATE files SET domain_id = ? WHERE (path = ? OR path LIKE ? || '/%')",
-      [domainId, normalized, normalized]
+      "UPDATE files SET domain_id = ? WHERE (path = ? OR path LIKE ? || '/%' ESCAPE '\\')",
+      [domainId, normalized, escapedPrefix]
     );
     return result.changes;
   }
