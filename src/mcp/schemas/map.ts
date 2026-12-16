@@ -1,13 +1,15 @@
 import { z } from "zod";
-import { extractSingleStringFallback, withAliases } from "./shared.ts";
+import { DomainRoleSchema, LayerRuleSchema } from "../../core/config/schema.ts";
+import {
+  extractSingleStringFallback,
+  withAliases,
+  WORKSPACE_PATH_ALIASES,
+  WORKSPACE_PATH_ALIAS_KEYS,
+} from "./shared.ts";
 
-export function normalizeDomainCatalogArgs(raw: unknown): unknown {
+function normalizeDomainCatalogArgs(raw: unknown): unknown {
   const coerced = extractSingleStringFallback(raw, "domain", [
-    "workspace_path",
-    "workspacePath",
-    "workspace",
-    "project_root",
-    "projectRoot",
+    ...WORKSPACE_PATH_ALIAS_KEYS,
     "target_path",
     "path",
     "archetype_filter",
@@ -27,7 +29,8 @@ export function normalizeDomainCatalogArgs(raw: unknown): unknown {
     "file",
     "filter",
   ]);
-  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced)) return coerced;
+  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced))
+    return coerced;
   const obj = withAliases(coerced, {
     domain_name: "domain",
     domainName: "domain",
@@ -46,10 +49,8 @@ export function normalizeDomainCatalogArgs(raw: unknown): unknown {
     includeEvidence: "include_evidence",
     includeCapabilities: "include_capabilities",
     includeAnalysis: "include_analysis",
-    workspace: "workspace_path",
-    workspacePath: "workspace_path",
-    project_root: "workspace_path",
-    projectRoot: "workspace_path",
+    includeRiskSignals: "include_risk_signals",
+    ...WORKSPACE_PATH_ALIASES,
     target_path: "workspace_path",
     path: "workspace_path",
   }) as Record<string, unknown>;
@@ -60,7 +61,10 @@ export function normalizeDomainCatalogArgs(raw: unknown): unknown {
   }
   if (obj.archetype_filter !== undefined && obj.archetype === undefined) {
     obj.archetype = obj.archetype_filter;
-  } else if (obj.archetype !== undefined && obj.archetype_filter === undefined) {
+  } else if (
+    obj.archetype !== undefined &&
+    obj.archetype_filter === undefined
+  ) {
     obj.archetype_filter = obj.archetype;
   }
   if (obj.full === true && obj.detail_level === undefined) {
@@ -89,8 +93,9 @@ export const GetDomainCatalogSchema = z.preprocess(
     include_evidence: z.boolean().optional(),
     include_capabilities: z.boolean().optional(),
     include_analysis: z.boolean().optional(),
+    include_risk_signals: z.boolean().optional(),
     workspace_path: z.string().optional(),
-  })
+  }),
 );
 export type GetDomainCatalogArgs = z.infer<typeof GetDomainCatalogSchema>;
 
@@ -101,13 +106,10 @@ export function normalizeRegisterDomainArgs(raw: unknown): unknown {
     "rootPath",
     "path",
     "root_dir",
-    "workspace_path",
-    "workspacePath",
-    "workspace",
-    "project_root",
-    "projectRoot",
+    ...WORKSPACE_PATH_ALIAS_KEYS,
   ]);
-  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced)) return coerced;
+  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced))
+    return coerced;
   const obj = withAliases(coerced, {
     name: "domain",
     domain_name: "domain",
@@ -121,10 +123,7 @@ export function normalizeRegisterDomainArgs(raw: unknown): unknown {
     forbidden: "forbidden_dependencies",
     archetype: "archetypes",
     ingestNow: "ingest_now",
-    workspace: "workspace_path",
-    workspacePath: "workspace_path",
-    project_root: "workspace_path",
-    projectRoot: "workspace_path",
+    ...WORKSPACE_PATH_ALIASES,
   }) as Record<string, unknown>;
   if (obj.domain !== undefined && obj.name === undefined) {
     obj.name = obj.domain;
@@ -140,23 +139,21 @@ export const RegisterDomainSchema = z.preprocess(
     domain: z.string().min(1, "Domain name/identifier is required"),
     name: z.string().optional(),
     root: z.string().min(1, "Domain root path is required"),
+    role: DomainRoleSchema.optional(),
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),
     forbidden_dependencies: z.array(z.string()).optional(),
     archetypes: z.record(z.string(), z.string()).optional(),
+    layer_policy: z.array(LayerRuleSchema).optional(),
     ingest_now: z.boolean().optional().default(false),
     workspace_path: z.string().optional(),
-  })
+  }),
 );
 export type RegisterDomainArgs = z.infer<typeof RegisterDomainSchema>;
 
-export function normalizeMapToolArgs(raw: unknown): unknown {
+function normalizeMapToolArgs(raw: unknown): unknown {
   const coerced = extractSingleStringFallback(raw, "domain", [
-    "workspace_path",
-    "workspacePath",
-    "workspace",
-    "project_root",
-    "projectRoot",
+    ...WORKSPACE_PATH_ALIAS_KEYS,
     "target_path",
     "path",
     "action",
@@ -185,9 +182,15 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     "root_path",
     "rootPath",
   ]);
-  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced)) return coerced;
+  if (typeof coerced !== "object" || coerced === null || Array.isArray(coerced))
+    return coerced;
   const rawObj = coerced as Record<string, unknown>;
-  const isClassifyIntent = rawObj.action === "classify" || (rawObj.label !== undefined && rawObj.root === undefined && rawObj.domain === undefined && rawObj.name === undefined);
+  const isClassifyIntent =
+    rawObj.action === "classify" ||
+    (rawObj.label !== undefined &&
+      rawObj.root === undefined &&
+      rawObj.domain === undefined &&
+      rawObj.name === undefined);
   const obj = withAliases(coerced, {
     domain_name: "domain",
     domainName: "domain",
@@ -203,6 +206,7 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     includeEvidence: "include_evidence",
     includeCapabilities: "include_capabilities",
     includeAnalysis: "include_analysis",
+    includeRiskSignals: "include_risk_signals",
     folderPath: "folder_path",
     ...(isClassifyIntent ? { path: "folder_path" } : { path: "root" }),
     output_format: "format",
@@ -218,10 +222,7 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
     forbidden: "forbidden_dependencies",
     archetypes: "archetypes",
     ingestNow: "ingest_now",
-    workspace: "workspace_path",
-    workspacePath: "workspace_path",
-    project_root: "workspace_path",
-    projectRoot: "workspace_path",
+    ...WORKSPACE_PATH_ALIASES,
   }) as Record<string, unknown>;
 
   if (obj.domain !== undefined && obj.name === undefined) {
@@ -232,7 +233,10 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
 
   if (obj.archetype_filter !== undefined && obj.archetype === undefined) {
     obj.archetype = obj.archetype_filter;
-  } else if (obj.archetype !== undefined && obj.archetype_filter === undefined) {
+  } else if (
+    obj.archetype !== undefined &&
+    obj.archetype_filter === undefined
+  ) {
     obj.archetype_filter = obj.archetype;
   }
 
@@ -260,7 +264,10 @@ export function normalizeMapToolArgs(raw: unknown): unknown {
 export const MapToolSchema = z.preprocess(
   normalizeMapToolArgs,
   z.object({
-    action: z.enum(["catalog", "register", "sync", "classify"]).optional().default("catalog"),
+    action: z
+      .enum(["catalog", "register", "sync", "classify", "audit_architecture"])
+      .optional()
+      .default("catalog"),
     domain: z.string().optional(),
     name: z.string().optional(),
     detail_level: z.enum(["compact", "full"]).optional().default("compact"),
@@ -274,6 +281,7 @@ export const MapToolSchema = z.preprocess(
     include_evidence: z.boolean().optional(),
     include_capabilities: z.boolean().optional(),
     include_analysis: z.boolean().optional(),
+    include_risk_signals: z.boolean().optional(),
     verify_content: z.boolean().optional(),
     rebuild: z.boolean().optional(),
     prune_empty: z.boolean().optional(),
@@ -282,12 +290,14 @@ export const MapToolSchema = z.preprocess(
     note: z.string().optional(),
     remove: z.boolean().optional(),
     root: z.string().optional(),
+    role: DomainRoleSchema.optional(),
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),
     forbidden_dependencies: z.array(z.string()).optional(),
     archetypes: z.record(z.string(), z.string()).optional(),
+    layer_policy: z.array(LayerRuleSchema).optional(),
     ingest_now: z.boolean().optional().default(false),
     workspace_path: z.string().optional(),
-  })
+  }),
 );
 export type MapToolArgs = z.infer<typeof MapToolSchema>;

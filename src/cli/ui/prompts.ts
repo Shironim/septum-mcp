@@ -10,14 +10,16 @@ const YELLOW = "\x1b[33m";
 const HIDE_CURSOR = "\x1b[?25l";
 const SHOW_CURSOR = "\x1b[?25h";
 
-export async function promptSelectHarnesses(options: HarnessOption[]): Promise<string[]> {
+export async function promptSelectHarnesses(
+  options: HarnessOption[],
+): Promise<string[]> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     // Non-interactive fallback (CI/scripts/piped): return default selections
     return options.filter((o) => o.selectedByDefault).map((o) => o.id);
   }
 
   const selected = new Set<string>(
-    options.filter((o) => o.selectedByDefault).map((o) => o.id)
+    options.filter((o) => o.selectedByDefault).map((o) => o.id),
   );
   let cursor = 0;
 
@@ -31,7 +33,7 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
 
     readline.clearLine(process.stdout, 0);
     console.log(
-      `${CYAN}◇${RESET}  ${BOLD}Select AI Agent Harnesses for this project:${RESET} ${DIM}(Space: toggle, Enter: confirm, 'a': all)${RESET}`
+      `${CYAN}◇${RESET}  ${BOLD}Select AI Agent Harnesses for this project:${RESET} ${DIM}(Space: toggle, Enter: confirm, 'a': all)${RESET}`,
     );
     readline.clearLine(process.stdout, 0);
     console.log(`${CYAN}│${RESET}`);
@@ -48,7 +50,9 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
       const file = `${DIM}(${opt.targetFile})${RESET}`;
 
       readline.clearLine(process.stdout, 0);
-      console.log(`${CYAN}│${RESET}  ${pointer} ${box} ${name.padEnd(26)} ${file}`);
+      console.log(
+        `${CYAN}│${RESET}  ${pointer} ${box} ${name.padEnd(26)} ${file}`,
+      );
     }
   }
 
@@ -104,7 +108,7 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
           .map((o) => o.name)
           .join(", ");
         console.log(
-          `${GREEN}✓${RESET}  ${BOLD}Configured AI Harnesses:${RESET} ${names || `${YELLOW}None (skipped)${RESET}`}`
+          `${GREEN}✓${RESET}  ${BOLD}Configured AI Harnesses:${RESET} ${names || `${YELLOW}None (skipped)${RESET}`}`,
         );
         console.log(`${CYAN}│${RESET}`);
 
@@ -122,4 +126,3 @@ export async function promptSelectHarnesses(options: HarnessOption[]): Promise<s
     process.stdin.on("keypress", onKeypress);
   });
 }
-

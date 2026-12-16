@@ -13,11 +13,16 @@ export interface WorkspaceDbContext {
 
 export async function withWorkspaceDb<T>(
   options: { workspaceRoot?: string; dbPath?: string } = {},
-  fn: (ctx: WorkspaceDbContext) => Promise<T> | T
+  fn: (ctx: WorkspaceDbContext) => Promise<T> | T,
 ): Promise<T> {
-  const workspaceRoot = resolveWorkspaceRoot(options.workspaceRoot || process.cwd());
+  const workspaceRoot = resolveWorkspaceRoot(
+    options.workspaceRoot || process.cwd(),
+  );
   const config = ConfigLoader.load(options.dbPath, workspaceRoot);
-  const resolvedDbPath = resolveDatabasePath(workspaceRoot, options.dbPath ?? config.settings.db_path);
+  const resolvedDbPath = resolveDatabasePath(
+    workspaceRoot,
+    options.dbPath ?? config.settings.db_path,
+  );
   const db = new SeptumDatabase(resolvedDbPath);
   try {
     const repo = new SeptumRepository(db.raw);

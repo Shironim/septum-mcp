@@ -1,9 +1,21 @@
 import { parseArgs } from "node:util";
-import { SEPTUM_VERSION, checkRuntimeVersion, formatUpdateNotice, type RuntimeVersionMeta } from "../core/runtime/version-check.ts";
+import {
+  SEPTUM_VERSION,
+  checkRuntimeVersion,
+  formatUpdateNotice,
+  type RuntimeVersionMeta,
+} from "../core/runtime/version-check.ts";
+
+export interface CliHandlers {
+  serve?: () => Promise<void>;
+  daemonWorker?: () => Promise<void>;
+  daemonStatus?: () => unknown | Promise<unknown>;
+  daemonStop?: () => unknown | Promise<unknown>;
+}
 
 export async function runCLI(
   argv: string[],
-  handlers?: { serve?: () => Promise<void> }
+  handlers?: CliHandlers,
 ): Promise<void> {
   let parsed;
   try {
@@ -23,6 +35,7 @@ export async function runCLI(
         "save-baseline": { type: "boolean" },
         "clear-baseline": { type: "boolean" },
         "prune-empty": { type: "boolean" },
+        rebuild: { type: "boolean" },
         note: { type: "string" },
         remove: { type: "boolean" },
         check: { type: "boolean" },
@@ -40,8 +53,12 @@ export async function runCLI(
 
   const { values: flags, positionals } = parsed;
   if (flags["daemon-worker"]) {
-    const { runSeptumDaemonServer } = await import("../mcp/daemon/daemon-server.ts");
-    await runSeptumDaemonServer();
+    if (!handlers?.daemonWorker) {
+      throw new Error(
+        "MCP daemon worker runner was not injected by the composition root.",
+      );
+    }
+    await handlers.daemonWorker();
     return;
   }
   const command = positionals[0];
@@ -68,9 +85,13 @@ export async function runCLI(
         const { handleInitCommand } = await import("./commands/init.ts");
         const force = Boolean(flags.force);
         const yes = Boolean(flags.yes);
-        const rawHarness = typeof flags.harness === "string" ? flags.harness : undefined;
+        const rawHarness =
+          typeof flags.harness === "string" ? flags.harness : undefined;
         const harnesses = rawHarness
-          ? rawHarness.split(",").map((h) => h.trim()).filter(Boolean)
+          ? rawHarness
+              .split(",")
+              .map((h) => h.trim())
+              .filter(Boolean)
           : undefined;
         await handleInitCommand({ force, yes, harnesses });
         break;
@@ -80,12 +101,14 @@ export async function runCLI(
         const { handleSyncCommand } = await import("./commands/sync.ts");
         const json = Boolean(flags.json);
         const pruneEmpty = Boolean(flags["prune-empty"]);
-        await handleSyncCommand({ json, pruneEmpty });
+        const rebuild = Boolean(flags.rebuild);
+        await handleSyncCommand({ json, pruneEmpty, rebuild });
         break;
       }
 
       case "classify": {
-        const { handleClassifyCommand } = await import("./commands/classify.ts");
+        const { handleClassifyCommand } =
+          await import("./commands/classify.ts");
         const path = positionals[1];
         const label = positionals[2];
         const note = typeof flags.note === "string" ? flags.note : undefined;
@@ -99,19 +122,32 @@ export async function runCLI(
         const { handleCheckCommand } = await import("./commands/check.ts");
         const strict = Boolean(flags.strict);
         const staged = Boolean(flags.staged);
-        const domain = typeof flags.domain === "string" ? flags.domain : undefined;
+        const domain =
+          typeof flags.domain === "string" ? flags.domain : undefined;
         const json = Boolean(flags.json);
         const baseline = Boolean(flags.baseline);
         const saveBaseline = Boolean(flags["save-baseline"]);
         const clearBaseline = Boolean(flags["clear-baseline"]);
         const force = Boolean(flags.force);
-        await handleCheckCommand({ strict, staged, domain, json, baseline, saveBaseline, clearBaseline, force });
+        await handleCheckCommand({
+          strict,
+          staged,
+          domain,
+          json,
+          baseline,
+          saveBaseline,
+          clearBaseline,
+          force,
+        });
         break;
       }
 
       case "stats": {
         const { handleStatsCommand } = await import("./commands/stats.ts");
-        handleStatsCommand(positionals[1] ?? process.cwd(), Boolean(flags.json));
+        handleStatsCommand(
+          positionals[1] ?? process.cwd(),
+          Boolean(flags.json),
+        );
         break;
       }
 
@@ -123,13 +159,24 @@ export async function runCLI(
 
       case "daemon": {
         const sub = positionals[1] ?? "status";
-        const { getSeptumDaemonStatus, stopSeptumDaemon } = await import("../mcp/daemon/daemon-proxy.ts");
         if (sub === "status") {
-          console.log(JSON.stringify(getSeptumDaemonStatus(), null, 2));
+          if (!handlers?.daemonStatus) {
+            throw new Error(
+              "MCP daemon status handler was not injected by the composition root.",
+            );
+          }
+          console.log(JSON.stringify(await handlers.daemonStatus(), null, 2));
         } else if (sub === "stop") {
-          console.log(JSON.stringify(stopSeptumDaemon(), null, 2));
+          if (!handlers?.daemonStop) {
+            throw new Error(
+              "MCP daemon stop handler was not injected by the composition root.",
+            );
+          }
+          console.log(JSON.stringify(await handlers.daemonStop(), null, 2));
         } else {
-          console.error(`[Septum] Unknown daemon subcommand: '${sub}'. Use 'status' or 'stop'.`);
+          console.error(
+            `[Septum] Unknown daemon subcommand: '${sub}'. Use 'status' or 'stop'.`,
+          );
           process.exit(1);
         }
         break;
@@ -142,7 +189,8 @@ export async function runCLI(
       }
 
       case "update": {
-        const { runSelfUpdate } = await import("../core/runtime/self-update.ts");
+        const { runSelfUpdate } =
+          await import("../core/runtime/self-update.ts");
         const check = Boolean(flags.check);
         const json = Boolean(flags.json);
         const version = positionals[1];
@@ -183,7 +231,7 @@ COMMANDS:
     init                  Initialize configuration, gitignore, pre-commit hook, harness skills/hooks, and catalog
                           Flags: -y, --yes, -f, --force, --harness <list>
     sync                  Codebase AST synchronization and catalog update (git-delta / parallel parse pool / full)
-                          Flags: --prune-empty, --json
+                          Flags: --rebuild, --prune-empty, --json
     classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)
                           Flags: --note <text>, --remove, --json
 

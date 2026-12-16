@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Socket } from "node:net";
 import {
   appendSeptumDaemonLog,
@@ -10,7 +16,10 @@ import {
   type SeptumDaemonPaths,
 } from "./paths.ts";
 import { SocketServerTransport } from "./socket-transport.ts";
-import { createMcpServer, resolveOptionalInitialWorkspace } from "../server.ts";
+import {
+  createMcpServer,
+  resolveOptionalInitialWorkspace,
+} from "../mcp-session.ts";
 import { WorkspaceManager } from "../workspace-manager.ts";
 import { RESOURCE_LIMITS } from "../../core/resources/limits.ts";
 import { SEPTUM_VERSION } from "../../core/runtime/version-check.ts";
@@ -36,7 +45,7 @@ export interface SeptumHelloResponse {
 
 export function readHandshakeLine(
   socket: Socket,
-  timeoutMs = 5000
+  timeoutMs = 5000,
 ): Promise<{ rawLine: string; leftover: Buffer }> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -67,7 +76,8 @@ export function readHandshakeLine(
     };
 
     const onData = (chunk: Buffer | string) => {
-      const bufChunk = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const bufChunk =
+        typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       const nl = bufChunk.indexOf(0x0a);
       if (nl !== -1) {
         if (totalBytes + nl > 65_536) {
@@ -76,7 +86,9 @@ export function readHandshakeLine(
           return;
         }
         chunks.push(bufChunk.subarray(0, nl));
-        const rawLine = Buffer.concat(chunks).toString("utf8").replace(/\r$/, "");
+        const rawLine = Buffer.concat(chunks)
+          .toString("utf8")
+          .replace(/\r$/, "");
         const leftover = bufChunk.subarray(nl + 1);
         cleanup();
         resolve({ rawLine, leftover });
@@ -100,7 +112,7 @@ export function readHandshakeLine(
 export function unlinkOwnedDaemonFiles(
   paths: Pick<SeptumDaemonPaths, "sockPath" | "pidPath">,
   skipSock: boolean,
-  ownerPid: number = process.pid
+  ownerPid: number = process.pid,
 ): void {
   try {
     if (!skipSock && existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
@@ -109,7 +121,9 @@ export function unlinkOwnedDaemonFiles(
   }
   try {
     if (existsSync(paths.pidPath)) {
-      const parsed = JSON.parse(readFileSync(paths.pidPath, "utf8")) as { pid?: unknown };
+      const parsed = JSON.parse(readFileSync(paths.pidPath, "utf8")) as {
+        pid?: unknown;
+      };
       if (parsed.pid === ownerPid) {
         unlinkSync(paths.pidPath);
       }
@@ -119,11 +133,13 @@ export function unlinkOwnedDaemonFiles(
   }
 }
 
-export async function runSeptumDaemonServer(options: {
-  paths?: SeptumDaemonPaths;
-  idleMs?: number;
-  buildHash?: string;
-} = {}): Promise<void> {
+export async function runSeptumDaemonServer(
+  options: {
+    paths?: SeptumDaemonPaths;
+    idleMs?: number;
+    buildHash?: string;
+  } = {},
+): Promise<void> {
   const paths = options.paths ?? getSeptumDaemonPaths();
   const idleMs = options.idleMs ?? resolveSeptumDaemonIdleMs();
   const buildHash = options.buildHash ?? computeSeptumBuildHash();
@@ -138,7 +154,10 @@ export async function runSeptumDaemonServer(options: {
   }
 
   const manager = new WorkspaceManager();
-  const activeSessions = new Set<{ sessionId: string; close: () => Promise<void> }>();
+  const activeSessions = new Set<{
+    sessionId: string;
+    close: () => Promise<void>;
+  }>();
   let draining = false;
   let shuttingDown = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -155,10 +174,13 @@ export async function runSeptumDaemonServer(options: {
       reason,
       activeSessions: activeSessions.size,
     });
-    const deadline = setTimeout(() => {
-      unlinkOwnedDaemonFiles(paths, draining);
-      process.exit(1);
-    }, Math.max(RESOURCE_LIMITS.shutdownMs, 5000));
+    const deadline = setTimeout(
+      () => {
+        unlinkOwnedDaemonFiles(paths, draining);
+        process.exit(1);
+      },
+      Math.max(RESOURCE_LIMITS.shutdownMs, 5000),
+    );
     deadline.unref();
 
     try {
@@ -216,8 +238,12 @@ export async function runSeptumDaemonServer(options: {
       message: (err instanceof Error ? err.message : String(err)).slice(0, 512),
     });
   };
-  process.on("uncaughtException", (err) => onUnhandledError("uncaughtException", err));
-  process.on("unhandledRejection", (err) => onUnhandledError("unhandledRejection", err));
+  process.on("uncaughtException", (err) =>
+    onUnhandledError("uncaughtException", err),
+  );
+  process.on("unhandledRejection", (err) =>
+    onUnhandledError("unhandledRejection", err),
+  );
   process.once("SIGINT", () => void shutdown("sigint"));
   process.once("SIGTERM", () => void shutdown("sigterm"));
 
@@ -264,13 +290,18 @@ export async function runSeptumDaemonServer(options: {
         };
         socket.write(`${JSON.stringify(ack)}\n`);
 
-        const clientCwd = typeof hello.clientCwd === "string" && hello.clientCwd ? hello.clientCwd : process.cwd();
-        const initialRoot = typeof hello.initialRoot === "string" && hello.initialRoot
-          ? hello.initialRoot
-          : resolveOptionalInitialWorkspace({ cwd: clientCwd });
-        const allowedRoot = typeof hello.allowedRoot === "string" && hello.allowedRoot
-          ? hello.allowedRoot
-          : undefined;
+        const clientCwd =
+          typeof hello.clientCwd === "string" && hello.clientCwd
+            ? hello.clientCwd
+            : process.cwd();
+        const initialRoot =
+          typeof hello.initialRoot === "string" && hello.initialRoot
+            ? hello.initialRoot
+            : resolveOptionalInitialWorkspace({ cwd: clientCwd });
+        const allowedRoot =
+          typeof hello.allowedRoot === "string" && hello.allowedRoot
+            ? hello.allowedRoot
+            : undefined;
 
         const mcpServer = createMcpServer(manager, {
           daemonSession: true,
@@ -328,7 +359,10 @@ export async function runSeptumDaemonServer(options: {
       } catch (err) {
         appendSeptumDaemonLog(paths, "session_error", {
           sessionId,
-          message: (err instanceof Error ? err.message : String(err)).slice(0, 256),
+          message: (err instanceof Error ? err.message : String(err)).slice(
+            0,
+            256,
+          ),
         });
         if (!socket.destroyed) socket.destroy();
       }
@@ -352,7 +386,7 @@ export async function runSeptumDaemonServer(options: {
           buildHash,
           startedAt: Date.now(),
         }),
-        { encoding: "utf8", mode: 0o600 }
+        { encoding: "utf8", mode: 0o600 },
       );
       appendSeptumDaemonLog(paths, "daemon_started", {
         version: SEPTUM_VERSION,

@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-import { runCLI } from "../src/cli/index.ts";
+import { createCliHandlers, runCLI } from "../src/index.ts";
 
-runCLI(process.argv, {
-  serve: async () => {
-    const { runMCPServer } = await import("../src/mcp/server.ts");
-    await runMCPServer();
-  },
-});
+void runCLI(process.argv, createCliHandlers());

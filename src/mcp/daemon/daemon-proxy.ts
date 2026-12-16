@@ -1,6 +1,16 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -11,8 +21,12 @@ import {
   getSeptumDaemonPaths,
   type SeptumDaemonPaths,
 } from "./paths.ts";
-import type { SeptumHelloMessage, SeptumHelloResponse } from "./daemon-server.ts";
+import type {
+  SeptumHelloMessage,
+  SeptumHelloResponse,
+} from "./daemon-server.ts";
 import { SEPTUM_VERSION } from "../../core/runtime/version-check.ts";
+import { resolveToolAccessMode } from "../tool-catalog.ts";
 
 const LOCK_STALE_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 4000;
@@ -39,9 +53,16 @@ function isPidAlive(pid: number): boolean {
 
 function tryAcquireDaemonLock(lockPath: string): boolean {
   try {
-    const fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+    const fd = openSync(
+      lockPath,
+      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+      0o600,
+    );
     try {
-      writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+      writeFileSync(
+        fd,
+        JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
+      );
     } finally {
       closeSync(fd);
     }
@@ -49,11 +70,24 @@ function tryAcquireDaemonLock(lockPath: string): boolean {
   } catch (err: any) {
     if (err?.code !== "EEXIST") return false;
     try {
-      const raw = readFileSync(lockPath, "utf8");
+      const readFd = openSync(lockPath, constants.O_RDONLY);
+      let fdIno: number;
+      let raw: string;
+      try {
+        fdIno = fstatSync(readFd).ino;
+        raw = readFileSync(readFd, "utf8");
+      } finally {
+        closeSync(readFd);
+      }
       const parsed = JSON.parse(raw) as { pid?: number; startedAt?: number };
-      const staleByPid = typeof parsed.pid === "number" && !isPidAlive(parsed.pid);
-      const staleByAge = typeof parsed.startedAt === "number" && Date.now() - parsed.startedAt > LOCK_STALE_MS;
+      const staleByPid =
+        typeof parsed.pid === "number" && !isPidAlive(parsed.pid);
+      const staleByAge =
+        typeof parsed.startedAt === "number" &&
+        Date.now() - parsed.startedAt > LOCK_STALE_MS;
       if (staleByPid || staleByAge) {
+        // Verify lockPath still points to the same inode we inspected before unlinking.
+        if (statSync(lockPath).ino !== fdIno) return false;
         unlinkSync(lockPath);
         return tryAcquireDaemonLock(lockPath);
       }
@@ -75,9 +109,7 @@ function releaseLock(lockPath: string): void {
 function spawnDetachedDaemonWorker(paths: SeptumDaemonPaths): void {
   const arg1 = process.argv[1];
   const isCompiledSelf =
-    !arg1 ||
-    arg1.startsWith("/$bunfs/") ||
-    arg1 === process.execPath;
+    !arg1 || arg1.startsWith("/$bunfs/") || arg1 === process.execPath;
   const args = isCompiledSelf ? ["--daemon-worker"] : [arg1, "--daemon-worker"];
   const child = spawn(process.execPath, args, {
     detached: true,
@@ -92,7 +124,7 @@ function spawnDetachedDaemonWorker(paths: SeptumDaemonPaths): void {
 
 async function connectAndHandshake(
   paths: SeptumDaemonPaths,
-  hello: SeptumHelloMessage
+  hello: SeptumHelloMessage,
 ): Promise<
   | { ok: true; conn: ConnectedDaemonSocket }
   | { ok: false; mismatch: boolean; reason: string }
@@ -107,7 +139,11 @@ async function connectAndHandshake(
       socket.destroy();
     }, 3000);
 
-    const finish = (res: { ok: true; conn: ConnectedDaemonSocket } | { ok: false; mismatch: boolean; reason: string }) => {
+    const finish = (
+      res:
+        | { ok: true; conn: ConnectedDaemonSocket }
+        | { ok: false; mismatch: boolean; reason: string },
+    ) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -123,18 +159,27 @@ async function connectAndHandshake(
       socket.write(`${JSON.stringify(hello)}\n`);
     };
     const onError = (err: any) => {
-      finish({ ok: false, mismatch: false, reason: err?.code || err?.message || "connect_error" });
+      finish({
+        ok: false,
+        mismatch: false,
+        reason: err?.code || err?.message || "connect_error",
+      });
     };
     const onClose = () => {
       finish({ ok: false, mismatch: false, reason: "closed_before_ack" });
     };
     const onData = (chunk: Buffer | string) => {
-      const bufChunk = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const bufChunk =
+        typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       const nl = bufChunk.indexOf(0x0a);
       if (nl === -1) {
         totalBytes += bufChunk.length;
         if (totalBytes > 65_536) {
-          finish({ ok: false, mismatch: false, reason: "invalid_hello_response" });
+          finish({
+            ok: false,
+            mismatch: false,
+            reason: "invalid_hello_response",
+          });
           socket.destroy();
           return;
         }
@@ -142,7 +187,11 @@ async function connectAndHandshake(
         return;
       }
       if (totalBytes + nl > 65_536) {
-        finish({ ok: false, mismatch: false, reason: "invalid_hello_response" });
+        finish({
+          ok: false,
+          mismatch: false,
+          reason: "invalid_hello_response",
+        });
         socket.destroy();
         return;
       }
@@ -176,7 +225,7 @@ async function connectAndHandshake(
 
 async function acquireConnectedDaemon(
   paths: SeptumDaemonPaths,
-  hello: SeptumHelloMessage
+  hello: SeptumHelloMessage,
 ): Promise<ConnectedDaemonSocket> {
   ensureSeptumDaemonDir(paths);
 
@@ -243,16 +292,25 @@ async function acquireConnectedDaemon(
 
 function isIdempotentMethodOrTool(msg: Record<string, unknown>): boolean {
   const method = msg.method;
-  if (method === "tools/list" || method === "resources/list" || method === "resources/read" || method === "prompts/list" || method === "prompts/get" || method === "ping") {
+  if (
+    method === "tools/list" ||
+    method === "resources/list" ||
+    method === "resources/read" ||
+    method === "prompts/list" ||
+    method === "prompts/get" ||
+    method === "ping"
+  ) {
     return true;
   }
   if (method === "tools/call") {
     const params = msg.params as Record<string, unknown> | undefined;
-    const toolName = params?.name;
-    const args = (params?.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, unknown>;
-    if (toolName === "septum_slice" || toolName === "septum_boundary") return true;
-    if (toolName === "septum_symbol" && args.action !== "impact") return true;
-    if (toolName === "septum_map" && args.action === "catalog") return true;
+    const toolName = typeof params?.name === "string" ? params.name : "";
+    const args = (
+      params?.arguments && typeof params.arguments === "object"
+        ? params.arguments
+        : {}
+    ) as Record<string, unknown>;
+    return resolveToolAccessMode(toolName, args) === "read";
   }
   return false;
 }
@@ -305,7 +363,10 @@ export async function runSeptumDaemonProxy(options: {
   let replayInitId: string | number | null | undefined = undefined;
   let pendingClientInitId: string | number | undefined = undefined;
 
-  const inFlight = new Map<string | number, { rawLine: string; idempotent: boolean; retried: boolean }>();
+  const inFlight = new Map<
+    string | number,
+    { rawLine: string; idempotent: boolean; retried: boolean }
+  >();
   const pendingWhileReconnecting: string[] = [];
 
   const forwardStdinLine = (line: string) => {
@@ -317,7 +378,11 @@ export async function runSeptumDaemonProxy(options: {
       } else if (parsed.method === "notifications/initialized") {
         cachedInitializedLine = line;
       }
-      if (parsed.id !== undefined && parsed.id !== null && typeof parsed.method === "string") {
+      if (
+        parsed.id !== undefined &&
+        parsed.id !== null &&
+        typeof parsed.method === "string"
+      ) {
         inFlight.set(parsed.id as string | number, {
           rawLine: line,
           idempotent: isIdempotentMethodOrTool(parsed),
@@ -348,9 +413,15 @@ export async function runSeptumDaemonProxy(options: {
   process.once("SIGINT", onSig);
   process.once("SIGTERM", onSig);
 
-  const attachSocketHandlers = (sock: Socket, initialLeftover: Buffer | string) => {
+  const attachSocketHandlers = (
+    sock: Socket,
+    initialLeftover: Buffer | string,
+  ) => {
     const socketDecoder = new StringDecoder("utf8");
-    socketBuffer = typeof initialLeftover === "string" ? initialLeftover : socketDecoder.write(initialLeftover);
+    socketBuffer =
+      typeof initialLeftover === "string"
+        ? initialLeftover
+        : socketDecoder.write(initialLeftover);
 
     const drainSocket = () => {
       while (!stopping) {
@@ -372,7 +443,10 @@ export async function runSeptumDaemonProxy(options: {
               replayInitId = undefined;
               continue;
             }
-            if (pendingClientInitId !== undefined && respId === pendingClientInitId) {
+            if (
+              pendingClientInitId !== undefined &&
+              respId === pendingClientInitId
+            ) {
               pendingClientInitId = undefined;
             }
             inFlight.delete(respId);
@@ -386,7 +460,8 @@ export async function runSeptumDaemonProxy(options: {
 
     sock.on("data", (chunk: Buffer | string) => {
       if (sock !== activeSocket) return;
-      socketBuffer += typeof chunk === "string" ? chunk : socketDecoder.write(chunk);
+      socketBuffer +=
+        typeof chunk === "string" ? chunk : socketDecoder.write(chunk);
       drainSocket();
     });
 
@@ -423,13 +498,20 @@ export async function runSeptumDaemonProxy(options: {
             let cachedInitId: string | number | undefined;
             try {
               const initObj = JSON.parse(cachedInitLine) as { id?: unknown };
-              if (typeof initObj.id === "string" || typeof initObj.id === "number") {
+              if (
+                typeof initObj.id === "string" ||
+                typeof initObj.id === "number"
+              ) {
                 cachedInitId = initObj.id;
               }
             } catch {
               cachedInitId = undefined;
             }
-            if (cachedInitId !== undefined && (inFlight.has(cachedInitId) || pendingClientInitId === cachedInitId)) {
+            if (
+              cachedInitId !== undefined &&
+              (inFlight.has(cachedInitId) ||
+                pendingClientInitId === cachedInitId)
+            ) {
               pendingClientInitId = cachedInitId;
               inFlight.delete(cachedInitId);
               replayInitId = undefined;
@@ -452,8 +534,12 @@ export async function runSeptumDaemonProxy(options: {
                 `${JSON.stringify({
                   jsonrpc: "2.0",
                   id: reqId,
-                  error: { code: -32000, message: "Septum daemon restarted mid-request; retry non-idempotent call." },
-                })}\n`
+                  error: {
+                    code: -32000,
+                    message:
+                      "Septum daemon restarted mid-request; retry non-idempotent call.",
+                  },
+                })}\n`,
               );
             }
           }
@@ -472,13 +558,19 @@ export async function runSeptumDaemonProxy(options: {
             onDisconnect();
           }
         } catch {
-          if (pendingClientInitId !== undefined && !inFlight.has(pendingClientInitId)) {
+          if (
+            pendingClientInitId !== undefined &&
+            !inFlight.has(pendingClientInitId)
+          ) {
             process.stdout.write(
               `${JSON.stringify({
                 jsonrpc: "2.0",
                 id: pendingClientInitId,
-                error: { code: -32000, message: "Septum daemon connection lost and respawn failed." },
-              })}\n`
+                error: {
+                  code: -32000,
+                  message: "Septum daemon connection lost and respawn failed.",
+                },
+              })}\n`,
             );
             pendingClientInitId = undefined;
           }
@@ -487,21 +579,32 @@ export async function runSeptumDaemonProxy(options: {
               `${JSON.stringify({
                 jsonrpc: "2.0",
                 id: reqId,
-                error: { code: -32000, message: "Septum daemon connection lost and respawn failed." },
-              })}\n`
+                error: {
+                  code: -32000,
+                  message: "Septum daemon connection lost and respawn failed.",
+                },
+              })}\n`,
             );
           }
           while (pendingWhileReconnecting.length > 0) {
             const queuedLine = pendingWhileReconnecting.shift()!;
             try {
               const parsed = JSON.parse(queuedLine) as Record<string, unknown>;
-              if (parsed.id !== undefined && parsed.id !== null && typeof parsed.method === "string") {
+              if (
+                parsed.id !== undefined &&
+                parsed.id !== null &&
+                typeof parsed.method === "string"
+              ) {
                 process.stdout.write(
                   `${JSON.stringify({
                     jsonrpc: "2.0",
                     id: parsed.id,
-                    error: { code: -32000, message: "Septum daemon connection lost and respawn failed." },
-                  })}\n`
+                    error: {
+                      code: -32000,
+                      message:
+                        "Septum daemon connection lost and respawn failed.",
+                    },
+                  })}\n`,
                 );
               }
             } catch {
@@ -525,7 +628,8 @@ export async function runSeptumDaemonProxy(options: {
   attachSocketHandlers(activeSocket, conn.leftover);
 
   const onStdinData = (chunk: Buffer | string) => {
-    stdinBuffer += typeof chunk === "string" ? chunk : stdinDecoder.write(chunk);
+    stdinBuffer +=
+      typeof chunk === "string" ? chunk : stdinDecoder.write(chunk);
     while (!stopping) {
       const idx = stdinBuffer.indexOf("\n");
       if (idx === -1) break;
@@ -555,13 +659,21 @@ export async function runSeptumDaemonProxy(options: {
   await new Promise<void>(() => {});
 }
 
-export function stopSeptumDaemon(paths: SeptumDaemonPaths = getSeptumDaemonPaths()): { stopped: boolean; pid?: number } {
+export function stopSeptumDaemon(
+  paths: SeptumDaemonPaths = getSeptumDaemonPaths(),
+): { stopped: boolean; pid?: number } {
   try {
     if (!existsSync(paths.pidPath)) return { stopped: false };
-    const meta = JSON.parse(readFileSync(paths.pidPath, "utf8")) as { pid?: number };
+    const meta = JSON.parse(readFileSync(paths.pidPath, "utf8")) as {
+      pid?: number;
+    };
     if (typeof meta.pid !== "number" || !isPidAlive(meta.pid)) {
-      try { unlinkSync(paths.pidPath); } catch {}
-      try { if (existsSync(paths.sockPath)) unlinkSync(paths.sockPath); } catch {}
+      try {
+        unlinkSync(paths.pidPath);
+      } catch {}
+      try {
+        if (existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
+      } catch {}
       return { stopped: false };
     }
     process.kill(meta.pid, "SIGTERM");
@@ -571,7 +683,9 @@ export function stopSeptumDaemon(paths: SeptumDaemonPaths = getSeptumDaemonPaths
   }
 }
 
-export function getSeptumDaemonStatus(paths: SeptumDaemonPaths = getSeptumDaemonPaths()): {
+export function getSeptumDaemonStatus(
+  paths: SeptumDaemonPaths = getSeptumDaemonPaths(),
+): {
   running: boolean;
   pid?: number;
   version?: string;
@@ -579,12 +693,19 @@ export function getSeptumDaemonStatus(paths: SeptumDaemonPaths = getSeptumDaemon
   sockPath: string;
 } {
   try {
-    if (!existsSync(paths.pidPath)) return { running: false, sockPath: paths.sockPath };
-    const meta = JSON.parse(readFileSync(paths.pidPath, "utf8")) as { pid?: number; version?: string; buildHash?: string };
+    if (!existsSync(paths.pidPath))
+      return { running: false, sockPath: paths.sockPath };
+    const meta = JSON.parse(readFileSync(paths.pidPath, "utf8")) as {
+      pid?: number;
+      version?: string;
+      buildHash?: string;
+    };
     const alive = typeof meta.pid === "number" && isPidAlive(meta.pid);
     return {
       running: alive,
-      ...(alive ? { pid: meta.pid, version: meta.version, buildHash: meta.buildHash } : {}),
+      ...(alive
+        ? { pid: meta.pid, version: meta.version, buildHash: meta.buildHash }
+        : {}),
       sockPath: paths.sockPath,
     };
   } catch {

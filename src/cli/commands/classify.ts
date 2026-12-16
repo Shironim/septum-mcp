@@ -11,7 +11,9 @@ export interface ClassifyCommandOptions {
   dbPath?: string;
 }
 
-export async function handleClassifyCommand(options: ClassifyCommandOptions): Promise<void> {
+export async function handleClassifyCommand(
+  options: ClassifyCommandOptions,
+): Promise<void> {
   await withWorkspaceDb(
     { workspaceRoot: options.workspaceRoot, dbPath: options.dbPath },
     ({ workspaceRoot: root, config, repo }) => {
@@ -33,7 +35,9 @@ export async function handleClassifyCommand(options: ClassifyCommandOptions): Pr
       }
 
       if (result.status === "removed") {
-        console.log(`[Septum Classify] Removed confirmed label for '${result.path}' (revision ${result.workspace_revision}).`);
+        console.log(
+          `[Septum Classify] Removed confirmed label for '${result.path}' (revision ${result.workspace_revision}).`,
+        );
       } else {
         const notePart = result.note ? ` (${result.note})` : "";
         console.log(

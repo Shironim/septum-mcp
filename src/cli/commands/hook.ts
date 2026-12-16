@@ -1,6 +1,13 @@
-import { normalizeApplyPatchEdits, normalizeHookEdit, type HookEdit } from "../hook-payload.ts";
+import {
+  normalizeApplyPatchEdits,
+  normalizeHookEdit,
+  type HookEdit,
+} from "../hook-payload.ts";
 import { assertPathContained } from "../../core/resolver/path-resolver.ts";
-import { probeSourcePath, readSourceFile } from "../../core/resources/source-files.ts";
+import {
+  probeSourcePath,
+  readSourceFile,
+} from "../../core/resources/source-files.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -17,7 +24,7 @@ interface ToolCallInfo {
   args?: Record<string, unknown>;
 }
 
-export interface ToolPayload {
+interface ToolPayload {
   cwd?: string;
   tool_name?: string;
   toolCall?: ToolCallInfo;
@@ -49,30 +56,42 @@ export interface ToolPayload {
   Replacement?: string;
 }
 
-let configuredExitCode = 1;
-// Codex/OpenCode/Claude contract: stdout must be empty on allow/skip; deny = exit 2 + stderr reason + empty stdout.
-let quietStdout = false;
+interface HookRuntimeOptions {
+  exitCode: number;
+  quietStdout: boolean;
+}
 
 export async function handleHookCommand(args: string[]): Promise<void> {
-  configuredExitCode = 1;
-  quietStdout = false;
+  // Codex/OpenCode/Claude contract: stdout must be empty on allow/skip; deny = exit 2 + stderr reason + empty stdout.
+  const options: HookRuntimeOptions = {
+    exitCode: 1,
+    quietStdout: false,
+  };
   const subHook = args[1] || "pre-write";
-  if (args.includes("--codex") || args.includes("--opencode") || args.includes("--claude")) {
-    quietStdout = true;
-    configuredExitCode = 2;
+  if (
+    args.includes("--codex") ||
+    args.includes("--opencode") ||
+    args.includes("--claude")
+  ) {
+    options.quietStdout = true;
+    options.exitCode = 2;
   }
   if (args.includes("--exit-code-2")) {
-    configuredExitCode = 2;
+    options.exitCode = 2;
   }
 
   if (subHook === "pre-write") {
-    await runPreWriteHook();
+    await runPreWriteHook(options);
   } else {
     process.exit(0);
   }
 }
 
-function blockHook(db: SeptumDatabase | null, reason: string): never {
+function blockHook(
+  db: SeptumDatabase | null,
+  reason: string,
+  options: HookRuntimeOptions,
+): never {
   if (db) {
     try {
       db.close();
@@ -85,19 +104,20 @@ function blockHook(db: SeptumDatabase | null, reason: string): never {
   console.error(reason);
 
   // Print JSON contract to stdout for Antigravity hook engine (quiet harnesses require empty stdout)
-  if (!quietStdout) try {
-    process.stdout.write(
-      JSON.stringify({
-        decision: "deny",
-        reason: reason.trim(),
-      }) + "\n"
-    );
-  } catch {
-    // ignore
-  }
+  if (!options.quietStdout)
+    try {
+      process.stdout.write(
+        JSON.stringify({
+          decision: "deny",
+          reason: reason.trim(),
+        }) + "\n",
+      );
+    } catch {
+      // ignore
+    }
 
   // Exit code: 1 by default (Unix standard), or 2 for Claude Code / Codex / OpenCode
-  process.exit(configuredExitCode);
+  process.exit(options.exitCode);
 }
 
 const IMPORT_STATEMENT_PATTERN =
@@ -119,10 +139,10 @@ function hasUnclosedImportHeader(lines: string[], fromIndex: number): boolean {
 }
 
 /** Determine whether an edit modifies, adds, or removes import/export/require statements. */
-export function editTouchesImports(
+function editTouchesImports(
   previousContent: string | undefined,
   nextContent: string,
-  coverage: HookEdit["coverage"]
+  coverage: HookEdit["coverage"],
 ): boolean {
   if (coverage === "replacement_fragment" || previousContent === undefined) {
     return IMPORT_STATEMENT_PATTERN.test(nextContent);
@@ -141,18 +161,29 @@ export function editTouchesImports(
   let suffix = 0;
   while (
     suffix < minLen - prefix &&
-    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+    oldLines[oldLines.length - 1 - suffix] ===
+      newLines[newLines.length - 1 - suffix]
   ) {
     suffix++;
   }
 
-  const changedOld = oldLines.slice(prefix, oldLines.length - suffix).join("\n");
-  const changedNew = newLines.slice(prefix, newLines.length - suffix).join("\n");
-  if (IMPORT_STATEMENT_PATTERN.test(changedOld) || IMPORT_STATEMENT_PATTERN.test(changedNew)) {
+  const changedOld = oldLines
+    .slice(prefix, oldLines.length - suffix)
+    .join("\n");
+  const changedNew = newLines
+    .slice(prefix, newLines.length - suffix)
+    .join("\n");
+  if (
+    IMPORT_STATEMENT_PATTERN.test(changedOld) ||
+    IMPORT_STATEMENT_PATTERN.test(changedNew)
+  ) {
     return true;
   }
 
-  return hasUnclosedImportHeader(oldLines, prefix) || hasUnclosedImportHeader(newLines, prefix);
+  return (
+    hasUnclosedImportHeader(oldLines, prefix) ||
+    hasUnclosedImportHeader(newLines, prefix)
+  );
 }
 
 function isAntigravityArtifactPath(resolvedTarget: string): boolean {
@@ -165,20 +196,24 @@ function isAntigravityArtifactPath(resolvedTarget: string): boolean {
   return allowedPrefixes.some((prefix) => resolvedTarget.startsWith(prefix));
 }
 
-function emitPassOrDefer(workspaceRoot: string, fields: Record<string, unknown>): never {
+function emitPassOrDefer(
+  workspaceRoot: string,
+  fields: Record<string, unknown>,
+  options: HookRuntimeOptions,
+): never {
   SeptumTelemetry.recordSystemEvent({
     level: "INFO",
     component: "hook",
     event: "hook_decision",
     fields: {
       ...fields,
-      response_decision: quietStdout ? "empty" : "ask",
+      response_decision: options.quietStdout ? "empty" : "ask",
       zero_sqlite: false,
     },
     workspaceRoot,
     emitStderr: false,
   });
-  if (!quietStdout) {
+  if (!options.quietStdout) {
     try {
       // Antigravity CLI unmarshals hook stdout via protojson; emit only schema-valid fields.
       process.stdout.write(JSON.stringify({ decision: "ask" }) + "\n");
@@ -189,7 +224,11 @@ function emitPassOrDefer(workspaceRoot: string, fields: Record<string, unknown>)
   process.exit(0);
 }
 
-function resolveTargetBaseDir(callerRoot: string, workspaceRoot: string, payloadCwd?: string): string {
+function resolveTargetBaseDir(
+  callerRoot: string,
+  workspaceRoot: string,
+  payloadCwd?: string,
+): string {
   if (typeof payloadCwd === "string" && payloadCwd.trim()) {
     const candidate = path.resolve(workspaceRoot, payloadCwd);
     try {
@@ -200,15 +239,22 @@ function resolveTargetBaseDir(callerRoot: string, workspaceRoot: string, payload
     }
   }
   const callerBase = path.basename(callerRoot);
-  if (callerBase === ".agents" || callerBase === ".claude" || callerBase === ".codex" || callerBase === "opencode") {
+  if (
+    callerBase === ".agents" ||
+    callerBase === ".claude" ||
+    callerBase === ".codex" ||
+    callerBase === "opencode"
+  ) {
     return workspaceRoot;
   }
   return callerRoot;
 }
 
-async function runPreWriteHook(): Promise<void> {
+async function runPreWriteHook(options: HookRuntimeOptions): Promise<void> {
   const callerRoot = process.cwd();
-  const workspaceRoot = path.resolve(process.env.SEPTUM_HOOK_ROOT || callerRoot);
+  const workspaceRoot = path.resolve(
+    process.env.SEPTUM_HOOK_ROOT || callerRoot,
+  );
   const config = ConfigLoader.load(undefined, workspaceRoot);
   const dbPath = resolveDatabasePath(workspaceRoot, config.settings.db_path);
   if (!fs.existsSync(dbPath)) {
@@ -229,7 +275,11 @@ async function runPreWriteHook(): Promise<void> {
     process.exit(0);
   }
 
-  const targetBaseDir = resolveTargetBaseDir(callerRoot, workspaceRoot, payload.cwd);
+  const targetBaseDir = resolveTargetBaseDir(
+    callerRoot,
+    workspaceRoot,
+    payload.cwd,
+  );
   let edits: HookEdit[] = [];
   try {
     const patchEdits = normalizeApplyPatchEdits(payload);
@@ -240,14 +290,20 @@ async function runPreWriteHook(): Promise<void> {
       assertPathContained(resolved, workspaceRoot, "Hook source");
       return !ASTParserEngine.isSourceFile(resolved);
     };
-    const single = patchEdits.length ? undefined : normalizeHookEdit(payload, target => {
-      const file = path.resolve(targetBaseDir, target);
-      assertPathContained(file, workspaceRoot, "Hook source");
-      return readSourceFile(file);
-    }, {
-      shouldSkipReconstruction: shouldSkipTarget,
-      allowFragmentFallback: true,
-    });
+    const single = patchEdits.length
+      ? undefined
+      : normalizeHookEdit(
+          payload,
+          (target) => {
+            const file = path.resolve(targetBaseDir, target);
+            assertPathContained(file, workspaceRoot, "Hook source");
+            return readSourceFile(file);
+          },
+          {
+            shouldSkipReconstruction: shouldSkipTarget,
+            allowFragmentFallback: true,
+          },
+        );
     const rawEdits = patchEdits.length ? patchEdits : single ? [single] : [];
     const sourceEdits: HookEdit[] = [];
     let skippedReason: string | undefined;
@@ -266,107 +322,137 @@ async function runPreWriteHook(): Promise<void> {
     }
     edits = sourceEdits;
     if (rawEdits.length > 0 && edits.length === 0) {
-      emitPassOrDefer(workspaceRoot, {
+      emitPassOrDefer(
+        workspaceRoot,
+        {
+          decision: "allow",
+          coverage: "unknown",
+          evaluated: skippedReason ?? "skipped_non_source",
+        },
+        options,
+      );
+    }
+  } catch (error) {
+    blockHook(
+      null,
+      error instanceof Error ? error.message : String(error),
+      options,
+    );
+  }
+  if (edits.length === 0) {
+    emitPassOrDefer(
+      workspaceRoot,
+      {
         decision: "allow",
         coverage: "unknown",
-        evaluated: skippedReason ?? "skipped_non_source",
-      });
-    }
-  } catch (error) { blockHook(null, error instanceof Error ? error.message : String(error)); }
-  if (edits.length === 0) {
-    emitPassOrDefer(workspaceRoot, {
-      decision: "allow",
-      coverage: "unknown",
-      evaluated: "skipped_unsupported_payload",
-    });
+        evaluated: "skipped_unsupported_payload",
+      },
+      options,
+    );
   }
   const db = new SeptumDatabase(dbPath);
   const repo = new SeptumRepository(db.raw);
-  const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(workspaceRoot, repo));
+  const evaluator = new BoundaryEvaluator(
+    repo,
+    new ModuleResolver(workspaceRoot, repo),
+  );
 
   try {
-   const astEngine = new ASTParserEngine();
-   let lastEvaluated = "unmapped_domain";
-   let lastCoverage = edits[0]?.coverage ?? "unknown";
-   for (const edit of edits) {
-    const targetFile = path.relative(workspaceRoot, path.resolve(targetBaseDir, edit.target)).replace(/\\/g, "/");
-    const content = edit.content;
-    const sourceDomain = evaluator.resolveSourceDomain(targetFile, config);
+    const astEngine = new ASTParserEngine();
+    let lastEvaluated = "unmapped_domain";
+    let lastCoverage = edits[0]?.coverage ?? "unknown";
+    for (const edit of edits) {
+      const targetFile = path
+        .relative(workspaceRoot, path.resolve(targetBaseDir, edit.target))
+        .replace(/\\/g, "/");
+      const content = edit.content;
+      const sourceDomain = evaluator.resolveSourceDomain(targetFile, config);
 
-    // Real-time AST Import Interception:
-    // Extract imports from proposed content and check for boundary leaks
-    if (content && sourceDomain) {
-      const parsed = await astEngine.parseFile(targetFile, content);
-      if (ASTParserEngine.isSourceFile(targetFile) && (parsed.status === "unsupported" || parsed.status === "degraded")) {
-        const fullTargetPath = path.resolve(targetBaseDir, edit.target);
-        const previousContent =
-          edit.coverage === "complete_candidate" && probeSourcePath(fullTargetPath) === "file"
-            ? readSourceFile(fullTargetPath)
-            : undefined;
-        if (editTouchesImports(previousContent, content, edit.coverage)) {
-          const diagnostics = parsed.diagnostics?.map((d) => `${d.code}: ${d.message}`).join("; ");
-          throw new Error(
-            `Cannot reliably check imports in '${targetFile}': parser status is ${parsed.status}${diagnostics ? ` (${diagnostics})` : ""}.`
+      // Real-time AST Import Interception:
+      // Extract imports from proposed content and check for boundary leaks
+      if (content && sourceDomain) {
+        const parsed = await astEngine.parseFile(targetFile, content);
+        if (
+          ASTParserEngine.isSourceFile(targetFile) &&
+          (parsed.status === "unsupported" || parsed.status === "degraded")
+        ) {
+          const fullTargetPath = path.resolve(targetBaseDir, edit.target);
+          const previousContent =
+            edit.coverage === "complete_candidate" &&
+            probeSourcePath(fullTargetPath) === "file"
+              ? readSourceFile(fullTargetPath)
+              : undefined;
+          if (editTouchesImports(previousContent, content, edit.coverage)) {
+            const diagnostics = parsed.diagnostics
+              ?.map((d) => `${d.code}: ${d.message}`)
+              .join("; ");
+            throw new Error(
+              `Cannot reliably check imports in '${targetFile}': parser status is ${parsed.status}${diagnostics ? ` (${diagnostics})` : ""}.`,
+            );
+          }
+          if (parsed.dependencies.length === 0) {
+            lastEvaluated = "skipped_non_import_degraded";
+            lastCoverage = edit.coverage;
+            continue;
+          }
+        }
+
+        const proposedImports = parsed.dependencies.map((d) => d.target);
+        const boundaryViolations = evaluator.checkProposedChanges(
+          targetFile,
+          proposedImports,
+          config,
+          parsed.dependencies.map((d) => d.statement),
+        );
+
+        const v = boundaryViolations[0];
+        if (v) {
+          SeptumTelemetry.recordSystemEvent({
+            level: "WARN",
+            component: "hook",
+            event: "hook_decision",
+            fields: {
+              decision: "deny",
+              rule: v.rule,
+              source_domain: v.source_domain,
+              target_domain: v.target_domain,
+              zero_sqlite: false,
+            },
+            workspaceRoot,
+            emitStderr: false,
+          });
+          blockHook(
+            db,
+            `\n[SEPTUM BOUNDARY VIOLATION - Forbidden Cross-Domain Import]\n` +
+              `✕ Operation blocked: Proposed code imports forbidden domain '${v.target_domain}' from '${v.source_domain}'.\n` +
+              `▶ OFFENDING IMPORT: ${v.imported_target}\n` +
+              `▶ RULE: ${v.rule}\n` +
+              `▶ MESSAGE: ${v.message}\n` +
+              `▶ REQUIRED ACTION: Decouple this dependency. Use an authorized Interface, Event, or Shared Kernel.\n`,
+            options,
           );
         }
-        if (parsed.dependencies.length === 0) {
-          lastEvaluated = "skipped_non_import_degraded";
-          lastCoverage = edit.coverage;
-          continue;
-        }
       }
 
-      const proposedImports = parsed.dependencies.map((d) => d.target);
-      const boundaryViolations = evaluator.checkProposedChanges(
-        targetFile,
-        proposedImports,
-        config,
-        parsed.dependencies.map(d => d.statement)
-      );
-
-      const v = boundaryViolations[0];
-      if (v) {
-        SeptumTelemetry.recordSystemEvent({
-          level: "WARN",
-          component: "hook",
-          event: "hook_decision",
-          fields: {
-            decision: "deny",
-            rule: v.rule,
-            source_domain: v.source_domain,
-            target_domain: v.target_domain,
-            zero_sqlite: false,
-          },
-          workspaceRoot,
-          emitStderr: false,
-        });
-        blockHook(
-          db,
-          `\n[SEPTUM BOUNDARY VIOLATION - Forbidden Cross-Domain Import]\n` +
-            `✕ Operation blocked: Proposed code imports forbidden domain '${v.target_domain}' from '${v.source_domain}'.\n` +
-            `▶ OFFENDING IMPORT: ${v.imported_target}\n` +
-            `▶ RULE: ${v.rule}\n` +
-            `▶ MESSAGE: ${v.message}\n` +
-            `▶ REQUIRED ACTION: Decouple this dependency. Use an authorized Interface, Event, or Shared Kernel.\n`
-        );
-      }
+      lastEvaluated = sourceDomain ? "proposed_imports" : "unmapped_domain";
+      lastCoverage = edit.coverage;
     }
-
-    lastEvaluated = sourceDomain ? "proposed_imports" : "unmapped_domain";
-    lastCoverage = edit.coverage;
-   }
     db?.close();
 
     // Antigravity JSON mode: "allow" would auto-approve the tool and skip the user's permission prompt.
     // Septum only vetoes boundary violations, so defer to the normal flow with "ask".
-    emitPassOrDefer(workspaceRoot, {
-      decision: "allow",
-      coverage: lastCoverage,
-      evaluated: lastEvaluated,
-    });
+    emitPassOrDefer(
+      workspaceRoot,
+      {
+        decision: "allow",
+        coverage: lastCoverage,
+        evaluated: lastEvaluated,
+      },
+      options,
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    blockHook(db, `[Septum Hook Error] ${message}`);
+    blockHook(db, `[Septum Hook Error] ${message}`, options);
   }
 }
 

@@ -44,7 +44,9 @@ export function ensureGitIgnore(cwd: string): void {
   if (fs.existsSync(gitignorePath)) {
     const content = fs.readFileSync(gitignorePath, "utf-8");
     const lines = content.split(/\r?\n/).map((l) => l.trim());
-    const hasNegation = lines.some((l) => l.startsWith("!") && l.includes(".septum"));
+    const hasNegation = lines.some(
+      (l) => l.startsWith("!") && l.includes(".septum"),
+    );
 
     if (gitAvailable) {
       if (dbIgnoredByGit && dirIgnoredByGit && !hasNegation) {
@@ -53,16 +55,22 @@ export function ensureGitIgnore(cwd: string): void {
       }
       const addition = `\n# Septum local database and cache\n${entriesToEnsure.join("\n")}\n`;
       fs.appendFileSync(gitignorePath, addition, "utf-8");
-      console.log("  ✓ Updated .gitignore to exclude local SQLite cache (.septum/).");
+      console.log(
+        "  ✓ Updated .gitignore to exclude local SQLite cache (.septum/).",
+      );
       return;
     }
 
-    const activeRules = new Set(lines.filter((l) => l.length > 0 && !l.startsWith("#")));
+    const activeRules = new Set(
+      lines.filter((l) => l.length > 0 && !l.startsWith("#")),
+    );
     const missing = entriesToEnsure.filter((entry) => {
       if (activeRules.has(entry)) return false;
       if (
         entry === ".septum/" &&
-        (activeRules.has(".septum") || activeRules.has("/.septum") || activeRules.has("/.septum/"))
+        (activeRules.has(".septum") ||
+          activeRules.has("/.septum") ||
+          activeRules.has("/.septum/"))
       ) {
         return false;
       }
@@ -73,7 +81,9 @@ export function ensureGitIgnore(cwd: string): void {
       const toAdd = missing.length > 0 ? missing : entriesToEnsure;
       const addition = `\n# Septum local database and cache\n${toAdd.join("\n")}\n`;
       fs.appendFileSync(gitignorePath, addition, "utf-8");
-      console.log("  ✓ Updated .gitignore to exclude local SQLite cache (.septum/).");
+      console.log(
+        "  ✓ Updated .gitignore to exclude local SQLite cache (.septum/).",
+      );
     } else {
       console.log("  ✓ .gitignore already configured for Septum.");
     }
@@ -81,20 +91,28 @@ export function ensureGitIgnore(cwd: string): void {
     fs.writeFileSync(
       gitignorePath,
       `# Septum local database and cache\n${entriesToEnsure.join("\n")}\n`,
-      "utf-8"
+      "utf-8",
     );
-    console.log("  ✓ Created .gitignore excluding local SQLite cache (.septum/).");
+    console.log(
+      "  ✓ Created .gitignore excluding local SQLite cache (.septum/).",
+    );
   }
 }
 
 export interface GitHookInstallResult {
-  status: "installed" | "already_installed" | "updated" | "preserved_user_hook" | "skipped_no_git" | "degraded";
+  status:
+    | "installed"
+    | "already_installed"
+    | "updated"
+    | "preserved_user_hook"
+    | "skipped_no_git"
+    | "degraded";
   path?: string;
   message: string;
   isActive?: boolean;
 }
 
-export function resolveGitHooksDir(cwd: string): string {
+function resolveGitHooksDir(cwd: string): string {
   const gitEntry = path.join(cwd, ".git");
 
   // 1. Try resolving using git rev-parse --git-path hooks
@@ -144,13 +162,19 @@ export function resolveGitHooksDir(cwd: string): string {
   return path.join(gitEntry, "hooks");
 }
 
-export function installGitHook(cwd: string, force: boolean = false): GitHookInstallResult {
+export function installGitHook(
+  cwd: string,
+  force: boolean = false,
+): GitHookInstallResult {
   const gitDir = path.join(cwd, ".git");
   if (!fs.existsSync(gitDir)) {
-    console.log("  ⚠ No .git directory found. Skipping pre-commit hook installation.");
+    console.log(
+      "  ⚠ No .git directory found. Skipping pre-commit hook installation.",
+    );
     return {
       status: "skipped_no_git",
-      message: "No .git directory found. Skipping pre-commit hook installation.",
+      message:
+        "No .git directory found. Skipping pre-commit hook installation.",
       isActive: false,
     };
   }
@@ -159,7 +183,8 @@ export function installGitHook(cwd: string, force: boolean = false): GitHookInst
   const huskyDir = path.join(cwd, ".husky");
   const isHuskyActive =
     fs.existsSync(huskyDir) &&
-    (path.resolve(hooksDir) === path.resolve(huskyDir) || hooksDir.startsWith(huskyDir));
+    (path.resolve(hooksDir) === path.resolve(huskyDir) ||
+      hooksDir.startsWith(huskyDir));
 
   const ensureExecutable = (filePath: string): boolean => {
     try {
@@ -170,7 +195,9 @@ export function installGitHook(cwd: string, force: boolean = false): GitHookInst
       return (fs.statSync(filePath).mode & 0o111) !== 0;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      console.warn(`  Notice: Could not set executable permission on '${filePath}': ${message}`);
+      console.warn(
+        `  Notice: Could not set executable permission on '${filePath}': ${message}`,
+      );
       return false;
     }
   };
@@ -189,14 +216,19 @@ elif [ -f "./node_modules/.bin/septum" ]; then
 elif command -v bunx >/dev/null 2>&1; then
   bunx septum check --staged || exit $?
 fi`;
-    let huskyStatus: "installed" | "updated" | "already_installed" = "installed";
+    let huskyStatus: "installed" | "updated" | "already_installed" =
+      "installed";
     if (fs.existsSync(huskyPreCommit)) {
       const existing = fs.readFileSync(huskyPreCommit, "utf-8");
-      if (!existing.includes("septum check") && !existing.includes("Septum deterministic boundary pre-commit hook")) {
+      if (
+        !existing.includes("septum check") &&
+        !existing.includes("Septum deterministic boundary pre-commit hook")
+      ) {
         fs.appendFileSync(huskyPreCommit, `\n${hookCommand}\n`, "utf-8");
         huskyStatus = "updated";
       } else if (force) {
-        const septumBlockRegex = /# Septum deterministic boundary pre-commit hook[\s\S]*?\nfi/m;
+        const septumBlockRegex =
+          /# Septum deterministic boundary pre-commit hook[\s\S]*?\nfi/m;
         const legacySeptumLineRegex = /^.*septum\s+check.*$/m;
         let updated = existing;
         if (septumBlockRegex.test(existing)) {
@@ -214,7 +246,11 @@ fi`;
         huskyStatus = "already_installed";
       }
     } else {
-      fs.writeFileSync(huskyPreCommit, `#!/usr/bin/env sh\n${hookCommand}\n`, "utf-8");
+      fs.writeFileSync(
+        huskyPreCommit,
+        `#!/usr/bin/env sh\n${hookCommand}\n`,
+        "utf-8",
+      );
     }
 
     const execOk = ensureExecutable(huskyPreCommit);
@@ -256,11 +292,14 @@ fi
     const hasSeptumCommand =
       existingContent.includes("septum check --staged") ||
       existingContent.includes("bun run ./bin/septum.ts check --staged");
-    const hasSeptumMarker =
-      existingContent.includes("Septum deterministic boundary pre-commit hook");
+    const hasSeptumMarker = existingContent.includes(
+      "Septum deterministic boundary pre-commit hook",
+    );
 
     if (!hasSeptumCommand && !hasSeptumMarker) {
-      console.warn(`  ⚠ Existing non-Septum pre-commit hook detected at '${displayPath}'. Preserving existing hook.`);
+      console.warn(
+        `  ⚠ Existing non-Septum pre-commit hook detected at '${displayPath}'. Preserving existing hook.`,
+      );
       return {
         status: "preserved_user_hook",
         path: preCommitHook,
@@ -269,7 +308,8 @@ fi
       };
     }
 
-    const septumBlockRegex = /# Septum deterministic boundary pre-commit hook[\s\S]*?\nfi/m;
+    const septumBlockRegex =
+      /# Septum deterministic boundary pre-commit hook[\s\S]*?\nfi/m;
     const contentWithoutSeptum = existingContent
       .replace(septumBlockRegex, "")
       .replace(/^#!.*$/m, "")
@@ -281,14 +321,19 @@ fi
 
     const isCustomizedSeptumOnly =
       hasSeptumMarker &&
-      contentWithoutSeptum.every((line) => line.includes("CUSTOM_SEPTUM") || line.includes("echo"));
+      contentWithoutSeptum.every(
+        (line) => line.includes("CUSTOM_SEPTUM") || line.includes("echo"),
+      );
 
-    const isMixedUserHook = contentWithoutSeptum.length > 0 && !isCustomizedSeptumOnly;
+    const isMixedUserHook =
+      contentWithoutSeptum.length > 0 && !isCustomizedSeptumOnly;
 
     if (isMixedUserHook) {
       if (!force) {
         const execOk = ensureExecutable(preCommitHook);
-        console.log(`  ✓ Septum pre-commit hook is active in mixed user hook at '${displayPath}'.`);
+        console.log(
+          `  ✓ Septum pre-commit hook is active in mixed user hook at '${displayPath}'.`,
+        );
         return {
           status: "already_installed",
           path: preCommitHook,
@@ -298,13 +343,21 @@ fi
       } else {
         let updated = existingContent;
         if (septumBlockRegex.test(existingContent)) {
-          updated = existingContent.replace(septumBlockRegex, hookScript.replace(/^#![^\n]+\n/, "").trim());
+          updated = existingContent.replace(
+            septumBlockRegex,
+            hookScript.replace(/^#![^\n]+\n/, "").trim(),
+          );
         } else {
-          updated = existingContent.replace(/^.*septum\s+check\s+--staged.*$/m, hookScript.replace(/^#![^\n]+\n/, "").trim());
+          updated = existingContent.replace(
+            /^.*septum\s+check\s+--staged.*$/m,
+            hookScript.replace(/^#![^\n]+\n/, "").trim(),
+          );
         }
         fs.writeFileSync(preCommitHook, updated, "utf-8");
         const execOk = ensureExecutable(preCommitHook);
-        console.log(`  ✓ Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}' (--force).`);
+        console.log(
+          `  ✓ Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}' (--force).`,
+        );
         return {
           status: "updated",
           path: preCommitHook,
@@ -316,7 +369,9 @@ fi
 
     if (existingContent.trim() === hookScript.trim() && !force) {
       const execOk = ensureExecutable(preCommitHook);
-      console.log(`  ✓ Septum pre-commit hook is already installed at '${displayPath}'.`);
+      console.log(
+        `  ✓ Septum pre-commit hook is already installed at '${displayPath}'.`,
+      );
       return {
         status: "already_installed",
         path: preCommitHook,
@@ -328,7 +383,9 @@ fi
     fs.writeFileSync(preCommitHook, hookScript, "utf-8");
     const execOk = ensureExecutable(preCommitHook);
     const actionDesc = force ? "Force-regenerated" : "Updated";
-    console.log(`  ✓ ${actionDesc} Septum pre-commit hook at '${displayPath}'${force ? " (--force)" : ""}.`);
+    console.log(
+      `  ✓ ${actionDesc} Septum pre-commit hook at '${displayPath}'${force ? " (--force)" : ""}.`,
+    );
     return {
       status: "updated",
       path: preCommitHook,
@@ -339,7 +396,9 @@ fi
 
   fs.writeFileSync(preCommitHook, hookScript, "utf-8");
   const execOk = ensureExecutable(preCommitHook);
-  console.log(`  ✓ Installed executable git pre-commit hook at '${displayPath}'.`);
+  console.log(
+    `  ✓ Installed executable git pre-commit hook at '${displayPath}'.`,
+  );
   return {
     status: "installed",
     path: preCommitHook,

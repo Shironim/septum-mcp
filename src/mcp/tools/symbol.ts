@@ -1,14 +1,30 @@
-import { existsSync } from "node:fs";
+import {
+  buildScopedImportRelationships,
+  buildSymbolImpact,
+} from "../../core/resolver/dependency-analysis.ts";
 import { isAbsolute, join } from "node:path";
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import type { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
-import { SymbolLocator, type SymbolLocationResult } from "../../core/resolver/symbol-locator.ts";
+import {
+  SymbolLocator,
+  type SymbolLocationResult,
+} from "../../core/resolver/symbol-locator.ts";
 import { retrieveContext } from "../../core/retrieval/context.ts";
-import { findCandidateFiles, findRelatedTests } from "../../core/retrieval/related-tests.ts";
+import {
+  findCandidateFiles,
+  findRelatedTests,
+} from "../../core/retrieval/related-tests.ts";
 import { partitionResolutionWarnings } from "../../core/retrieval/resolution-warnings.ts";
-import { inspectSourceContext, readSourceSlice, selectSymbolContextMode } from "../../core/retrieval/source-context.ts";
-import { symbolWorkspace, withSymbolEvidence } from "../../core/retrieval/symbol-evidence.ts";
+import {
+  inspectSourceContext,
+  readSourceSlice,
+  selectSymbolContextMode,
+} from "../../core/retrieval/source-context.ts";
+import {
+  symbolWorkspace,
+  withSymbolEvidence,
+} from "../../core/retrieval/symbol-evidence.ts";
 import type { GetSymbolArgs, GetSymbolImpactArgs } from "../../types/index.ts";
 import {
   formatDeepContextAsText,
@@ -21,7 +37,7 @@ import type { LocateSymbolArgs, SymbolToolArgs } from "../schemas.ts";
 
 export type { LocateSymbolArgs, SymbolToolArgs };
 
-export interface LocateResultItem {
+interface LocateResultItem {
   name: string;
   kind: string;
   file_path: string;
@@ -31,10 +47,16 @@ export interface LocateResultItem {
   symbol_ref?: SymbolToolArgs["symbol_ref"];
 }
 
-function applySymbolFormat<T extends { content: Array<{ type: "text"; text: string }>; metadata?: unknown; structuredContent?: unknown }>(
+function applySymbolFormat<
+  T extends {
+    content: Array<{ type: "text"; text: string }>;
+    metadata?: unknown;
+    structuredContent?: unknown;
+  },
+>(
   result: T,
   format: "json" | "text" | undefined,
-  formatter: (payload: Record<string, any>) => string
+  formatter: (payload: Record<string, any>) => string,
 ): T {
   const effective = format ?? "text";
   if (effective === "json") return result;
@@ -42,7 +64,10 @@ function applySymbolFormat<T extends { content: Array<{ type: "text"; text: stri
     const payload = JSON.parse(result.content[0]!.text) as Record<string, any>;
     return {
       ...result,
-      content: [{ type: "text" as const, text: formatter(payload) }, ...result.content.slice(1)],
+      content: [
+        { type: "text" as const, text: formatter(payload) },
+        ...result.content.slice(1),
+      ],
       structuredContent: result.structuredContent ?? payload,
       metadata: result.metadata ?? {
         status: payload.status,
@@ -60,7 +85,7 @@ export async function handleSymbolTool(
   args: SymbolToolArgs,
   pipeline?: IngestionPipeline,
   workspaceRoot?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ) {
   const action = args.action || "locate";
   const format = args.format ?? "text";
@@ -75,28 +100,45 @@ export async function handleSymbolTool(
           message: "Choose a target with query, symbol or symbol_ref.",
         };
         return {
-          content: [{
-            type: "text" as const,
-            text: format === "json" ? JSON.stringify(err) : formatSourceContextAsText(err),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text:
+                format === "json"
+                  ? JSON.stringify(err)
+                  : formatSourceContextAsText(err),
+            },
+          ],
           structuredContent: err,
           metadata: err,
         };
       }
       if (mode === "deep") {
-        const res = await retrieveContext(repo, config, args, symbolWorkspace(repo, workspaceRoot || args.workspace_path), signal);
+        const res = await retrieveContext(
+          repo,
+          config,
+          args,
+          symbolWorkspace(repo, workspaceRoot || args.workspace_path),
+          signal,
+        );
         return applySymbolFormat(res, format, formatDeepContextAsText);
       }
       if (mode === "invalid_options") {
         const err = {
           status: "invalid_context_options",
-          message: "budget_bytes and continuation apply to deep TypeScript context. For bounded source use source_start_line and source_line_limit.",
+          message:
+            "budget_bytes and continuation apply to deep TypeScript context. For bounded source use source_start_line and source_line_limit.",
         };
         return {
-          content: [{
-            type: "text" as const,
-            text: format === "json" ? JSON.stringify(err) : formatSourceContextAsText(err),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text:
+                format === "json"
+                  ? JSON.stringify(err)
+                  : formatSourceContextAsText(err),
+            },
+          ],
           structuredContent: err,
           metadata: err,
         };
@@ -119,7 +161,7 @@ export async function handleSymbolTool(
           format,
           workspace_path: args.workspace_path,
         },
-        workspaceRoot
+        workspaceRoot,
       );
     }
 
@@ -137,7 +179,7 @@ export async function handleSymbolTool(
           format,
           workspace_path: args.workspace_path,
         },
-        workspaceRoot
+        workspaceRoot,
       );
     }
 
@@ -155,7 +197,7 @@ export async function handleSymbolTool(
           source_line_limit: args.source_line_limit,
           expected_content_hash: args.expected_content_hash,
         },
-        root
+        root,
       );
       const result = {
         content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -184,7 +226,7 @@ export async function handleSymbolTool(
           workspace_path: args.workspace_path,
         },
         pipeline,
-        workspaceRoot
+        workspaceRoot,
       );
   }
 }
@@ -193,27 +235,66 @@ export function handleGetSymbol(
   repo: SeptumRepository,
   config: ValidatedSeptumConfig,
   args: GetSymbolArgs,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ) {
   const root = symbolWorkspace(repo, workspaceRoot || args.workspace_path);
-  const res = withSymbolEvidence(repo, root, { operation: "inspect", requested: args.symbol_ref }, () => {
-    const payload = inspectSourceContext(repo, config, args, root);
-    return {
-      content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-    };
-  });
+  const res = withSymbolEvidence(
+    repo,
+    root,
+    { operation: "inspect", requested: args.symbol_ref },
+    () => {
+      const payload = inspectSourceContext(repo, config, args, root);
+      return {
+        content: [
+          { type: "text" as const, text: JSON.stringify(payload, null, 2) },
+        ],
+      };
+    },
+  );
   return applySymbolFormat(res, args.format, formatSourceContextAsText);
 }
 
-export function handleGetSymbolImpact(
+export async function handleGetSymbolImpact(
   repo: SeptumRepository,
   config: ValidatedSeptumConfig,
   args: GetSymbolImpactArgs,
-  workspaceRoot?: string
+  workspaceRoot?: string,
+  signal?: AbortSignal,
 ) {
   const root = symbolWorkspace(repo, workspaceRoot || args.workspace_path);
-  const res = withSymbolEvidence(repo, root, { operation: "impact", requested: args.symbol_ref },
-    () => inspectImpact(repo, config, args, root));
+  let relatedTestTarget:
+    | {
+        effectiveRoot: string | undefined;
+        resolvedSymbol: string;
+        targetFiles: string[];
+      }
+    | undefined;
+  const res = withSymbolEvidence(
+    repo,
+    root,
+    { operation: "impact", requested: args.symbol_ref },
+    () =>
+      inspectImpact(repo, config, args, root, (meta) => {
+        relatedTestTarget = meta;
+      }),
+  );
+  if (relatedTestTarget) {
+    const relatedTests = await findRelatedTests(
+      relatedTestTarget.effectiveRoot,
+      relatedTestTarget.resolvedSymbol,
+      relatedTestTarget.targetFiles,
+      repo,
+      signal,
+    );
+    if (relatedTests.length > 0) {
+      const payload = JSON.parse(res.content[0]!.text) as Record<
+        string,
+        unknown
+      >;
+      payload.related_tests = relatedTests;
+      res.content[0]!.text = JSON.stringify(payload);
+    }
+  }
   return applySymbolFormat(res, args.format, formatImpactAsText);
 }
 
@@ -221,12 +302,24 @@ function inspectImpact(
   repo: SeptumRepository,
   _config: ValidatedSeptumConfig,
   args: GetSymbolImpactArgs,
-  workspaceRoot?: string
+  workspaceRoot?: string,
+  onTarget?: (meta: {
+    effectiveRoot: string | undefined;
+    resolvedSymbol: string;
+    targetFiles: string[];
+  }) => void,
 ) {
-  const symbol = (args.symbol_ref?.name || args.symbol || (args as unknown as Record<string, unknown>).query || "").toString().trim();
+  const symbol = (
+    args.symbol_ref?.name ||
+    args.symbol ||
+    (args as unknown as Record<string, unknown>).query ||
+    ""
+  )
+    .toString()
+    .trim();
   if (!symbol) {
     throw new Error(
-      "Missing required argument: 'symbol' (e.g. 'OrderService::cancelOrder', 'OrderService', or 'cancelOrder')"
+      "Missing required argument: 'symbol' (e.g. 'OrderService::cancelOrder', 'OrderService', or 'cancelOrder')",
     );
   }
 
@@ -234,15 +327,18 @@ function inspectImpact(
     const file = repo.getFileByPath(args.symbol_ref.file_path);
     if (!file || file.content_hash !== args.symbol_ref.indexed_content_hash) {
       return {
-        content: [{
-          type: "text" as const,
-          text: JSON.stringify({
-            target_symbol: symbol,
-            status: "stale_reference",
-            found_in_index: false,
-            message: "Declaration reference is stale; locate the symbol again.",
-          }),
-        }],
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              target_symbol: symbol,
+              status: "stale_reference",
+              found_in_index: false,
+              message:
+                "Declaration reference is stale; locate the symbol again.",
+            }),
+          },
+        ],
       };
     }
   }
@@ -254,16 +350,27 @@ function inspectImpact(
   });
   if (candidates.length > 1) {
     return {
-      content: [{
-        type: "text" as const,
-        text: JSON.stringify({
-          status: "ambiguous",
-          target_symbol: symbol,
-          found_in_index: false,
-          candidates: candidates.map(c => ({ name: c.name, file_path: c.file_path, symbol_ref: c.symbol_ref })),
-          message: "Multiple declarations match; select a candidate with symbol_ref or narrow with file_path.",
-        }, null, 2),
-      }],
+      content: [
+        {
+          type: "text" as const,
+          text: JSON.stringify(
+            {
+              status: "ambiguous",
+              target_symbol: symbol,
+              found_in_index: false,
+              candidates: candidates.map((c) => ({
+                name: c.name,
+                file_path: c.file_path,
+                symbol_ref: c.symbol_ref,
+              })),
+              message:
+                "Multiple declarations match; select a candidate with symbol_ref or narrow with file_path.",
+            },
+            null,
+            2,
+          ),
+        },
+      ],
     };
   }
 
@@ -271,7 +378,9 @@ function inspectImpact(
   const resolvedSymbol = selectedCandidate?.name ?? symbol;
   let suggestions: string[] | undefined;
   if (!selectedCandidate && args.file_path) {
-    const normalizedPath = args.file_path.replace(/\\/g, "/").replace(/^\.\//, "");
+    const normalizedPath = args.file_path
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "");
     const file = repo.getFileByPath(normalizedPath);
     if (file) {
       const fileSymbols = repo.getSymbolsByFileId(file.id);
@@ -287,59 +396,88 @@ function inspectImpact(
     }
   }
 
-  const impact = repo.getSymbolImpact(resolvedSymbol, {
+  const impact = buildSymbolImpact(repo.dependencies, resolvedSymbol, {
     domain: args.domain,
     filePath: args.file_path || selectedCandidate?.file_path,
     reference: args.symbol_ref || selectedCandidate?.symbol_ref,
     workspaceRoot: workspaceRoot || args.workspace_path,
   });
 
-  const targetFiles = candidates.map(c => c.file_path);
+  const targetFiles = candidates.map((c) => c.file_path);
   const targetFileSet = new Set(targetFiles);
-  const relationships = targetFileSet.size > 0
-    ? repo.getScopedImportRelationships(workspaceRoot || args.workspace_path, {
-        targetCandidateFiles: targetFileSet,
-      })
-    : [];
-  const importDependents = relationships.filter(edge =>
-    edge.resolution.status === "resolved" &&
-    edge.resolution.targets.some(t => t.files.some(f => targetFileSet.has(f)))
+  const relationships =
+    targetFileSet.size > 0
+      ? buildScopedImportRelationships(
+          repo.dependencies,
+          workspaceRoot || args.workspace_path,
+          {
+            targetCandidateFiles: targetFileSet,
+          },
+        )
+      : [];
+  const importDependents = relationships.filter(
+    (edge) =>
+      edge.resolution.status === "resolved" &&
+      edge.resolution.targets.some((t) =>
+        t.files.some((f) => targetFileSet.has(f)),
+      ),
   );
   const warnings = partitionResolutionWarnings(relationships, targetFiles);
   const callSites = impact.inbound_callers.filter(
-    caller =>
+    (caller) =>
       caller.kind === "call" ||
       caller.kind === "instantiation" ||
       caller.kind === "heritage" ||
-      caller.kind === "jsx"
+      caller.kind === "jsx",
   );
   const firstResolution = importDependents[0]?.resolution;
-  const isTypeOnlyStmt = (stmt: string) => /^\s*(?:import|export)\s+type\b/.test(stmt);
+  const isTypeOnlyStmt = (stmt: string) =>
+    /^\s*(?:import|export)\s+type\b/.test(stmt);
   const fileDomainMap = new Map<string, string>();
   for (const c of impact.inbound_callers) {
     if (c.domain) fileDomainMap.set(c.file, c.domain);
   }
-  const runtimeImports: Array<{ file: string; line: number; domain?: string; statement: string }> = [];
-  const typeOnlyImports: Array<{ file: string; line: number; domain?: string; statement: string }> = [];
+  const runtimeImports: Array<{
+    file: string;
+    line: number;
+    domain?: string;
+    statement: string;
+  }> = [];
+  const typeOnlyImports: Array<{
+    file: string;
+    line: number;
+    domain?: string;
+    statement: string;
+  }> = [];
   for (const edge of importDependents) {
     const entry = {
       file: edge.source.file,
       line: edge.source.line,
-      ...(fileDomainMap.get(edge.source.file) ? { domain: fileDomainMap.get(edge.source.file) } : {}),
+      ...(fileDomainMap.get(edge.source.file)
+        ? { domain: fileDomainMap.get(edge.source.file) }
+        : {}),
       statement: edge.source.statement,
     };
     if (isTypeOnlyStmt(edge.source.statement)) typeOnlyImports.push(entry);
     else runtimeImports.push(entry);
   }
-  const compactImportDependents = importDependents.map(edge => ({
-    source: { file: edge.source.file, line: edge.source.line, statement: edge.source.statement },
+  const compactImportDependents = importDependents.map((edge) => ({
+    source: {
+      file: edge.source.file,
+      line: edge.source.line,
+      statement: edge.source.statement,
+    },
     target_domains: edge.target_domains,
     is_type_only: isTypeOnlyStmt(edge.source.statement),
-    resolution: { status: edge.resolution.status, reason: edge.resolution.reason, targets: edge.resolution.targets },
+    resolution: {
+      status: edge.resolution.status,
+      reason: edge.resolution.reason,
+      targets: edge.resolution.targets,
+    },
   }));
 
   const effectiveRoot = workspaceRoot || args.workspace_path;
-  const relatedTests = findRelatedTests(effectiveRoot, resolvedSymbol, targetFiles, repo);
+  onTarget?.({ effectiveRoot, resolvedSymbol, targetFiles });
 
   const payload = {
     ...impact,
@@ -351,23 +489,33 @@ function inspectImpact(
     },
     symbol_ref: selectedCandidate?.symbol_ref,
     ...(suggestions ? { suggestions } : {}),
-    ...(relatedTests.length > 0 ? { related_tests: relatedTests } : {}),
     coverage: "partial",
     inbound_callers_complete: false,
     call_sites: callSites,
     runtime_imports: runtimeImports,
     type_only_imports: typeOnlyImports,
     risk_scope: "advisory; incomplete static consumer evidence",
-    relationship_limits: "Imports do not prove executed calls; runtime dispatch and unindexed callers are omitted.",
-    ...(firstResolution ? { resolution_metadata: { resolver_revision: firstResolution.resolver_revision, config_revision: firstResolution.config_revision } } : {}),
+    relationship_limits:
+      "Imports do not prove executed calls; runtime dispatch and unindexed callers are omitted.",
+    ...(firstResolution
+      ? {
+          resolution_metadata: {
+            resolver_revision: firstResolution.resolver_revision,
+            config_revision: firstResolution.config_revision,
+          },
+        }
+      : {}),
     import_dependents: compactImportDependents,
     resolution_warnings: warnings.relevant.slice(0, 25),
-    ...(warnings.relevant.length > 25 ? { resolution_warnings_omitted: warnings.relevant.length - 25 } : {}),
+    ...(warnings.relevant.length > 25
+      ? { resolution_warnings_omitted: warnings.relevant.length - 25 }
+      : {}),
     workspace_resolution_diagnostics: {
       count: warnings.workspace.length,
       returned_details: 0,
       omitted_details: warnings.workspace.length,
-      reason: "Resolved unrelated workspace imports omitted; unresolved/stale items stay in resolution_warnings.",
+      reason:
+        "Resolved unrelated workspace imports omitted; unresolved/stale items stay in resolution_warnings.",
     },
     diagnostic_accounting: {
       total: warnings.relevant.length + warnings.workspace.length,
@@ -386,16 +534,20 @@ export async function handleLocateSymbol(
   config: ValidatedSeptumConfig,
   args: Partial<LocateSymbolArgs>,
   pipeline?: IngestionPipeline,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ) {
-  const query = (args.query || args.symbol || args.symbol_ref?.name || "").toString().trim();
+  const query = (args.query || args.symbol || args.symbol_ref?.name || "")
+    .toString()
+    .trim();
   const root = symbolWorkspace(repo, workspaceRoot || args.workspace_path);
   const diagnostics: string[] = [];
   const limit = args.limit ?? 10;
 
   if (!query || query === "*") {
     if (args.file_path) {
-      const normalizedPath = args.file_path.replace(/\\/g, "/").replace(/^\.\//, "");
+      const normalizedPath = args.file_path
+        .replace(/\\/g, "/")
+        .replace(/^\.\//, "");
       const file = repo.getFileByPath(normalizedPath);
       const allSymbols = file ? repo.getSymbolsByFileId(file.id) : [];
       const sliced = allSymbols.slice(0, limit).map((s) => ({
@@ -423,18 +575,29 @@ export async function handleLocateSymbol(
         candidates: sliced,
         total_candidates: allSymbols.length,
         omitted_candidates: Math.max(0, allSymbols.length - sliced.length),
-        summary: sliced.length > 0
-          ? `[FOUND] Listed ${sliced.length} of ${allSymbols.length} declarations in ${normalizedPath}.`
-          : `[NOT FOUND] No indexed declarations found in '${normalizedPath}'.`,
+        summary:
+          sliced.length > 0
+            ? `[FOUND] Listed ${sliced.length} of ${allSymbols.length} declarations in ${normalizedPath}.`
+            : `[NOT FOUND] No indexed declarations found in '${normalizedPath}'.`,
       };
-      const res = withSymbolEvidence(repo, root, { operation: "locate", requested: args.symbol_ref, diagnostics }, () => ({
-        content: [{ type: "text" as const, text: JSON.stringify(filePayload, null, 2) }],
-        metadata: filePayload,
-      }));
+      const res = withSymbolEvidence(
+        repo,
+        root,
+        { operation: "locate", requested: args.symbol_ref, diagnostics },
+        () => ({
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(filePayload, null, 2),
+            },
+          ],
+          metadata: filePayload,
+        }),
+      );
       return applySymbolFormat(res, args.format, formatLocateAsText);
     }
     throw new Error(
-      "Missing required argument: 'query' (e.g. 'OrderController::calculateTotal' or error log snippet)"
+      "Missing required argument: 'query' (e.g. 'OrderController::calculateTotal' or error log snippet)",
     );
   }
 
@@ -453,29 +616,52 @@ export async function handleLocateSymbol(
         message: `Workspace '${root}' is not yet indexed in the Septum catalog.`,
         suggested_action: {
           tool: "septum_map",
-          params: { action: "register", name: "core", root: "src", ingest_now: true },
+          params: {
+            action: "register",
+            name: "core",
+            root: "src",
+            ingest_now: true,
+          },
         },
         agent_guidance:
-          "Call 'septum_map(action: \"register\", name: \"core\", root: \"src\", ingest_now: true)' to register and index this codebase, or run 'septum init' in the workspace terminal.",
+          'Call \'septum_map(action: "register", name: "core", root: "src", ingest_now: true)\' to register and index this codebase, or run \'septum init\' in the workspace terminal.',
       };
 
-      const res = withSymbolEvidence(repo, root, { operation: "locate", requested: args.symbol_ref, diagnostics }, () => ({
-        content: [{ type: "text" as const, text: JSON.stringify(diagnostic, null, 2) }],
-        metadata: diagnostic,
-      }));
+      const res = withSymbolEvidence(
+        repo,
+        root,
+        { operation: "locate", requested: args.symbol_ref, diagnostics },
+        () => ({
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(diagnostic, null, 2),
+            },
+          ],
+          metadata: diagnostic,
+        }),
+      );
       return applySymbolFormat(res, args.format, formatLocateAsText);
     }
   }
 
   const locator = new SymbolLocator(repo);
-  let result: SymbolLocationResult = locator.locate(query, args.domain, { filePath: args.file_path, reference: args.symbol_ref });
+  let result: SymbolLocationResult = locator.locate(query, args.domain, {
+    filePath: args.file_path,
+    reference: args.symbol_ref,
+  });
 
   if (result.found && result.file_path && pipeline) {
-    const fullPath = isAbsolute(result.file_path) ? result.file_path : join(root, result.file_path);
+    const fullPath = isAbsolute(result.file_path)
+      ? result.file_path
+      : join(root, result.file_path);
     try {
       const reindexed = await pipeline.ingestFile(fullPath, config);
       if (reindexed) {
-        result = locator.locate(query, args.domain, { filePath: args.file_path, reference: args.symbol_ref });
+        result = locator.locate(query, args.domain, {
+          filePath: args.file_path,
+          reference: args.symbol_ref,
+        });
       }
     } catch {
       diagnostics.push("target_index_refresh_failed");
@@ -484,7 +670,11 @@ export async function handleLocateSymbol(
 
   if (!result.found && pipeline) {
     try {
-      const cleanTerm = query.replace(/[^a-zA-Z0-9_]/g, " ").trim().split(/\s+/)[0] || "";
+      const cleanTerm =
+        query
+          .replace(/[^a-zA-Z0-9_]/g, " ")
+          .trim()
+          .split(/\s+/)[0] || "";
       if (cleanTerm.length >= 3) {
         const candidateFiles = await findCandidateFiles(root, cleanTerm);
         let anyReindexed = false;
@@ -493,7 +683,10 @@ export async function handleLocateSymbol(
           if (reindexed) anyReindexed = true;
         }
         if (anyReindexed) {
-          result = locator.locate(query, args.domain, { filePath: args.file_path, reference: args.symbol_ref });
+          result = locator.locate(query, args.domain, {
+            filePath: args.file_path,
+            reference: args.symbol_ref,
+          });
         }
       }
     } catch {
@@ -504,67 +697,119 @@ export async function handleLocateSymbol(
   const exactLineCount = result.exact_symbol
     ? result.exact_symbol.line_end - result.exact_symbol.line_start + 1
     : 0;
-  const complexitySmell = exactLineCount > 300
-    ? {
-        is_high_complexity: true,
-        threshold: 300,
-        total_lines: exactLineCount,
-        warning: `Symbol '${result.exact_symbol?.name}' spans ${exactLineCount} lines (exceeds 300-line threshold). Candidate for decomposition/refactoring.`,
-      }
-    : undefined;
+  const complexitySmell =
+    exactLineCount > 300
+      ? {
+          is_high_complexity: true,
+          threshold: 300,
+          total_lines: exactLineCount,
+          warning: `Symbol '${result.exact_symbol?.name}' spans ${exactLineCount} lines (exceeds 300-line threshold). Candidate for decomposition/refactoring.`,
+        }
+      : undefined;
 
   const suggestions = (result.suggestions || []).slice(0, limit);
-  let summary = result.status === "ambiguous"
-    ? `[AMBIGUOUS] Multiple declarations match '${query}'; select a candidate with symbol_ref or file_path.`
-    : result.status === "stale_reference"
-    ? `[STALE REFERENCE] Locate '${query}' again before using its indexed coordinates.`
-    : result.found
-    ? `[FOUND] ${result.exact_symbol?.name || query} in ${result.file_path} (lines ${result.exact_symbol?.line_start}-${result.exact_symbol?.line_end})`
-    : `[NOT FOUND] Symbol '${query}' not found. ${suggestions.length > 0 ? `Top suggestions: ${suggestions.map((s) => s.name).slice(0, 3).join(", ")}` : "No close suggestions."}`;
+  let summary =
+    result.status === "ambiguous"
+      ? `[AMBIGUOUS] Multiple declarations match '${query}'; select a candidate with symbol_ref or file_path.`
+      : result.status === "stale_reference"
+        ? `[STALE REFERENCE] Locate '${query}' again before using its indexed coordinates.`
+        : result.found
+          ? `[FOUND] ${result.exact_symbol?.name || query} in ${result.file_path} (lines ${result.exact_symbol?.line_start}-${result.exact_symbol?.line_end})`
+          : `[NOT FOUND] Symbol '${query}' not found. ${
+              suggestions.length > 0
+                ? `Top suggestions: ${suggestions
+                    .map((s) => s.name)
+                    .slice(0, 3)
+                    .join(", ")}`
+                : "No close suggestions."
+            }`;
 
   if (complexitySmell) {
     summary += ` | ⚠️ High-Complexity Smell: spans ${exactLineCount} lines (> 300L)`;
+  }
+
+  let impactSummary:
+    | {
+        total_dependents: number;
+        affected_files_count: number;
+        risk_level: string;
+      }
+    | undefined;
+  if (
+    result.found &&
+    result.exact_symbol &&
+    result.file_path &&
+    repo.dependencies
+  ) {
+    try {
+      const impact = buildSymbolImpact(
+        repo.dependencies,
+        result.exact_symbol.name,
+        {
+          domain: args.domain,
+          filePath: result.file_path,
+          reference: result.symbol_ref,
+          workspaceRoot: root,
+        },
+      );
+      if (impact.found_in_index) {
+        impactSummary = {
+          total_dependents: impact.impact_summary.total_dependents,
+          affected_files_count: impact.impact_summary.affected_files_count,
+          risk_level: impact.impact_summary.risk_level,
+        };
+      }
+    } catch {
+      // Non-fatal: omit impact_summary when dependency store is unavailable.
+    }
   }
 
   const allCandidates = result.candidates || [];
   const boundedCandidates = allCandidates.slice(0, limit);
   const items: LocateResultItem[] =
     result.found && result.exact_symbol && result.file_path
-      ? [{
-          name: result.exact_symbol.name,
-          kind: result.exact_symbol.kind,
-          file_path: result.file_path,
-          start_line: result.exact_symbol.start_line ?? result.exact_symbol.line_start,
-          end_line: result.exact_symbol.end_line ?? result.exact_symbol.line_end,
-          match_type: "exact",
-          ...(result.symbol_ref ? { symbol_ref: result.symbol_ref } : {}),
-        }]
+      ? [
+          {
+            name: result.exact_symbol.name,
+            kind: result.exact_symbol.kind,
+            file_path: result.file_path,
+            start_line:
+              result.exact_symbol.start_line ?? result.exact_symbol.line_start,
+            end_line:
+              result.exact_symbol.end_line ?? result.exact_symbol.line_end,
+            match_type: "exact",
+            ...(result.symbol_ref ? { symbol_ref: result.symbol_ref } : {}),
+          },
+        ]
       : boundedCandidates.length > 0
-      ? boundedCandidates.map((c) => ({
-          name: c.name,
-          kind: c.symbol_ref?.kind ?? "symbol",
-          file_path: c.file_path,
-          start_line: c.symbol_ref?.start_line ?? 0,
-          end_line: c.symbol_ref?.end_line ?? 0,
-          match_type: "candidate" as const,
-          ...(c.symbol_ref ? { symbol_ref: c.symbol_ref } : {}),
-        }))
-      : suggestions.length > 0
-      ? suggestions.map((s) => ({
-          name: s.name,
-          kind: s.kind,
-          file_path: s.file_path ?? result.file_path ?? "",
-          start_line: s.start_line ?? s.line_start,
-          end_line: s.end_line ?? s.line_end,
-          match_type: "suggestion" as const,
-        }))
-      : [];
+        ? boundedCandidates.map((c) => ({
+            name: c.name,
+            kind: c.symbol_ref?.kind ?? "symbol",
+            file_path: c.file_path,
+            start_line: c.symbol_ref?.start_line ?? 0,
+            end_line: c.symbol_ref?.end_line ?? 0,
+            match_type: "candidate" as const,
+            ...(c.symbol_ref ? { symbol_ref: c.symbol_ref } : {}),
+          }))
+        : suggestions.length > 0
+          ? suggestions.map((s) => ({
+              name: s.name,
+              kind: s.kind,
+              file_path: s.file_path ?? result.file_path ?? "",
+              start_line: s.start_line ?? s.line_start,
+              end_line: s.end_line ?? s.line_end,
+              match_type: "suggestion" as const,
+            }))
+          : [];
   const payload = {
     status: result.status ?? (result.found ? "success" : "not_found"),
     items,
     candidates: result.candidates ? boundedCandidates : undefined,
     ...(allCandidates.length > boundedCandidates.length
-      ? { total_candidates: allCandidates.length, omitted_candidates: allCandidates.length - boundedCandidates.length }
+      ? {
+          total_candidates: allCandidates.length,
+          omitted_candidates: allCandidates.length - boundedCandidates.length,
+        }
       : {}),
     symbol_ref: result.symbol_ref,
     visibility_semantics: "legacy_normalized",
@@ -576,7 +821,9 @@ export async function handleLocateSymbol(
       ? {
           name: result.exact_symbol.name,
           kind: result.exact_symbol.kind,
-          ...(result.symbol_ref ? {} : { signature: result.exact_symbol.signature }),
+          ...(result.symbol_ref
+            ? {}
+            : { signature: result.exact_symbol.signature }),
           visibility: result.exact_symbol.visibility,
           line_start: result.exact_symbol.line_start,
           line_end: result.exact_symbol.line_end,
@@ -586,15 +833,26 @@ export async function handleLocateSymbol(
         }
       : null,
     complexity_smell: complexitySmell,
+    ...(impactSummary ? { impact_summary: impactSummary } : {}),
     sibling_methods: result.sibling_methods || [],
+    ...(result.suggested_file_paths?.length
+      ? { suggested_file_paths: result.suggested_file_paths }
+      : {}),
     suggestions,
     summary,
     message: result.message || summary,
   };
 
-  const res = withSymbolEvidence(repo, root, { operation: "locate", requested: args.symbol_ref, diagnostics }, () => ({
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-    metadata: payload,
-  }));
+  const res = withSymbolEvidence(
+    repo,
+    root,
+    { operation: "locate", requested: args.symbol_ref, diagnostics },
+    () => ({
+      content: [
+        { type: "text" as const, text: JSON.stringify(payload, null, 2) },
+      ],
+      metadata: payload,
+    }),
+  );
   return applySymbolFormat(res, args.format, formatLocateAsText);
 }

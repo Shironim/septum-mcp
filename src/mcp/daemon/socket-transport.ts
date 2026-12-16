@@ -1,7 +1,13 @@
 import type { Socket } from "node:net";
 import { StringDecoder } from "node:string_decoder";
-import type { Transport, TransportSendOptions } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  Transport,
+  TransportSendOptions,
+} from "@modelcontextprotocol/sdk/shared/transport.js";
+import {
+  JSONRPCMessageSchema,
+  type JSONRPCMessage,
+} from "@modelcontextprotocol/sdk/types.js";
 
 /**
  * MCP SDK Transport backed by a Unix Domain Socket (NDJSON line framing).
@@ -18,13 +24,17 @@ export class SocketServerTransport implements Transport {
 
   constructor(
     private readonly socket: Socket,
-    initialBuffer: string | Buffer = ""
+    initialBuffer: string | Buffer = "",
   ) {
-    this.buffer = typeof initialBuffer === "string" ? initialBuffer : this.decoder.write(initialBuffer);
+    this.buffer =
+      typeof initialBuffer === "string"
+        ? initialBuffer
+        : this.decoder.write(initialBuffer);
   }
 
   private readonly handleData = (chunk: Buffer | string) => {
-    this.buffer += typeof chunk === "string" ? chunk : this.decoder.write(chunk);
+    this.buffer +=
+      typeof chunk === "string" ? chunk : this.decoder.write(chunk);
     this.drainBuffer();
   };
 
@@ -79,7 +89,10 @@ export class SocketServerTransport implements Transport {
     }
   }
 
-  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+  async send(
+    message: JSONRPCMessage,
+    _options?: TransportSendOptions,
+  ): Promise<void> {
     if (this.closed || this.socket.destroyed || !this.socket.writable) return;
     const payload = `${JSON.stringify(message)}\n`;
     await new Promise<void>((resolve, reject) => {

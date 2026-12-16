@@ -1,4 +1,4 @@
-export const USE_SEPTUM_SKILL_TEMPLATE = `---
+export const SEPTUM_MAP_SKILL_TEMPLATE = `---
 name: use-septum
 description: >-
   Use when navigating backend or supported TS/JS framework codebases, locating declarations, inspecting consumers/imports, tracing static entrypoints, or checking domain boundaries with Septum MCP. Inspect coverage and freshness before planning edits.
@@ -15,13 +15,14 @@ Analysis tools default to \`format: "text"\`; pass \`format: "json"\` when struc
 | Need | Tool & action | Key signals |
 | --- | --- | --- |
 | Navigate workspace/domains/files | \`septum_map\` (\`catalog\`, \`detail_level: "compact"\`) | \`submodules\` (>25 files), \`dependencies\`, \`entrypoints\`, \`health\`, \`next\` |
+| Audit architecture & roadmap | \`septum_map\` (\`audit_architecture\`, \`include_risk_signals?\`) | Pattern score, \`layer_policy\`, DIP compliance, cohesion/stability, refactoring phases |
 | Register domain, sync, or label folder | \`septum_map\` (\`register\` / \`sync\` / \`classify\`) | Recorded policy, \`policy_owner\`, folder label, sync result |
 | Locate a declaration | \`septum_symbol\` (\`locate\`) | Coordinates, \`symbol_ref\`, ranked suggestions, freshness |
-| Follow TS references & contracts | \`septum_symbol\` (\`context\`, deep) | Hop-ordered (\`0 → 1 → 2\`) source/contracts, diagnostics, \`continuation\` |
+| Follow TS references & contracts | \`septum_symbol\` (\`context\`, deep, \`target_mode?\`) | Hop-ordered (\`0 → 1 → 2\`) source/contracts, diagnostics, \`continuation\` |
 | Read bounded source or signature | \`septum_symbol\` (\`context\` source / \`read_slice\`) | Source/signature slice, \`STALE_SOURCE\`, \`next_start_line\` |
 | Inspect potential consumers | \`septum_symbol\` (\`impact\`) | \`call_sites\`, \`runtime_imports\`, \`type_only_imports\`, \`inbound_callers_complete\` |
 | Trace route/handler/job/CLI/event | \`septum_slice\` | \`exact\` catalog match (\`METHOD target\`), parent-attributed chain, Slice UI |
-| Check proposed/existing boundaries | \`septum_boundary\` | \`approved\` / \`rejected\` / \`unknown\`, violations, baseline diffs, recovery hints |
+| Check proposed/existing boundaries | \`septum_boundary\` (\`enforcement?\`) | \`approved\` / \`rejected\` / \`unknown\`, violations, baseline diffs, recovery hints |
 | Open Architecture UI | \`septum_app\` | Launches \`ui://septum/app.html\` panel |
 
 ## Context selection
@@ -52,5 +53,3 @@ Deep context supports indexed \`.ts\`, \`.tsx\`, \`.mts\`, and \`.cts\` declarat
 
 Report the operation and observed result without promising token savings, speed, complete caller discovery, or universal language coverage.
 `;
-
-export const SEPTUM_MAP_SKILL_TEMPLATE = USE_SEPTUM_SKILL_TEMPLATE;

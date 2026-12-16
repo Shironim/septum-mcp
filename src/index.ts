@@ -14,12 +14,31 @@ export * from "./mcp/workspace-manager.ts";
 export * from "./cli/index.ts";
 export * from "./engine.ts";
 
-import { runCLI } from "./cli/index.ts";
-if (import.meta.main) {
-  runCLI(process.argv, {
+import { runCLI, type CliHandlers } from "./cli/index.ts";
+
+export function createCliHandlers(): CliHandlers {
+  return {
     serve: async () => {
       const { runMCPServer } = await import("./mcp/server.ts");
       await runMCPServer();
     },
-  });
+    daemonWorker: async () => {
+      const { runSeptumDaemonServer } =
+        await import("./mcp/daemon/daemon-server.ts");
+      await runSeptumDaemonServer();
+    },
+    daemonStatus: async () => {
+      const { getSeptumDaemonStatus } =
+        await import("./mcp/daemon/daemon-proxy.ts");
+      return getSeptumDaemonStatus();
+    },
+    daemonStop: async () => {
+      const { stopSeptumDaemon } = await import("./mcp/daemon/daemon-proxy.ts");
+      return stopSeptumDaemon();
+    },
+  };
+}
+
+if (import.meta.main) {
+  void runCLI(process.argv, createCliHandlers());
 }

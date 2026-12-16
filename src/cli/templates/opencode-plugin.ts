@@ -3,7 +3,8 @@
  * Adapts `ctx.tool.hook("execute.before")` to `septum hook pre-write --opencode`
  * (exit 2 + stderr reason, empty stdout).
  */
-export const SEPTUM_OPENCODE_PLUGIN_MARKER = "// septum-managed: opencode boundary guard";
+export const SEPTUM_OPENCODE_PLUGIN_MARKER =
+  "// septum-managed: opencode boundary guard";
 
 export const SEPTUM_OPENCODE_PLUGIN = `${SEPTUM_OPENCODE_PLUGIN_MARKER}
 import { spawnSync } from "node:child_process";

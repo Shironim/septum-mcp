@@ -1,7 +1,15 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { SEPTUM_VERSION } from "../../core/runtime/version-check.ts";
+import { getAnalysisFingerprint } from "../../core/parser/implementation-fingerprint.ts";
 
 export interface SeptumDaemonPaths {
   dir: string;
@@ -13,7 +21,9 @@ export interface SeptumDaemonPaths {
 
 const MAX_DAEMON_LOG_BYTES = 5 * 1024 * 1024;
 
-export function getSeptumDaemonPaths(env: NodeJS.ProcessEnv = process.env): SeptumDaemonPaths {
+export function getSeptumDaemonPaths(
+  env: NodeJS.ProcessEnv = process.env,
+): SeptumDaemonPaths {
   const customDir = env.SEPTUM_DAEMON_DIR?.trim();
   const dir = customDir
     ? resolve(customDir)
@@ -43,19 +53,24 @@ export function ensureSeptumDaemonDir(paths: SeptumDaemonPaths): void {
   }
 }
 
-export function computeSeptumBuildHash(env: NodeJS.ProcessEnv = process.env): string {
+export function computeSeptumBuildHash(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   const override = env.SEPTUM_DAEMON_BUILD_HASH?.trim();
   if (override) return override;
+  const fingerprint = getAnalysisFingerprint().slice(0, 19);
   try {
     const entry = process.argv[1] || import.meta.path;
     const st = statSync(entry);
-    return `${SEPTUM_VERSION}:${Math.trunc(st.mtimeMs)}:${st.size}`;
+    return `${SEPTUM_VERSION}:${Math.trunc(st.mtimeMs)}:${st.size}:${fingerprint}`;
   } catch {
-    return `${SEPTUM_VERSION}:dev`;
+    return `${SEPTUM_VERSION}:dev:${fingerprint}`;
   }
 }
 
-export function resolveSeptumDaemonIdleMs(env: NodeJS.ProcessEnv = process.env): number {
+export function resolveSeptumDaemonIdleMs(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
   const raw = env.SEPTUM_DAEMON_IDLE_MS?.trim();
   if (raw) {
     const parsed = Number.parseInt(raw, 10);
@@ -67,7 +82,7 @@ export function resolveSeptumDaemonIdleMs(env: NodeJS.ProcessEnv = process.env):
 export function appendSeptumDaemonLog(
   paths: SeptumDaemonPaths,
   event: string,
-  fields: Record<string, unknown> = {}
+  fields: Record<string, unknown> = {},
 ): void {
   try {
     ensureSeptumDaemonDir(paths);
@@ -87,7 +102,10 @@ export function appendSeptumDaemonLog(
       event,
       ...fields,
     });
-    appendFileSync(paths.logPath, `${line}\n`, { encoding: "utf8", mode: 0o600 });
+    appendFileSync(paths.logPath, `${line}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // Telemetry logging must never crash daemon or proxy.
   }

@@ -22,20 +22,48 @@ interface WorkspaceViewState {
 }
 
 const DEFAULT_WORKSPACE_KEY = "__default__";
-const ToggleAuxPaneResultSchema = z.object({ isError: z.boolean().optional() }).passthrough();
+const ToggleAuxPaneResultSchema = z
+  .object({ isError: z.boolean().optional() })
+  .passthrough();
 
-const TAB_PRESETS: Record<TabKind, ReadonlyArray<{ label: string; prompt: string }>> = {
+const TAB_PRESETS: Record<
+  TabKind,
+  ReadonlyArray<{ label: string; prompt: string }>
+> = {
   map: [
-    { label: "Explain architecture", prompt: "Explain the architecture and responsibilities of these domains." },
-    { label: "Audit domain coupling", prompt: "Audit cross-domain dependencies and highlight tight coupling or risky edges." },
+    {
+      label: "Explain architecture",
+      prompt: "Explain the architecture and responsibilities of these domains.",
+    },
+    {
+      label: "Audit domain coupling",
+      prompt:
+        "Audit cross-domain dependencies and highlight tight coupling or risky edges.",
+    },
   ],
   slice: [
-    { label: "Trace execution flow", prompt: "Trace and explain the step-by-step execution flow of this slice." },
-    { label: "Check bugs / validation", prompt: "Inspect this execution chain for potential bugs, missing validation, or boundary issues." },
+    {
+      label: "Trace execution flow",
+      prompt:
+        "Trace and explain the step-by-step execution flow of this slice.",
+    },
+    {
+      label: "Check bugs / validation",
+      prompt:
+        "Inspect this execution chain for potential bugs, missing validation, or boundary issues.",
+    },
   ],
   boundary: [
-    { label: "Fix violations", prompt: "Propose and apply clean fixes for these boundary violations without breaking domain rules." },
-    { label: "Explain forbidden rules", prompt: "Explain why these imports violate domain policies and what the intended alternative is." },
+    {
+      label: "Fix violations",
+      prompt:
+        "Propose and apply clean fixes for these boundary violations without breaking domain rules.",
+    },
+    {
+      label: "Explain forbidden rules",
+      prompt:
+        "Explain why these imports violate domain policies and what the intended alternative is.",
+    },
   ],
 };
 
@@ -58,7 +86,10 @@ let statusMessage = "";
 let loading = false;
 let hostToolRunning = false;
 let aiActionInFlight = false;
-const aiActionQueue: Array<{ mode: "context" | "message"; explicitPrompt?: string }> = [];
+const aiActionQueue: Array<{
+  mode: "context" | "message";
+  explicitPrompt?: string;
+}> = [];
 
 function isBusy(): boolean {
   return loading || hostToolRunning || aiActionInFlight;
@@ -114,7 +145,10 @@ function registerWorkspace(root?: string): void {
   if (!knownWorkspaces.includes(trimmed)) {
     knownWorkspaces.push(trimmed);
   }
-  if (knownWorkspaces.length === 1 && workspaceStates.has(DEFAULT_WORKSPACE_KEY)) {
+  if (
+    knownWorkspaces.length === 1 &&
+    workspaceStates.has(DEFAULT_WORKSPACE_KEY)
+  ) {
     const fallback = workspaceStates.get(DEFAULT_WORKSPACE_KEY)!;
     const target = getWorkspaceState(trimmed);
     target.map ??= fallback.map;
@@ -146,9 +180,18 @@ function setStatus(msg: string) {
 
 function detectPayloadKind(data: AnyRecord): TabKind | null {
   if (!data || typeof data !== "object") return null;
-  if (data.schema === "navigation/v1" || Array.isArray(data.domains) || Array.isArray(data.files)) return "map";
+  if (
+    data.schema === "navigation/v1" ||
+    Array.isArray(data.domains) ||
+    Array.isArray(data.files)
+  )
+    return "map";
   if ("entrypoint" in data || Array.isArray(data.chain)) return "slice";
-  if ("scope" in data && ("total_violations" in data || "violations" in data || "status" in data)) return "boundary";
+  if (
+    "scope" in data &&
+    ("total_violations" in data || "violations" in data || "status" in data)
+  )
+    return "boundary";
   return null;
 }
 
@@ -156,7 +199,9 @@ function ingestToolResult(result: AnyRecord, explicitWorkspace?: string) {
   lastError = null;
   let data: AnyRecord | null = (result?.structuredContent as AnyRecord) ?? null;
   if (!data && Array.isArray(result?.content)) {
-    const textBlock = result.content.find((c: AnyRecord) => c?.type === "text" && typeof c.text === "string");
+    const textBlock = result.content.find(
+      (c: AnyRecord) => c?.type === "text" && typeof c.text === "string",
+    );
     if (textBlock) {
       try {
         data = JSON.parse(textBlock.text);
@@ -178,7 +223,7 @@ function ingestToolResult(result: AnyRecord, explicitWorkspace?: string) {
   const resolvedRoot =
     typeof data.workspace_root === "string" && data.workspace_root.trim()
       ? data.workspace_root.trim()
-      : explicitWorkspace ?? pendingWorkspaceRoot ?? activeWorkspace;
+      : (explicitWorkspace ?? pendingWorkspaceRoot ?? activeWorkspace);
   if (resolvedRoot) {
     registerWorkspace(resolvedRoot);
   }
@@ -187,7 +232,11 @@ function ingestToolResult(result: AnyRecord, explicitWorkspace?: string) {
   const kind = detectPayloadKind(data);
   const wsState = getWorkspaceState(resolvedRoot ?? activeWorkspace);
   if (kind === "map") {
-    if (Array.isArray(data.files) && data.files.length > 0 && !Array.isArray(data.domains)) {
+    if (
+      Array.isArray(data.files) &&
+      data.files.length > 0 &&
+      !Array.isArray(data.domains)
+    ) {
       wsState.domainDetail = data;
     } else {
       wsState.map = data;
@@ -213,7 +262,9 @@ function ingestToolResult(result: AnyRecord, explicitWorkspace?: string) {
 
 function toFileUri(filePath: string): string {
   const norm = filePath.replace(/\\/g, "/");
-  return norm.startsWith("/") ? `file://${encodeURI(norm)}` : `file:///${encodeURI(norm)}`;
+  return norm.startsWith("/")
+    ? `file://${encodeURI(norm)}`
+    : `file:///${encodeURI(norm)}`;
 }
 
 async function openFileInPane(relOrAbsPath: string) {
@@ -228,7 +279,7 @@ async function openFileInPane(relOrAbsPath: string) {
         method: "com.google.antigravity/toggle-aux-pane",
         params: { tabType: "fileView", uri: toFileUri(fullPath) },
       },
-      ToggleAuxPaneResultSchema
+      ToggleAuxPaneResultSchema,
     );
     if (res?.isError) {
       setStatus(`Cannot open side pane for ${relOrAbsPath} on this surface.`);
@@ -236,7 +287,9 @@ async function openFileInPane(relOrAbsPath: string) {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes("-32601")) {
-      setStatus(`Side pane navigation is unavailable in this host (${relOrAbsPath}).`);
+      setStatus(
+        `Side pane navigation is unavailable in this host (${relOrAbsPath}).`,
+      );
     } else {
       setStatus(`Open file failed: ${msg}`);
     }
@@ -263,7 +316,10 @@ function clearSelection(tab: TabKind, wsState: WorkspaceViewState): void {
   else wsState.selectedViolations.clear();
 }
 
-function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string | null {
+function buildCompactContext(
+  tab: TabKind,
+  wsState: WorkspaceViewState,
+): string | null {
   const lines: string[] = [];
   if (activeWorkspace) lines.push(`Workspace: ${activeWorkspace}`);
 
@@ -271,12 +327,15 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
     const d = wsState.map;
     const allDomains: AnyRecord[] = d.domains ?? [];
     const selected = wsState.selectedDomains;
-    const focusedDomains = selected.size > 0
-      ? allDomains.filter((dom) => selected.has(String(dom.name)))
-      : allDomains;
+    const focusedDomains =
+      selected.size > 0
+        ? allDomains.filter((dom) => selected.has(String(dom.name)))
+        : allDomains;
 
     const health = d.health ?? {};
-    lines.push(`# Septum Architecture (index=${health.index ?? d.status ?? "unknown"}, coverage=${health.coverage ?? "unknown"}, unresolved=${health.unresolved_imports ?? 0})`);
+    lines.push(
+      `# Septum Architecture (index=${health.index ?? d.status ?? "unknown"}, coverage=${health.coverage ?? "unknown"}, unresolved=${health.unresolved_imports ?? 0})`,
+    );
 
     if (wsState.domainDetail) {
       const dd = wsState.domainDetail;
@@ -285,20 +344,32 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
       for (const f of files.slice(0, 30)) {
         lines.push(`- ${f.path}${f.archetype ? ` [${f.archetype}]` : ""}`);
       }
-      if (files.length > 30) lines.push(`- ... +${files.length - 30} more files`);
+      if (files.length > 30)
+        lines.push(`- ... +${files.length - 30} more files`);
     }
 
     if (focusedDomains.length > 0) {
-      lines.push(`\n## Domains (${selected.size > 0 ? `${focusedDomains.length} selected` : focusedDomains.length})`);
+      lines.push(
+        `\n## Domains (${selected.size > 0 ? `${focusedDomains.length} selected` : focusedDomains.length})`,
+      );
       for (const dom of focusedDomains) {
-        const allow = dom.allowed_dependencies?.length ? ` allow=[${dom.allowed_dependencies.join(",")}]` : "";
-        const forbid = dom.forbidden_dependencies?.length ? ` forbid=[${dom.forbidden_dependencies.join(",")}]` : "";
-        lines.push(`- ${dom.name} (${dom.root}, ${dom.file_count ?? 0} files)${allow}${forbid}`);
+        const allow = dom.allowed_dependencies?.length
+          ? ` allow=[${dom.allowed_dependencies.join(",")}]`
+          : "";
+        const forbid = dom.forbidden_dependencies?.length
+          ? ` forbid=[${dom.forbidden_dependencies.join(",")}]`
+          : "";
+        lines.push(
+          `- ${dom.name} (${dom.root}, ${dom.file_count ?? 0} files)${allow}${forbid}`,
+        );
       }
     }
 
-    const deps: AnyRecord[] = (d.dependencies ?? []).filter((dep: AnyRecord) =>
-      selected.size === 0 || selected.has(String(dep.from)) || selected.has(String(dep.to))
+    const deps: AnyRecord[] = (d.dependencies ?? []).filter(
+      (dep: AnyRecord) =>
+        selected.size === 0 ||
+        selected.has(String(dep.from)) ||
+        selected.has(String(dep.to)),
     );
     if (deps.length > 0) {
       lines.push(`\n## Dependencies (${deps.length})`);
@@ -321,18 +392,27 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
     const s = wsState.slice;
     const ep = s.entrypoint;
     const chain: AnyRecord[] = s.chain ?? [];
-    lines.push(`# Septum Slice: ${s.query ?? "entrypoint"} [status=${s.status ?? "unknown"}, confidence=${s.confidence ?? "-"}, style=${s.architecture_style ?? "-"}]`);
+    lines.push(
+      `# Septum Slice: ${s.query ?? "entrypoint"} [status=${s.status ?? "unknown"}, confidence=${s.confidence ?? "-"}, style=${s.architecture_style ?? "-"}]`,
+    );
     if (ep) {
-      lines.push(`Entrypoint: [${ep.method}] ${ep.uri} -> ${ep.controller}::${ep.action} (${ep.file}:${ep.line})`);
+      lines.push(
+        `Entrypoint: [${ep.method}] ${ep.uri} -> ${ep.controller}::${ep.action} (${ep.file}:${ep.line})`,
+      );
     }
     const selected = wsState.selectedSliceNodes;
-    const nodes = selected.size > 0
-      ? chain.filter((n, idx) => selected.has(sliceNodeKey(n, idx)))
-      : chain;
+    const nodes =
+      selected.size > 0
+        ? chain.filter((n, idx) => selected.has(sliceNodeKey(n, idx)))
+        : chain;
     if (nodes.length > 0) {
-      lines.push(`\n## Execution Chain (${selected.size > 0 ? `${nodes.length} selected` : nodes.length})`);
+      lines.push(
+        `\n## Execution Chain (${selected.size > 0 ? `${nodes.length} selected` : nodes.length})`,
+      );
       for (const n of nodes.slice(0, 20)) {
-        lines.push(`- [${n.stage}] ${n.symbol}${n.file ? ` @ ${n.file}:${n.line ?? ""}` : ""}${n.description ? ` — ${n.description}` : ""}`);
+        lines.push(
+          `- [${n.stage}] ${n.symbol}${n.file ? ` @ ${n.file}:${n.line ?? ""}` : ""}${n.description ? ` — ${n.description}` : ""}`,
+        );
       }
     } else if (s.message) {
       lines.push(s.message);
@@ -344,14 +424,21 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
     const b = wsState.boundary;
     const violations: AnyRecord[] = b.violations ?? [];
     const selected = wsState.selectedViolations;
-    const focused = selected.size > 0
-      ? violations.filter((v, idx) => selected.has(violationKey(v, idx)))
-      : violations;
-    lines.push(`# Septum Boundary Audit [verdict=${b.status}, scope=${b.scope ?? "-"}, violations=${b.total_violations ?? violations.length}, cycles=${b.circular_dependencies_count ?? 0}]`);
+    const focused =
+      selected.size > 0
+        ? violations.filter((v, idx) => selected.has(violationKey(v, idx)))
+        : violations;
+    lines.push(
+      `# Septum Boundary Audit [verdict=${b.status}, scope=${b.scope ?? "-"}, violations=${b.total_violations ?? violations.length}, cycles=${b.circular_dependencies_count ?? 0}]`,
+    );
     if (focused.length > 0) {
-      lines.push(`\n## Violations (${selected.size > 0 ? `${focused.length} selected` : focused.length})`);
+      lines.push(
+        `\n## Violations (${selected.size > 0 ? `${focused.length} selected` : focused.length})`,
+      );
       for (const v of focused.slice(0, 20)) {
-        lines.push(`- [${v.rule ?? "violation"}] ${v.source_domain} -> ${v.target_domain} @ ${v.file ?? "?"}:${v.line ?? "?"} (${v.message ?? v.target ?? ""})`);
+        lines.push(
+          `- [${v.rule ?? "violation"}] ${v.source_domain} -> ${v.target_domain} @ ${v.file ?? "?"}:${v.line ?? "?"} (${v.message ?? v.target ?? ""})`,
+        );
       }
     } else if (b.message) {
       lines.push(b.message);
@@ -362,16 +449,30 @@ function buildCompactContext(tab: TabKind, wsState: WorkspaceViewState): string 
   return null;
 }
 
-async function sendAiAction(mode: "context" | "message", explicitPrompt?: string) {
+async function sendAiAction(
+  mode: "context" | "message",
+  explicitPrompt?: string,
+) {
   if (isBusy()) {
-    const queuedPrompt = explicitPrompt ?? (mode === "message" && promptDraft.trim() ? promptDraft.trim() : undefined);
+    const queuedPrompt =
+      explicitPrompt ??
+      (mode === "message" && promptDraft.trim()
+        ? promptDraft.trim()
+        : undefined);
     if (!explicitPrompt && mode === "message" && promptDraft.trim()) {
       promptDraft = "";
-      const inp = document.getElementById("ai-prompt-input") as HTMLInputElement | null;
+      const inp = document.getElementById(
+        "ai-prompt-input",
+      ) as HTMLInputElement | null;
       if (inp) inp.value = "";
     }
-    aiActionQueue.push({ mode, ...(queuedPrompt !== undefined ? { explicitPrompt: queuedPrompt } : {}) });
-    setStatus(`Queued AI request (${aiActionQueue.length} pending) — will send automatically when current process finishes.`);
+    aiActionQueue.push({
+      mode,
+      ...(queuedPrompt !== undefined ? { explicitPrompt: queuedPrompt } : {}),
+    });
+    setStatus(
+      `Queued AI request (${aiActionQueue.length} pending) — will send automatically when current process finishes.`,
+    );
     return;
   }
 
@@ -384,25 +485,41 @@ async function sendAiAction(mode: "context" | "message", explicitPrompt?: string
   try {
     if (mode === "context") {
       if (!caps?.updateModelContext) return;
-      await app.updateModelContext({ content: [{ type: "text", text: context }] });
+      await app.updateModelContext({
+        content: [{ type: "text", text: context }],
+      });
       const selCount = getSelectionCount(currentTab, wsState);
-      setStatus(selCount > 0 ? `Attached ${selCount} selected item(s) to chat context.` : `Attached ${currentTab} context to chat.`);
+      setStatus(
+        selCount > 0
+          ? `Attached ${selCount} selected item(s) to chat context.`
+          : `Attached ${currentTab} context to chat.`,
+      );
       return;
     }
 
-    const instruction = (explicitPrompt ?? promptDraft).trim() || DEFAULT_ASK_PROMPT[currentTab];
+    const instruction =
+      (explicitPrompt ?? promptDraft).trim() || DEFAULT_ASK_PROMPT[currentTab];
     const messageText = `${instruction}\n\n${context}`;
     if (caps?.message) {
-      await app.sendMessage({ role: "user", content: [{ type: "text", text: messageText }] });
+      await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: messageText }],
+      });
       if (!explicitPrompt && promptDraft.trim()) {
         promptDraft = "";
-        const inp = document.getElementById("ai-prompt-input") as HTMLInputElement | null;
+        const inp = document.getElementById(
+          "ai-prompt-input",
+        ) as HTMLInputElement | null;
         if (inp) inp.value = "";
       }
       setStatus("Sent instruction + Septum context to conversation.");
     } else if (caps?.updateModelContext) {
-      await app.updateModelContext({ content: [{ type: "text", text: messageText }] });
-      setStatus("Host does not support direct messages; attached to model context instead.");
+      await app.updateModelContext({
+        content: [{ type: "text", text: messageText }],
+      });
+      setStatus(
+        "Host does not support direct messages; attached to model context instead.",
+      );
     }
   } catch (err: unknown) {
     setStatus(err instanceof Error ? err.message : String(err));
@@ -439,7 +556,10 @@ async function inspectDomain(domainName: string) {
   }
 }
 
-async function runSliceQuery(queryText: string, targetWorkspace = activeWorkspace) {
+async function runSliceQuery(
+  queryText: string,
+  targetWorkspace = activeWorkspace,
+) {
   const trimmed = queryText.trim();
   if (!trimmed) return;
   const caps = app.getHostCapabilities();
@@ -546,16 +666,24 @@ function renderCoverageNotice(d: AnyRecord): string {
 
   const actions: string[] = [];
   if (syncNeeded || indexIncomplete) {
-    actions.push("Run <code>septum sync</code> to refresh stale or incomplete index state.");
+    actions.push(
+      "Run <code>septum sync</code> to refresh stale or incomplete index state.",
+    );
   }
   if (skipped > 0) {
-    actions.push(`${skipped} file(s) skipped — register missing directories with <code>septum_map(action="register")</code> or review <code>ignore_patterns</code>.`);
+    actions.push(
+      `${skipped} file(s) skipped — register missing directories with <code>septum_map(action="register")</code> or review <code>ignore_patterns</code>.`,
+    );
   }
   if (unresolved > 0) {
-    actions.push(`${unresolved} unresolved import(s) — verify path aliases / <code>tsconfig.json</code> or missing packages.`);
+    actions.push(
+      `${unresolved} unresolved import(s) — verify path aliases / <code>tsconfig.json</code> or missing packages.`,
+    );
   }
   if (actions.length === 0) {
-    actions.push("Check <code>septum://apps</code> or run <code>septum sync</code> to inspect coverage details.");
+    actions.push(
+      "Check <code>septum://apps</code> or run <code>septum sync</code> to inspect coverage details.",
+    );
   }
 
   return `
@@ -601,7 +729,7 @@ function renderMap(wsState: WorkspaceViewState, canCallTools: boolean): string {
                <div class="row clickable" data-file="${esc(f.path)}">
                  <code>${esc(f.path)}</code>
                  <span class="badge">${esc(f.archetype ?? "file")}</span>
-               </div>`
+               </div>`,
                )
                .join("")}
            </div>`
@@ -645,7 +773,7 @@ function renderMap(wsState: WorkspaceViewState, canCallTools: boolean): string {
                <div class="row">
                  <span><code>${esc(dep.from)}</code> &rarr; <code>${esc(dep.to)}</code></span>
                  <span class="badge">${esc(dep.count ?? 1)}</span>
-               </div>`
+               </div>`,
                )
                .join("")}
            </div>`
@@ -662,7 +790,7 @@ function renderMap(wsState: WorkspaceViewState, canCallTools: boolean): string {
                <div class="row clickable" data-file="${esc(ep.file)}">
                  <span><span class="badge">${esc(ep.method)}</span> <code>${esc(ep.target)}</code></span>
                  <span class="muted">${esc(ep.file)}</span>
-               </div>`
+               </div>`,
                )
                .join("")}
            </div>`
@@ -671,7 +799,10 @@ function renderMap(wsState: WorkspaceViewState, canCallTools: boolean): string {
   `;
 }
 
-function renderSlice(wsState: WorkspaceViewState, canCallTools: boolean): string {
+function renderSlice(
+  wsState: WorkspaceViewState,
+  canCallTools: boolean,
+): string {
   const s = wsState.slice;
   const queryBar = canCallTools
     ? `<form id="slice-query-form" class="prompt-form" style="margin-bottom:10px">
@@ -733,7 +864,12 @@ function renderBoundary(wsState: WorkspaceViewState): string {
     return `<div class="empty">Run <code>septum_boundary</code> or click Refresh to audit domain boundaries.</div>`;
   }
   const violations: AnyRecord[] = b.violations ?? [];
-  const statusClass = b.status === "approved" ? "ok" : b.status === "rejected" ? "danger" : "warn";
+  const statusClass =
+    b.status === "approved"
+      ? "ok"
+      : b.status === "rejected"
+        ? "danger"
+        : "warn";
   return `
     <div class="stats">
       <div class="stat"><span class="label">Verdict</span><span class="val ${statusClass}">${esc(b.status)}</span></div>
@@ -777,7 +913,7 @@ function renderWorkspaceBadge(): string {
       ${knownWorkspaces
         .map(
           (ws) =>
-            `<option value="${esc(ws)}" ${ws === activeWorkspace ? "selected" : ""}>${esc(shortWorkspaceLabel(ws))}</option>`
+            `<option value="${esc(ws)}" ${ws === activeWorkspace ? "selected" : ""}>${esc(shortWorkspaceLabel(ws))}</option>`,
         )
         .join("")}
     </select>`;
@@ -788,7 +924,11 @@ function renderWorkspaceBadge(): string {
   return "";
 }
 
-function renderAiBar(wsState: WorkspaceViewState, canMessage: boolean, canUpdateCtx: boolean): string {
+function renderAiBar(
+  wsState: WorkspaceViewState,
+  canMessage: boolean,
+  canUpdateCtx: boolean,
+): string {
   if (!canMessage && !canUpdateCtx) return "";
   const selCount = getSelectionCount(currentTab, wsState);
   const presets = TAB_PRESETS[currentTab];
@@ -798,7 +938,10 @@ function renderAiBar(wsState: WorkspaceViewState, canMessage: boolean, canUpdate
         <span class="muted">${selCount > 0 ? `${selCount} selected` : `All ${currentTab}`}</span>
         ${selCount > 0 ? `<button type="button" class="mini-btn" id="btn-clear-sel">Clear</button>` : ""}
         ${presets
-          .map((p, i) => `<button type="button" class="chip" data-preset="${i}">${esc(p.label)}</button>`)
+          .map(
+            (p, i) =>
+              `<button type="button" class="chip" data-preset="${i}">${esc(p.label)}</button>`,
+          )
           .join("")}
       </div>
       <form id="ai-prompt-form" class="prompt-form">
@@ -854,7 +997,11 @@ function render() {
       const next = btn.dataset.tab as TabKind;
       currentTab = next;
       const curState = getWorkspaceState(activeWorkspace);
-      if ((next === "boundary" || next === "map") && !curState[next] && canCallTools) {
+      if (
+        (next === "boundary" || next === "map") &&
+        !curState[next] &&
+        canCallTools
+      ) {
         void refreshActiveTab(activeWorkspace);
       } else {
         render();
@@ -862,12 +1009,18 @@ function render() {
     };
   });
 
-  const wsSelect = document.getElementById("workspace-select") as HTMLSelectElement | null;
+  const wsSelect = document.getElementById(
+    "workspace-select",
+  ) as HTMLSelectElement | null;
   if (wsSelect) {
     wsSelect.onchange = () => {
       activeWorkspace = wsSelect.value;
       const nextState = getWorkspaceState(activeWorkspace);
-      if ((currentTab === "map" || currentTab === "boundary") && !nextState[currentTab] && canCallTools) {
+      if (
+        (currentTab === "map" || currentTab === "boundary") &&
+        !nextState[currentTab] &&
+        canCallTools
+      ) {
         void refreshActiveTab(activeWorkspace);
       } else {
         render();
@@ -897,12 +1050,14 @@ function render() {
     };
   });
 
-  root.querySelectorAll<HTMLButtonElement>("[data-inspect-domain]").forEach((btn) => {
-    btn.onclick = () => {
-      const dom = btn.dataset.inspectDomain;
-      if (dom) void inspectDomain(dom);
-    };
-  });
+  root
+    .querySelectorAll<HTMLButtonElement>("[data-inspect-domain]")
+    .forEach((btn) => {
+      btn.onclick = () => {
+        const dom = btn.dataset.inspectDomain;
+        if (dom) void inspectDomain(dom);
+      };
+    });
   document.getElementById("btn-close-domain")?.addEventListener("click", () => {
     wsState.domainDetail = null;
     render();
@@ -915,18 +1070,24 @@ function render() {
     };
   });
 
-  const sliceInput = document.getElementById("slice-query-input") as HTMLInputElement | null;
+  const sliceInput = document.getElementById(
+    "slice-query-input",
+  ) as HTMLInputElement | null;
   if (sliceInput) {
     sliceInput.oninput = () => {
       wsState.sliceQuery = sliceInput.value;
     };
   }
-  document.getElementById("slice-query-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void runSliceQuery(wsState.sliceQuery, activeWorkspace);
-  });
+  document
+    .getElementById("slice-query-form")
+    ?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void runSliceQuery(wsState.sliceQuery, activeWorkspace);
+    });
 
-  const promptInput = document.getElementById("ai-prompt-input") as HTMLInputElement | null;
+  const promptInput = document.getElementById(
+    "ai-prompt-input",
+  ) as HTMLInputElement | null;
   if (promptInput) {
     promptInput.oninput = () => {
       promptDraft = promptInput.value;
@@ -947,19 +1108,28 @@ function render() {
     clearSelection(currentTab, wsState);
     render();
   });
-  document.getElementById("btn-refresh")?.addEventListener("click", () => void refreshActiveTab(activeWorkspace));
-  document.getElementById("btn-attach")?.addEventListener("click", () => void sendAiAction("context"));
+  document
+    .getElementById("btn-refresh")
+    ?.addEventListener("click", () => void refreshActiveTab(activeWorkspace));
+  document
+    .getElementById("btn-attach")
+    ?.addEventListener("click", () => void sendAiAction("context"));
   document.getElementById("btn-fix-coverage")?.addEventListener("click", () => {
-    const prompt = wsState.map?.status === "NOT_INDEXED"
-      ? "Initialize or register Septum domains for this workspace so architecture coverage becomes complete."
-      : "Inspect the partial index coverage diagnostics (skipped/unsupported files, unresolved imports, or dirty state) and guide or apply the appropriate fix.";
+    const prompt =
+      wsState.map?.status === "NOT_INDEXED"
+        ? "Initialize or register Septum domains for this workspace so architecture coverage becomes complete."
+        : "Inspect the partial index coverage diagnostics (skipped/unsupported files, unresolved imports, or dirty state) and guide or apply the appropriate fix.";
     void sendAiAction("message", prompt);
   });
 }
 
 app.ontoolinput = ({ arguments: args }: AnyRecord) => {
   hostToolRunning = true;
-  if (args && typeof args.workspace_path === "string" && args.workspace_path.trim()) {
+  if (
+    args &&
+    typeof args.workspace_path === "string" &&
+    args.workspace_path.trim()
+  ) {
     pendingWorkspaceRoot = args.workspace_path.trim();
   }
   setStatus("Running Septum analysis...");

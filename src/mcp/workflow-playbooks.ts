@@ -23,7 +23,8 @@ function userTextMessage(description: string, lines: string[]) {
 const PLAYBOOKS = [
   {
     name: "open-apps",
-    description: "Open the Septum Architecture UI and report workspace coverage or partial-index gaps with next steps.",
+    description:
+      "Open the Septum Architecture UI and report workspace coverage or partial-index gaps with next steps.",
     arguments: [
       {
         name: "workspace_path",
@@ -33,27 +34,35 @@ const PLAYBOOKS = [
     ],
     render(args: Record<string, string | undefined>) {
       const workspacePath = normalizeTrimmedArg(args.workspace_path);
-      const appArgs = JSON.stringify(workspacePath ? { workspace_path: workspacePath } : {});
+      const appArgs = JSON.stringify(
+        workspacePath ? { workspace_path: workspacePath } : {},
+      );
       const mapArgs = JSON.stringify({
         action: "catalog",
         detail_level: "compact",
         ...(workspacePath ? { workspace_path: workspacePath } : {}),
       });
-      const appsUri = workspacePath ? `septum://apps?workspace=${encodeURIComponent(workspacePath)}` : "septum://apps";
+      const appsUri = workspacePath
+        ? `septum://apps?workspace=${encodeURIComponent(workspacePath)}`
+        : "septum://apps";
       const workspaceHint = workspacePath
         ? ""
         : " If the server runs globally without client roots, include `workspace_path` with the active workspace root (and `?workspace=<path>` when reading `septum://apps`).";
-      return userTextMessage("Open Septum Architecture UI and inspect workspace coverage.", [
-        "Open the Septum Architecture UI and inspect workspace coverage:",
-        `1. Call \`septum_app\` with \`${appArgs}\` to open the Septum Architecture UI panel in the side pane.${workspaceHint}`,
-        `2. Inspect the returned topology and index health (or call \`septum_map\` with \`${mapArgs}\`). Check \`status\` and \`health\`, including \`coverage\`, \`unresolved_imports\` and \`incomplete_imports\`. Read \`${appsUri}\` for partial-file samples when supported.`,
-        "3. If `status` is `NOT_INDEXED` or `coverage` is `partial`, list the uncovered files or conditions and give concrete next steps (`septum init`, `septum sync`, `septum_map(action='register')`, or `ignore_patterns` / alias fixes).",
-      ]);
+      return userTextMessage(
+        "Open Septum Architecture UI and inspect workspace coverage.",
+        [
+          "Open the Septum Architecture UI and inspect workspace coverage:",
+          `1. Call \`septum_app\` with \`${appArgs}\` to open the Septum Architecture UI panel in the side pane.${workspaceHint}`,
+          `2. Inspect the returned topology and index health (or call \`septum_map\` with \`${mapArgs}\`). Check \`status\` and \`health\`, including \`coverage\`, \`unresolved_imports\` and \`incomplete_imports\`. Read \`${appsUri}\` for partial-file samples when supported.`,
+          "3. If `status` is `NOT_INDEXED` or `coverage` is `partial`, list the uncovered files or conditions and give concrete next steps (`septum init`, `septum sync`, `septum_map(action='register')`, or `ignore_patterns` / alias fixes).",
+        ],
+      );
     },
   },
   {
     name: "audit-coupling",
-    description: "Find circular dependencies, forbidden imports, and high-coupling domains, ranked by remediation priority.",
+    description:
+      "Find circular dependencies, forbidden imports, and high-coupling domains, ranked by remediation priority.",
     arguments: [
       {
         name: "domain",
@@ -69,10 +78,22 @@ const PLAYBOOKS = [
     render(args: Record<string, string | undefined>) {
       const domain = normalizeTrimmedArg(args.domain);
       const workspacePath = normalizeTrimmedArg(args.workspace_path);
-      const target = { ...(domain && { domain }), ...(workspacePath && { workspace_path: workspacePath }) };
-      const mapArgs = JSON.stringify({ action: "catalog", detail_level: "compact", ...target });
-      const boundaryArgs = JSON.stringify({ scope: domain ? "domain" : "all", ...target });
-      const workspaceHint = workspacePath ? "" : " Include `workspace_path` with the active workspace root if the server runs globally.";
+      const target = {
+        ...(domain && { domain }),
+        ...(workspacePath && { workspace_path: workspacePath }),
+      };
+      const mapArgs = JSON.stringify({
+        action: "catalog",
+        detail_level: "compact",
+        ...target,
+      });
+      const boundaryArgs = JSON.stringify({
+        scope: domain ? "domain" : "all",
+        ...target,
+      });
+      const workspaceHint = workspacePath
+        ? ""
+        : " Include `workspace_path` with the active workspace root if the server runs globally.";
       return userTextMessage("Prioritized coupling and boundary audit.", [
         "Audit the codebase for coupling, circular dependencies, and boundary violations:",
         `1. Call \`septum_map\` with \`${mapArgs}\` to inspect domain sizes, cross-domain import counts, and unresolved imports.${workspaceHint}`,
@@ -83,7 +104,8 @@ const PLAYBOOKS = [
   },
   {
     name: "check-staged",
-    description: "Check staged git changes for domain boundary and circular dependency violations before committing.",
+    description:
+      "Check staged git changes for domain boundary and circular dependency violations before committing.",
     arguments: [
       {
         name: "workspace_path",
@@ -97,22 +119,29 @@ const PLAYBOOKS = [
         scope: "staged",
         ...(workspacePath ? { workspace_path: workspacePath } : {}),
       });
-      const workspaceHint = workspacePath ? "" : " Include `workspace_path` with the active workspace root if the server runs globally.";
-      return userTextMessage("Check staged git changes against domain boundaries.", [
-        "Verify staged git changes before committing:",
-        `1. Call \`septum_boundary\` with \`${boundaryArgs}\`.${workspaceHint}`,
-        "2. If `status` is `rejected`, list each violation with `file:line`, `rule`, and import direction, then propose concrete refactors to satisfy the boundary.",
-        "3. If `status` is `approved`, confirm staged changes introduce no boundary or circular-dependency violations (and note any partial-coverage caveats).",
-      ]);
+      const workspaceHint = workspacePath
+        ? ""
+        : " Include `workspace_path` with the active workspace root if the server runs globally.";
+      return userTextMessage(
+        "Check staged git changes against domain boundaries.",
+        [
+          "Verify staged git changes before committing:",
+          `1. Call \`septum_boundary\` with \`${boundaryArgs}\`.${workspaceHint}`,
+          "2. If `status` is `rejected`, list each violation with `file:line`, `rule`, and import direction, then propose concrete refactors to satisfy the boundary.",
+          "3. If `status` is `approved`, confirm staged changes introduce no boundary or circular-dependency violations (and note any partial-coverage caveats).",
+        ],
+      );
     },
   },
   {
     name: "plan-refactor",
-    description: "Map blast radius and domain rules before moving or splitting a module or symbol.",
+    description:
+      "Map blast radius and domain rules before moving or splitting a module or symbol.",
     arguments: [
       {
         name: "target",
-        description: "Optional target symbol name or file path to refactor (uses active conversation context if omitted).",
+        description:
+          "Optional target symbol name or file path to refactor (uses active conversation context if omitted).",
         required: false,
       },
       {
@@ -124,8 +153,12 @@ const PLAYBOOKS = [
     render(args: Record<string, string | undefined>) {
       const target = normalizeTrimmedArg(args.target);
       const workspacePath = normalizeTrimmedArg(args.workspace_path);
-      const wsPart = workspacePath ? `, workspace_path: ${JSON.stringify(workspacePath)}` : "";
-      const workspaceHint = workspacePath ? "" : " Include `workspace_path` with the active workspace root if the server runs globally.";
+      const wsPart = workspacePath
+        ? `, workspace_path: ${JSON.stringify(workspacePath)}`
+        : "";
+      const workspaceHint = workspacePath
+        ? ""
+        : " Include `workspace_path` with the active workspace root if the server runs globally.";
       const targetStep = target
         ? `1. Call \`septum_symbol\` with \`{ action: "impact", query: ${JSON.stringify(target)}${wsPart} }\` to map static callers and import dependents.${workspaceHint}`
         : `1. Identify the target symbol or file from conversation context (ask the user if unclear), then call \`septum_symbol\` with \`{ action: "impact", query: "<target>"${wsPart} }\`.${workspaceHint}`;
@@ -144,11 +177,13 @@ const PLAYBOOKS = [
   },
   {
     name: "trace-feature",
-    description: "Trace an HTTP, GraphQL, job, or CLI entrypoint through handlers, services, and repositories.",
+    description:
+      "Trace an HTTP, GraphQL, job, or CLI entrypoint through handlers, services, and repositories.",
     arguments: [
       {
         name: "query",
-        description: "Optional route URI, controller action, or CLI command (discovers entrypoints via septum_map if omitted).",
+        description:
+          "Optional route URI, controller action, or CLI command (discovers entrypoints via septum_map if omitted).",
         required: false,
       },
       {
@@ -164,8 +199,14 @@ const PLAYBOOKS = [
       const sliceArgs = query
         ? JSON.stringify({ query, max_depth: 5, ...wsArgs })
         : null;
-      const mapArgs = JSON.stringify({ action: "catalog", detail_level: "compact", ...wsArgs });
-      const workspaceHint = workspacePath ? "" : " Include `workspace_path` with the active workspace root if the server runs globally.";
+      const mapArgs = JSON.stringify({
+        action: "catalog",
+        detail_level: "compact",
+        ...wsArgs,
+      });
+      const workspaceHint = workspacePath
+        ? ""
+        : " Include `workspace_path` with the active workspace root if the server runs globally.";
       return userTextMessage("Trace feature execution slice.", [
         "Trace the end-to-end static execution flow of the feature:",
         sliceArgs
@@ -177,14 +218,24 @@ const PLAYBOOKS = [
   },
 ] as const;
 
-export const SEPTUM_PROMPTS = PLAYBOOKS.map(({ name, description, arguments: args }) => ({ name, description, arguments: args }));
+const SEPTUM_PROMPTS = PLAYBOOKS.map(
+  ({ name, description, arguments: args }) => ({
+    name,
+    description,
+    arguments: args,
+  }),
+);
 
 export function listSeptumPrompts() {
   return { prompts: [...SEPTUM_PROMPTS] };
 }
 
-export function getSeptumPrompt(name: string, args: Record<string, string | undefined> = {}) {
-  const playbook = PLAYBOOKS.find(entry => entry.name === name);
-  if (!playbook) throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: '${name}'`);
+export function getSeptumPrompt(
+  name: string,
+  args: Record<string, string | undefined> = {},
+) {
+  const playbook = PLAYBOOKS.find((entry) => entry.name === name);
+  if (!playbook)
+    throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: '${name}'`);
   return playbook.render(args);
 }

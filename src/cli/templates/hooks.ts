@@ -1,14 +1,15 @@
 // Antigravity runs hook commands with cwd = directory containing hooks.json (.agents/), hence the relative path.
 export const SEPTUM_HOOKS_CONFIG = {
   "septum-boundary-guard": {
-    "PreToolUse": [
+    PreToolUse: [
       {
-        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|Write|Edit|MultiEdit|NotebookEdit",
-        "hooks": [
+        matcher:
+          "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|Write|Edit|MultiEdit|NotebookEdit",
+        hooks: [
           {
-            "type": "command",
-            "command": "./hooks/septum-pre-write.sh",
-            "timeout": 10,
+            type: "command",
+            command: "./hooks/septum-pre-write.sh",
+            timeout: 10,
           },
         ],
       },
@@ -97,4 +98,3 @@ echo "$!" > "$LOCK_DIR/pid" 2>/dev/null || true
 
 exit 0
 `;
-

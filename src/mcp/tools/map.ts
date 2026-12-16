@@ -1,14 +1,26 @@
+import { buildImportRelationships } from "../../core/resolver/dependency-analysis.ts";
+import { auditWorkspaceArchitecture } from "../../core/architecture/audit-architecture.ts";
 import { registerDomainPolicy } from "../../core/config/domain-registration.ts";
 import { classifyWorkspaceFolder } from "../../core/config/folder-classification.ts";
 import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
-import { buildNavigation, NAVIGATION_SCHEMA } from "../../core/discovery/navigation.ts";
+import {
+  buildNavigation,
+  NAVIGATION_SCHEMA,
+} from "../../core/discovery/navigation.ts";
 import { IngestionPipeline } from "../../core/ingestion/pipeline.ts";
-import { SemanticSliceExtractorRegistry } from "../../core/parser/extractors/registry.ts";
+import { SemanticSliceExtractorRegistry } from "../../core/slice/registry.ts";
 import { getParserCapabilities } from "../../core/parser/language-capabilities.ts";
-import { getCachedRuntimeVersion, type RuntimeVersionMeta } from "../../core/runtime/version-check.ts";
+import {
+  getCachedRuntimeVersion,
+  type RuntimeVersionMeta,
+} from "../../core/runtime/version-check.ts";
 import { formatMapAsText } from "../formatters/compact-text.ts";
-import type { GetDomainCatalogArgs, MapToolArgs, RegisterDomainArgs } from "../schemas.ts";
+import type {
+  GetDomainCatalogArgs,
+  MapToolArgs,
+  RegisterDomainArgs,
+} from "../schemas.ts";
 
 export type { GetDomainCatalogArgs, MapToolArgs, RegisterDomainArgs };
 
@@ -18,19 +30,35 @@ export async function handleMapTool(
   args: MapToolArgs,
   workspaceRoot?: string,
   signal?: AbortSignal,
-  pipeline?: IngestionPipeline
+  pipeline?: IngestionPipeline,
 ) {
   const action = args.action || "catalog";
 
   switch (action) {
     case "register":
-      return await handleRegisterDomain(repo, config, args, workspaceRoot, signal);
+      return await handleRegisterDomain(
+        repo,
+        config,
+        args,
+        workspaceRoot,
+        signal,
+      );
 
     case "sync":
-      return await handleSyncMap(repo, config, args, workspaceRoot, signal, pipeline);
+      return await handleSyncMap(
+        repo,
+        config,
+        args,
+        workspaceRoot,
+        signal,
+        pipeline,
+      );
 
     case "classify":
       return handleClassifyFolder(repo, config, args, workspaceRoot);
+
+    case "audit_architecture":
+      return await handleAuditArchitecture(repo, config, args, workspaceRoot);
 
     case "catalog":
     default:
@@ -38,13 +66,54 @@ export async function handleMapTool(
   }
 }
 
-export function handleClassifyFolder(
+async function handleAuditArchitecture(
   repo: SeptumRepository,
   config: ValidatedSeptumConfig,
   args: Partial<MapToolArgs>,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ) {
-  const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
+  const root =
+    workspaceRoot ??
+    args.workspace_path ??
+    repo.getMeta("workspace_root") ??
+    process.cwd();
+  const report = await auditWorkspaceArchitecture(
+    repo,
+    config,
+    root,
+    args.domain,
+    {
+      includeRiskSignals: args.include_risk_signals,
+    },
+  );
+  const format = args.format ?? "text";
+  const text =
+    format === "json"
+      ? JSON.stringify(report)
+      : formatMapAsText(report as unknown as Record<string, any>);
+  return {
+    content: [{ type: "text" as const, text }],
+    structuredContent: report,
+    metadata: {
+      schema: report.schema,
+      status: report.status,
+      workspace_revision: report.workspace_revision,
+      format,
+    },
+  };
+}
+
+function handleClassifyFolder(
+  repo: SeptumRepository,
+  config: ValidatedSeptumConfig,
+  args: Partial<MapToolArgs>,
+  workspaceRoot?: string,
+) {
+  const root =
+    workspaceRoot ??
+    args.workspace_path ??
+    repo.getMeta("workspace_root") ??
+    process.cwd();
   const result = classifyWorkspaceFolder(
     repo,
     config,
@@ -54,7 +123,7 @@ export function handleClassifyFolder(
       note: args.note,
       remove: args.remove,
     },
-    root
+    root,
   );
   const payload = {
     schema: NAVIGATION_SCHEMA,
@@ -62,11 +131,17 @@ export function handleClassifyFolder(
     ...result,
   };
   const format = args.format ?? "text";
-  const text = format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+  const text =
+    format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
   return {
     content: [{ type: "text" as const, text }],
     structuredContent: payload,
-    metadata: { schema: NAVIGATION_SCHEMA, status: result.status, workspace_revision: result.workspace_revision, format },
+    metadata: {
+      schema: NAVIGATION_SCHEMA,
+      status: result.status,
+      workspace_revision: result.workspace_revision,
+      format,
+    },
   };
 }
 
@@ -76,9 +151,13 @@ export async function handleSyncMap(
   args: Partial<MapToolArgs>,
   workspaceRoot?: string,
   signal?: AbortSignal,
-  pipeline?: IngestionPipeline
+  pipeline?: IngestionPipeline,
 ) {
-  const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
+  const root =
+    workspaceRoot ??
+    args.workspace_path ??
+    repo.getMeta("workspace_root") ??
+    process.cwd();
   const activePipeline = pipeline ?? new IngestionPipeline(repo, root);
   const metrics = await activePipeline.run(config, {
     verifyContent: args.verify_content ?? true,
@@ -87,6 +166,10 @@ export async function handleSyncMap(
     signal,
   });
   const revision = repo.getWorkspaceRevision();
+  const activeCounts =
+    typeof repo.getActiveGraphCounts === "function"
+      ? repo.getActiveGraphCounts()
+      : undefined;
   const payload = {
     schema: NAVIGATION_SCHEMA,
     status: "synced",
@@ -98,37 +181,82 @@ export async function handleSyncMap(
       workspace_revision: revision,
     },
     ingestion_metrics: metrics,
+    ...(activeCounts ? { active_graph_counts: activeCounts } : {}),
   };
   const format = args.format ?? "text";
-  const text = format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+  const text =
+    format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
   return {
     content: [{ type: "text" as const, text }],
     structuredContent: payload,
-    metadata: { schema: NAVIGATION_SCHEMA, status: "synced", workspace_revision: revision, format },
+    metadata: {
+      schema: NAVIGATION_SCHEMA,
+      status: "synced",
+      workspace_revision: revision,
+      format,
+    },
   };
 }
 
-export function buildDomainCatalog(
+function buildDomainCatalog(
   repo: SeptumRepository,
   config: ValidatedSeptumConfig,
   args: GetDomainCatalogArgs,
   workspaceRoot?: string,
-  runtimeVersion: RuntimeVersionMeta = getCachedRuntimeVersion()
+  runtimeVersion: RuntimeVersionMeta = getCachedRuntimeVersion(),
 ) {
-  const root = workspaceRoot ?? args.workspace_path ?? repo.getMeta("workspace_root") ?? process.cwd();
+  const root =
+    workspaceRoot ??
+    args.workspace_path ??
+    repo.getMeta("workspace_root") ??
+    process.cwd();
   const navigation = buildNavigation(repo, args, root, config);
-  if (args.include_evidence && (!args.file_filter || !("files" in navigation) || navigation.files.length !== 1 || navigation.accounting.matching_files !== 1)) {
-    throw new Error("include_evidence requires file_filter matching exactly one indexed file.");
+  if (
+    args.include_evidence &&
+    (!args.file_filter ||
+      !("files" in navigation) ||
+      navigation.files.length !== 1 ||
+      navigation.accounting.matching_files !== 1)
+  ) {
+    throw new Error(
+      "include_evidence requires file_filter matching exactly one indexed file.",
+    );
   }
-  const evidence = args.include_evidence && "files" in navigation
-    ? repo.getImportRelationships(root, navigation.files[0]!.path) : [];
+  const evidence =
+    args.include_evidence && "files" in navigation
+      ? buildImportRelationships(
+          repo.dependencies,
+          root,
+          navigation.files[0]!.path,
+        )
+      : [];
   return {
     workspace_root: root,
     ...navigation,
-    ...(args.include_capabilities ? { parser_capabilities: { ...getParserCapabilities(args.detail_level === "full"), semantic_adapters: SemanticSliceExtractorRegistry.getCapabilities() } } : {}),
-    ...(args.include_evidence ? { evidence: evidence.slice(0, 20), evidence_accounting: { total: evidence.length, returned: Math.min(20, evidence.length), omitted: Math.max(0, evidence.length - 20) } } : {}),
+    ...(args.include_capabilities
+      ? {
+          parser_capabilities: {
+            ...getParserCapabilities(args.detail_level === "full"),
+            semantic_adapters: SemanticSliceExtractorRegistry.getCapabilities(),
+          },
+        }
+      : {}),
+    ...(args.include_evidence
+      ? {
+          evidence: evidence.slice(0, 20),
+          evidence_accounting: {
+            total: evidence.length,
+            returned: Math.min(20, evidence.length),
+            omitted: Math.max(0, evidence.length - 20),
+          },
+        }
+      : {}),
     runtime_version: runtimeVersion,
-    ...(runtimeVersion.update_available ? { update_notice: `Update available: ${runtimeVersion.latest_version}; ${runtimeVersion.upgrade_command}. Reload after updating.` } : {}),
+    ...(runtimeVersion.update_available
+      ? {
+          update_notice: `Update available: ${runtimeVersion.latest_version}; ${runtimeVersion.upgrade_command}. Reload after updating.`,
+        }
+      : {}),
   };
 }
 
@@ -136,11 +264,12 @@ export function handleGetDomainCatalog(
   repo: SeptumRepository,
   config: ValidatedSeptumConfig,
   args: GetDomainCatalogArgs,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ) {
   const payload = buildDomainCatalog(repo, config, args, workspaceRoot);
   const format = args.format ?? "text";
-  const text = format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+  const text =
+    format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
   return {
     content: [{ type: "text" as const, text }],
     structuredContent: payload,
@@ -149,15 +278,36 @@ export function handleGetDomainCatalog(
   };
 }
 
-export function buildUnindexedCatalog(root: string, runtimeVersion: RuntimeVersionMeta) {
+export function buildUnindexedCatalog(
+  root: string,
+  runtimeVersion: RuntimeVersionMeta,
+) {
   return {
     schema: NAVIGATION_SCHEMA,
     status: "NOT_INDEXED",
     total_domains: 0,
     runtime_version: runtimeVersion,
     message: `Workspace '${root}' is not initialized. Call septum_map({ action: 'register', domain: '<name>', root: '<path>' }) or run 'septum init'.`,
-    suggested_action: { tool: "septum_map", params: { action: "register", domain: "core", root: "src", ingest_now: true } },
-    next: [{ tool: "septum_map", args: { action: "register", domain: "core", root: "src", ingest_now: true } }],
+    suggested_action: {
+      tool: "septum_map",
+      params: {
+        action: "register",
+        domain: "core",
+        root: "src",
+        ingest_now: true,
+      },
+    },
+    next: [
+      {
+        tool: "septum_map",
+        args: {
+          action: "register",
+          domain: "core",
+          root: "src",
+          ingest_now: true,
+        },
+      },
+    ],
   };
 }
 
@@ -166,9 +316,15 @@ export async function handleRegisterDomain(
   config: ValidatedSeptumConfig,
   args: Partial<RegisterDomainArgs>,
   workspaceRoot: string = process.cwd(),
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ) {
-  const result = await registerDomainPolicy(repo, config, args, workspaceRoot, signal);
+  const result = await registerDomainPolicy(
+    repo,
+    config,
+    args,
+    workspaceRoot,
+    signal,
+  );
   config.domains[result.domain] = result.config;
 
   return {
@@ -186,16 +342,21 @@ export async function handleRegisterDomain(
             config: result.config,
             ...(result.conflictPending
               ? {
-                  index_status: { sync_state: "error", code: "DOMAIN_ROOT_CONFLICT" },
+                  index_status: {
+                    sync_state: "error",
+                    code: "DOMAIN_ROOT_CONFLICT",
+                  },
                   next: [
                     "Resolve any remaining duplicate roots, then sync before using indexed facts. Registration success only records this policy change.",
                   ],
                 }
               : {}),
-            ...(result.ingestionMetrics ? { ingestion_metrics: result.ingestionMetrics } : {}),
+            ...(result.ingestionMetrics
+              ? { ingestion_metrics: result.ingestionMetrics }
+              : {}),
           },
           null,
-          2
+          2,
         ),
       },
     ],

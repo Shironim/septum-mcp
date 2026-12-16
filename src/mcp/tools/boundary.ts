@@ -4,7 +4,11 @@ import type { ValidatedSeptumConfig } from "../../core/config/schema.ts";
 import type { SeptumRepository } from "../../core/database/repository.ts";
 import { formatBoundaryAsText } from "../formatters/compact-text.ts";
 import { formatToolResponse, resolveToolWorkspaceRoot } from "./response.ts";
-import { CheckBoundarySchema, type BoundaryToolArgs, type CheckBoundaryArgs } from "../schemas.ts";
+import {
+  BoundaryToolSchema,
+  type BoundaryToolArgs,
+  type CheckBoundaryArgs,
+} from "../schemas.ts";
 
 export type { BoundaryToolArgs, CheckBoundaryArgs };
 
@@ -13,9 +17,15 @@ export async function handleBoundaryTool(
   config: ValidatedSeptumConfig,
   args: BoundaryToolArgs,
   repo?: SeptumRepository,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ) {
-  return await evaluateBoundary(evaluator, config, args, repo, workspaceRoot);
+  return await executeBoundaryTool(
+    evaluator,
+    config,
+    args,
+    repo,
+    workspaceRoot,
+  );
 }
 
 export async function handleCheckBoundary(
@@ -25,10 +35,16 @@ export async function handleCheckBoundary(
   repo?: SeptumRepository,
   workspaceRoot?: string,
 ) {
-  return evaluateBoundary(evaluator, config, CheckBoundarySchema.parse(rawArgs ?? {}), repo, workspaceRoot);
+  return executeBoundaryTool(
+    evaluator,
+    config,
+    BoundaryToolSchema.parse(rawArgs ?? {}),
+    repo,
+    workspaceRoot,
+  );
 }
 
-export async function evaluateBoundary(
+export async function executeBoundaryTool(
   evaluator: BoundaryEvaluator,
   config: ValidatedSeptumConfig,
   args: CheckBoundaryArgs,
@@ -40,10 +56,26 @@ export async function evaluateBoundary(
     workspacePath: args.workspace_path,
     fallback: evaluator.getResolver().getProjectRoot(),
   });
+  const effectiveConfig =
+    args.enforcement && args.enforcement !== config.settings.enforcement
+      ? {
+          ...config,
+          settings: { ...config.settings, enforcement: args.enforcement },
+        }
+      : config;
   const audit = await auditBoundary(
-    evaluator, config, args, repo, effectiveRoot,
+    evaluator,
+    effectiveConfig,
+    args,
+    repo,
+    effectiveRoot,
   );
-  return renderBoundaryAudit(audit, args.max_bytes, args.format ?? "text", effectiveRoot);
+  return renderBoundaryAudit(
+    audit,
+    args.max_bytes,
+    args.format ?? "text",
+    effectiveRoot,
+  );
 }
 
 export function renderBoundaryAudit(
@@ -63,9 +95,15 @@ export function renderBoundaryAudit(
   });
   if (maxBytes === undefined) return result;
 
-  const compact = format === "json"
-    ? { ...result, content: [{ type: "text" as const, text: JSON.stringify(structuredPayload) }] }
-    : result;
+  const compact =
+    format === "json"
+      ? {
+          ...result,
+          content: [
+            { type: "text" as const, text: JSON.stringify(structuredPayload) },
+          ],
+        }
+      : result;
   const requiredBytes = Buffer.byteLength(JSON.stringify(compact));
   if (requiredBytes <= maxBytes) return compact;
 
@@ -78,8 +116,20 @@ export function renderBoundaryAudit(
   };
   return {
     isError: true,
-    content: [{ type: "text" as const, text: format === "json" ? JSON.stringify(errPayload) : formatBoundaryAsText(errPayload) }],
+    content: [
+      {
+        type: "text" as const,
+        text:
+          format === "json"
+            ? JSON.stringify(errPayload)
+            : formatBoundaryAsText(errPayload),
+      },
+    ],
     structuredContent: errPayload,
-    metadata: { status: "unknown" as const, code: "BUDGET_RESPONSE_TOO_LARGE", format },
+    metadata: {
+      status: "unknown" as const,
+      code: "BUDGET_RESPONSE_TOO_LARGE",
+      format,
+    },
   };
 }

@@ -20,10 +20,13 @@ export interface SyncProgressReporter {
  * Creates a shared CLI progress reporter for ingestion phases (`scanning`,
  * `parsing`, `resolving`, `linking`) used by both `septum init` and `septum sync`.
  */
-export function createSyncProgressReporter(options: SyncProgressReporterOptions = {}): SyncProgressReporter {
+export function createSyncProgressReporter(
+  options: SyncProgressReporterOptions = {},
+): SyncProgressReporter {
   const prefix = options.prefix ?? "";
   const isTty = options.isTty ?? Boolean(process.stdout.isTTY);
-  const write = options.write ?? ((chunk: string) => process.stdout.write(chunk));
+  const write =
+    options.write ?? ((chunk: string) => process.stdout.write(chunk));
   const log = options.log ?? ((line: string) => console.log(line));
   let activeProgressLine = false;
 
@@ -41,12 +44,14 @@ export function createSyncProgressReporter(options: SyncProgressReporterOptions 
         activeProgressLine = true;
       } else if (event.status === "done") {
         cleanup();
-        log(`${prefix}\x1b[36m◆\x1b[0m Scanning files — ${event.total.toLocaleString()} found`);
+        log(
+          `${prefix}\x1b[36m◆\x1b[0m Scanning files — ${event.total.toLocaleString()} found`,
+        );
       }
     } else if (event.phase === "parsing") {
       if (event.status === "progress" && isTty) {
         write(
-          `\r${prefix}\x1b[36m◆\x1b[0m Parsing code — ${event.processed.toLocaleString()}/${event.total.toLocaleString()}\x1b[K`
+          `\r${prefix}\x1b[36m◆\x1b[0m Parsing code — ${event.processed.toLocaleString()}/${event.total.toLocaleString()}\x1b[K`,
         );
         activeProgressLine = true;
       } else if (event.status === "done") {
@@ -58,11 +63,15 @@ export function createSyncProgressReporter(options: SyncProgressReporterOptions 
       log(`${prefix}\x1b[36m◆\x1b[0m Resolving refs & domains — done`);
     } else if (event.phase === "linking") {
       if (event.status === "start" && isTty) {
-        write(`\r${prefix}\x1b[36m◆\x1b[0m Linking entrypoints & slices...\x1b[K`);
+        write(
+          `\r${prefix}\x1b[36m◆\x1b[0m Linking entrypoints & slices...\x1b[K`,
+        );
         activeProgressLine = true;
       } else if (event.status === "done") {
         cleanup();
-        log(`${prefix}\x1b[36m◆\x1b[0m Linking entrypoints & slices — done (${event.slices.toLocaleString()} slices)`);
+        log(
+          `${prefix}\x1b[36m◆\x1b[0m Linking entrypoints & slices — done (${event.slices.toLocaleString()} slices)`,
+        );
       }
     }
   };

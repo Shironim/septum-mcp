@@ -15,7 +15,10 @@ export function resolveToolWorkspaceRoot(options: {
   );
 }
 
-export function formatToolResponse<TPayload extends Record<string, unknown>, TMeta extends Record<string, unknown>>(
+export function formatToolResponse<
+  TPayload extends Record<string, unknown>,
+  TMeta extends Record<string, unknown>,
+>(
   payload: TPayload,
   options: {
     format?: "text" | "json";
@@ -23,7 +26,7 @@ export function formatToolResponse<TPayload extends Record<string, unknown>, TMe
     metadata: TMeta;
     isError?: boolean;
     jsonIndent?: number;
-  }
+  },
 ) {
   const format = options.format ?? "text";
   const text =

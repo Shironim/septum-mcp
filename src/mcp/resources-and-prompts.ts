@@ -4,47 +4,55 @@ import { Database } from "bun:sqlite";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import appHtmlPath from "../../dist/ui/app.html" with { type: "file" };
 import type { WorkspaceManager } from "./workspace-manager.ts";
-import { isWorkspaceInitialized, resolveServerWorkspace } from "./workspace-manager.ts";
+import {
+  isWorkspaceInitialized,
+  resolveServerWorkspace,
+} from "./workspace-manager.ts";
 import { handleGetDomainCatalog } from "./tools/map.ts";
 import { runWorkspaceBoundary } from "./workspace-boundary.ts";
 import { RESOURCE_LIMITS } from "../core/resources/limits.ts";
 import { ConfigLoader, resolveDatabasePath } from "../core/config/loader.ts";
 
-export const SEPTUM_RESOURCES = [
+const SEPTUM_RESOURCES = [
   {
     uri: "septum://domains",
     name: "Septum Domain Catalog",
-    description: "Indexed domain catalog and cross-domain import adjacency (supports ?workspace=<path>, client roots, or initial workspace).",
+    description:
+      "Indexed domain catalog and cross-domain import adjacency (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
     uri: "septum://health",
     name: "Septum Index Health",
-    description: "Index status, last synchronization, and indexed counts (supports ?workspace=<path>, client roots, or initial workspace).",
+    description:
+      "Index status, last synchronization, and indexed counts (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
     uri: "septum://boundaries",
     name: "Septum Boundary Audit",
-    description: "Static boundary and circular-dependency audit (supports ?workspace=<path>, client roots, or initial workspace).",
+    description:
+      "Static boundary and circular-dependency audit (supports ?workspace=<path>, client roots, or initial workspace).",
     mimeType: "application/json",
   },
   {
     uri: "septum://apps",
     name: "Septum MCP Apps & Coverage Guide",
-    description: "Interactive Septum MCP App entrypoints, active workspace coverage/partial-init diagnostics, and actionable next steps.",
+    description:
+      "Interactive Septum MCP App entrypoints, active workspace coverage/partial-init diagnostics, and actionable next steps.",
     mimeType: "application/json",
   },
   {
     uri: "ui://septum/app.html",
     name: "Septum Architecture UI",
-    description: "Interactive MCP App UI for Septum architecture navigation, vertical slices, and boundary audits.",
+    description:
+      "Interactive MCP App UI for Septum architecture navigation, vertical slices, and boundary audits.",
     mimeType: "text/html;profile=mcp-app",
     _meta: { ui: { prefersBorder: true } },
   },
 ] as const;
 
-export { SEPTUM_PROMPTS, listSeptumPrompts, getSeptumPrompt } from "./workflow-playbooks.ts";
+export { listSeptumPrompts, getSeptumPrompt } from "./workflow-playbooks.ts";
 
 export function listSeptumResources() {
   return { resources: [...SEPTUM_RESOURCES] };
@@ -53,7 +61,8 @@ export function listSeptumResources() {
 const DOMAIN_TEMPLATE = {
   uriTemplate: "septum://domain/{name}",
   name: "Septum Domain Detail",
-  description: "Compact indexed navigation for one domain (supports ?workspace=<path>, client roots, or initial workspace).",
+  description:
+    "Compact indexed navigation for one domain (supports ?workspace=<path>, client roots, or initial workspace).",
   mimeType: "application/json",
 };
 
@@ -67,7 +76,9 @@ function matchDomainResource(uri: string): string | undefined {
   try {
     const domain = decodeURIComponent(match[1]!);
     if (domain.trim() && domain.length <= 256) return domain;
-  } catch { /* Invalid URI encoding. */ }
+  } catch {
+    /* Invalid URI encoding. */
+  }
 }
 
 function readIndexHealth(manager: WorkspaceManager, root: string) {
@@ -80,12 +91,31 @@ function readIndexHealth(manager: WorkspaceManager, root: string) {
         const db = new Database(dbPath, { readonly: true });
         try {
           const getMeta = (key: string): string | undefined =>
-            db.query<{ value: string }, [string]>("SELECT value FROM repo_meta WHERE key = ?").get(key)?.value;
+            db
+              .query<{ value: string }, [string]>(
+                "SELECT value FROM repo_meta WHERE key = ?",
+              )
+              .get(key)?.value;
           const syncState = getMeta("sync_state") ?? "unindexed";
           const syncError = getMeta("sync_error") || undefined;
-          const domainsCount = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM domains").get()?.count ?? 0;
-          const filesCount = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM files").get()?.count ?? 0;
-          const slicesCount = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM vertical_slices").get()?.count ?? 0;
+          const domainsCount =
+            db
+              .query<{ count: number }, []>(
+                "SELECT COUNT(*) AS count FROM domains",
+              )
+              .get()?.count ?? 0;
+          const filesCount =
+            db
+              .query<{ count: number }, []>(
+                "SELECT COUNT(*) AS count FROM files",
+              )
+              .get()?.count ?? 0;
+          const slicesCount =
+            db
+              .query<{ count: number }, []>(
+                "SELECT COUNT(*) AS count FROM vertical_slices",
+              )
+              .get()?.count ?? 0;
           return {
             workspace_root: root,
             status: syncError ? "error" : syncState,
@@ -143,12 +173,27 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
   let skippedFiles: Array<{ path: string; reason?: string }> = [];
   let slicesDirty = false;
   if (ctx) {
-    try { unsupportedFiles = JSON.parse(ctx.repo.getMeta("unsupported_files") || "[]"); } catch { /* ignore */ }
-    try { skippedFiles = JSON.parse(ctx.repo.getMeta("skipped_files") || "[]"); } catch { /* ignore */ }
+    try {
+      unsupportedFiles = JSON.parse(
+        ctx.repo.getMeta("unsupported_files") || "[]",
+      );
+    } catch {
+      /* ignore */
+    }
+    try {
+      skippedFiles = JSON.parse(ctx.repo.getMeta("skipped_files") || "[]");
+    } catch {
+      /* ignore */
+    }
     slicesDirty = ctx.repo.getMeta("slices_dirty") === "1";
   }
 
-  const actionableActions: Array<{ action: string; reason: string; command?: string; tool?: string }> = [];
+  const actionableActions: Array<{
+    action: string;
+    reason: string;
+    command?: string;
+    tool?: string;
+  }> = [];
   if (!initialized) {
     actionableActions.push({
       action: "Initialize Septum index",
@@ -160,7 +205,9 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
     if (slicesDirty || health.sync_state !== "complete") {
       actionableActions.push({
         action: "Re-sync workspace index",
-        reason: slicesDirty ? "Entrypoint slice catalog is marked dirty." : `Index state is '${health.sync_state}'.`,
+        reason: slicesDirty
+          ? "Entrypoint slice catalog is marked dirty."
+          : `Index state is '${health.sync_state}'.`,
         command: "septum sync",
       });
     }
@@ -175,7 +222,10 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
 
   const coverageStatus = !initialized
     ? "not_indexed"
-    : (health.sync_state === "complete" && !slicesDirty && unsupportedFiles.length === 0 && skippedFiles.length === 0)
+    : health.sync_state === "complete" &&
+        !slicesDirty &&
+        unsupportedFiles.length === 0 &&
+        skippedFiles.length === 0
       ? "complete"
       : "partial";
 
@@ -200,7 +250,10 @@ function buildAppsGuide(manager: WorkspaceManager, root: string) {
   };
 }
 
-function parseResourceUri(uri: string): { baseUri: string; workspaceParam?: string } {
+function parseResourceUri(uri: string): {
+  baseUri: string;
+  workspaceParam?: string;
+} {
   const qIdx = uri.indexOf("?");
   if (qIdx === -1) return { baseUri: uri };
   const baseUri = uri.slice(0, qIdx);
@@ -229,7 +282,9 @@ function loadSeptumAppHtml(): string {
       return readFileSync(candidate, "utf8");
     }
   }
-  throw new Error("Septum Architecture UI bundle not found. Run 'bun run build:ui' or set SEPTUM_APP_HTML.");
+  throw new Error(
+    "Septum Architecture UI bundle not found. Run 'bun run build:ui' or set SEPTUM_APP_HTML.",
+  );
 }
 
 import { isPathContained } from "../core/resolver/path-resolver.ts";
@@ -247,7 +302,7 @@ export async function readSeptumResource(
   manager: WorkspaceManager,
   uri: string,
   signal?: AbortSignal,
-  session?: SeptumResourceSessionContext
+  session?: SeptumResourceSessionContext,
 ) {
   const { baseUri, workspaceParam } = parseResourceUri(uri);
   const validUri = SEPTUM_RESOURCES.some((r) => r.uri === baseUri);
@@ -270,43 +325,87 @@ export async function readSeptumResource(
     };
   }
   const clientRoots = session?.clientRoots ?? manager.clientRoots;
-  const primaryClientRoot = session ? session.primaryClientRoot : manager.primaryClientRoot;
+  const primaryClientRoot = session
+    ? session.primaryClientRoot
+    : manager.primaryClientRoot;
   const initialRoot = session ? session.initialRoot : manager.initialRoot;
   const lastRoot = session ? session.lastRoot : manager.lastRoot;
   const root = workspaceParam
-    ? resolveServerWorkspace({ workspacePath: workspaceParam, knownRoots: manager.activeRoots, cwd: session?.clientCwd })
+    ? resolveServerWorkspace({
+        workspacePath: workspaceParam,
+        knownRoots: manager.activeRoots,
+        cwd: session?.clientCwd,
+      })
     : clientRoots.length > 1
       ? resolveServerWorkspace({ clientRoots, cwd: session?.clientCwd })
-      : (primaryClientRoot ?? lastRoot ?? initialRoot ?? resolveServerWorkspace({ clientRoots, cwd: session?.clientCwd }));
+      : (primaryClientRoot ??
+        lastRoot ??
+        initialRoot ??
+        resolveServerWorkspace({ clientRoots, cwd: session?.clientCwd }));
   if (session?.allowedRoot && !isPathContained(root, session.allowedRoot)) {
-    throw new McpError(-32602, `PATH_TRAVERSAL_DENIED: Workspace '${root}' escapes configured root '${session.allowedRoot}'.`);
+    throw new McpError(
+      -32602,
+      `PATH_TRAVERSAL_DENIED: Workspace '${root}' escapes configured root '${session.allowedRoot}'.`,
+    );
   }
   if (baseUri === "septum://apps") {
-    return jsonResource(uri, JSON.stringify(buildAppsGuide(manager, root), null, 2));
+    return jsonResource(
+      uri,
+      JSON.stringify(buildAppsGuide(manager, root), null, 2),
+    );
   }
   if (baseUri === "septum://health") {
     return jsonResource(uri, JSON.stringify(readIndexHealth(manager, root)));
   }
 
   if (!isWorkspaceInitialized(root)) {
-    return jsonResource(uri, JSON.stringify({
-      status: "not_indexed",
-      workspace_root: root,
-      message: "Workspace is not initialized. Run 'septum init' or call septum_map(action='register').",
-    }, null, 2));
+    return jsonResource(
+      uri,
+      JSON.stringify(
+        {
+          status: "not_indexed",
+          workspace_root: root,
+          message:
+            "Workspace is not initialized. Run 'septum init' or call septum_map(action='register').",
+        },
+        null,
+        2,
+      ),
+    );
   }
 
   const lease = manager.acquire(root);
   try {
     const deadline = AbortSignal.timeout(RESOURCE_LIMITS.requestTimeoutMs);
-    const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    const res = baseUri === "septum://boundaries"
-      ? await runWorkspaceBoundary(manager, lease.context, { scope: "all", proposed_imports: [], proposed_imports_supplied: false, format: "json" }, {
-        signal: requestSignal,
-      })
-      : await manager.runInWorkspace(lease.context, async ctx =>
-        handleGetDomainCatalog(ctx.repo, ctx.config, { detail_level: "compact", domain, format: "json" }, ctx.root),
-      { signal: requestSignal });
+    const requestSignal = signal
+      ? AbortSignal.any([signal, deadline])
+      : deadline;
+    const res =
+      baseUri === "septum://boundaries"
+        ? await runWorkspaceBoundary(
+            manager,
+            lease.context,
+            {
+              scope: "all",
+              proposed_imports: [],
+              proposed_imports_supplied: false,
+              format: "json",
+            },
+            {
+              signal: requestSignal,
+            },
+          )
+        : await manager.runInWorkspace(
+            lease.context,
+            async (ctx) =>
+              handleGetDomainCatalog(
+                ctx.repo,
+                ctx.config,
+                { detail_level: "compact", domain, format: "json" },
+                ctx.root,
+              ),
+            { signal: requestSignal },
+          );
     return jsonResource(uri, res.content[0]!.text);
   } finally {
     lease.release();
