@@ -1,3 +1,4 @@
+import { buildSymbolImpact } from "../../src/core/resolver/dependency-analysis.ts";
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -65,12 +66,23 @@ class RecordPembayaranAction {
     }
 }
 `;
-      writeFileSync(join(tempDir, "app", "Services", "PenjualanService.php"), serviceCode);
-      writeFileSync(join(tempDir, "app", "Actions", "RecordPembayaranAction.php"), actionCode);
+      writeFileSync(
+        join(tempDir, "app", "Services", "PenjualanService.php"),
+        serviceCode,
+      );
+      writeFileSync(
+        join(tempDir, "app", "Actions", "RecordPembayaranAction.php"),
+        actionCode,
+      );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
@@ -82,24 +94,33 @@ class RecordPembayaranAction {
         {
           symbol: "PenjualanService::recordPembayaran",
           include_source: true,
-         format: "json"},
-        tempDir
+          format: "json",
+        },
+        tempDir,
       );
 
       const parsed = JSON.parse(result.content[0].text);
       expect(parsed.source_slice).toBeDefined();
       expect(parsed.source_slice.status).toBe("current");
-      expect(parsed.source_slice.related_dependency_analysis).toBe("delegated_implementation_expanded");
+      expect(parsed.source_slice.related_dependency_analysis).toBe(
+        "delegated_implementation_expanded",
+      );
       expect(parsed.source_slice.delegated_implementation).toBeDefined();
-      expect(parsed.source_slice.delegated_implementation.symbol).toContain("RecordPembayaranAction::execute");
-      expect(parsed.source_slice.delegated_implementation.text).toContain("Actual core business logic");
+      expect(parsed.source_slice.delegated_implementation.symbol).toContain(
+        "RecordPembayaranAction::execute",
+      );
+      expect(parsed.source_slice.delegated_implementation.text).toContain(
+        "Actual core business logic",
+      );
     });
   });
 
   // 2. Eliminasi File-Level Blurring pada septum_slice
   describe("Item 2: Method-scoped Call Tracing on septum_slice", () => {
     it("excludes uncalled static imports from method-scoped execution chain", async () => {
-      mkdirSync(join(tempDir, "app", "Http", "Controllers"), { recursive: true });
+      mkdirSync(join(tempDir, "app", "Http", "Controllers"), {
+        recursive: true,
+      });
       mkdirSync(join(tempDir, "app", "Http", "Requests"), { recursive: true });
       mkdirSync(join(tempDir, "app", "Services"), { recursive: true });
       mkdirSync(join(tempDir, "app", "Actions"), { recursive: true });
@@ -131,15 +152,35 @@ class PenjualanController {
       const laptopSvc = `<?php namespace App\\Services; class LaptopService {}`;
       const actionCode = `<?php namespace App\\Actions; class RecordPembayaranAction { public function execute($data) {} }`;
 
-      writeFileSync(join(tempDir, "app", "Http", "Controllers", "PenjualanController.php"), controllerCode);
-      writeFileSync(join(tempDir, "app", "Http", "Requests", "BayarRequest.php"), bayarReq);
-      writeFileSync(join(tempDir, "app", "Http", "Requests", "StorePenjualanRequest.php"), storeReq);
-      writeFileSync(join(tempDir, "app", "Services", "LaptopService.php"), laptopSvc);
-      writeFileSync(join(tempDir, "app", "Actions", "RecordPembayaranAction.php"), actionCode);
+      writeFileSync(
+        join(tempDir, "app", "Http", "Controllers", "PenjualanController.php"),
+        controllerCode,
+      );
+      writeFileSync(
+        join(tempDir, "app", "Http", "Requests", "BayarRequest.php"),
+        bayarReq,
+      );
+      writeFileSync(
+        join(tempDir, "app", "Http", "Requests", "StorePenjualanRequest.php"),
+        storeReq,
+      );
+      writeFileSync(
+        join(tempDir, "app", "Services", "LaptopService.php"),
+        laptopSvc,
+      );
+      writeFileSync(
+        join(tempDir, "app", "Actions", "RecordPembayaranAction.php"),
+        actionCode,
+      );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
@@ -152,17 +193,25 @@ class PenjualanController {
         "app/Http/Controllers/PenjualanController.php",
         "bayar",
         [],
-        3
+        3,
       );
 
       const bayarSymbols = bayarChain.map((node) => node.symbol);
       expect(bayarSymbols.some((s) => s.includes("BayarRequest"))).toBe(true);
-      expect(bayarSymbols.some((s) => s.includes("RecordPembayaranAction"))).toBe(true);
+      expect(
+        bayarSymbols.some((s) => s.includes("RecordPembayaranAction")),
+      ).toBe(true);
       // Must NOT contain uncalled file-level imports:
-      expect(bayarSymbols.some((s) => s.includes("StorePenjualanRequest"))).toBe(false);
-      expect(bayarSymbols.some((s) => s.includes("UpdatePenjualanRequest"))).toBe(false);
+      expect(
+        bayarSymbols.some((s) => s.includes("StorePenjualanRequest")),
+      ).toBe(false);
+      expect(
+        bayarSymbols.some((s) => s.includes("UpdatePenjualanRequest")),
+      ).toBe(false);
       expect(bayarSymbols.some((s) => s.includes("LaptopService"))).toBe(false);
-      expect(bayarSymbols.some((s) => s.includes("ProductService"))).toBe(false);
+      expect(bayarSymbols.some((s) => s.includes("ProductService"))).toBe(
+        false,
+      );
     });
 
     it("excludes non-executable symbols (constants, interfaces, types, schemas) from execution chain nodes", async () => {
@@ -170,15 +219,15 @@ class PenjualanController {
 
       writeFileSync(
         join(tempDir, "src", "limits.ts"),
-        "export const RESOURCE_LIMITS = { maxBytes: 1024, maxDepth: 5 };\n"
+        "export const RESOURCE_LIMITS = { maxBytes: 1024, maxDepth: 5 };\n",
       );
       writeFileSync(
         join(tempDir, "src", "types.ts"),
-        "export interface UserInterface { id: string; name: string; }\nexport type UserType = UserInterface;\n"
+        "export interface UserInterface { id: string; name: string; }\nexport type UserType = UserInterface;\n",
       );
       writeFileSync(
         join(tempDir, "src", "service.ts"),
-        "export class UserService {\n  public getUser(id: string) { return { id, name: 'Alice' }; }\n}\n"
+        "export class UserService {\n  public getUser(id: string) { return { id, name: 'Alice' }; }\n}\n",
       );
       writeFileSync(
         join(tempDir, "src", "controller.ts"),
@@ -193,12 +242,17 @@ class PenjualanController {
           "    return this.service.getUser(id);",
           "  }",
           "}",
-        ].join("\n")
+        ].join("\n"),
       );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "src",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
@@ -207,7 +261,12 @@ class PenjualanController {
       const tracer = new CallGraphTracer(repo, tempDir);
       tracer.initMaps();
 
-      const chain = tracer.expandChainFromMethod("src/controller.ts", "handle", [], 3);
+      const chain = tracer.expandChainFromMethod(
+        "src/controller.ts",
+        "handle",
+        [],
+        3,
+      );
       const chainSymbols = chain.map((n) => n.symbol);
       const chainFiles = chain.map((n) => n.file);
 
@@ -227,8 +286,12 @@ class PenjualanController {
   // 4. Permission Error Handling & Default Ignored Directories
   describe("Item 4: Permission error handling & Default Ignored Dirs", () => {
     it("ignores storage, public/storage, and .toolbench by default", () => {
-      expect(shouldIgnoreSourcePath("storage/framework/cache/data.php")).toBe(true);
-      expect(shouldIgnoreSourcePath("public/storage/uploads/img.png")).toBe(true);
+      expect(shouldIgnoreSourcePath("storage/framework/cache/data.php")).toBe(
+        true,
+      );
+      expect(shouldIgnoreSourcePath("public/storage/uploads/img.png")).toBe(
+        true,
+      );
       expect(shouldIgnoreSourcePath(".toolbench/state.json")).toBe(true);
     });
   });
@@ -236,17 +299,24 @@ class PenjualanController {
   // 5. ConfigLoader SQLite SSOT loading
   describe("Item 5: ConfigLoader SQLite SSOT priority", () => {
     it("loads settings and domains from SQLite SSOT and ignores septum.config.json", () => {
-      repo.setMeta("settings_json", JSON.stringify({
-        enforcement: "strict",
-        db_path: ".septum/septum.db",
-        ignore_patterns: ["custom_ignore/**"],
-      }));
-      repo.upsertDomain("custom_domain", {
-        root: "src/custom",
-        allowed_dependencies: [],
-        forbidden_dependencies: [],
-        archetypes: {},
-      }, tempDir);
+      repo.setMeta(
+        "settings_json",
+        JSON.stringify({
+          enforcement: "strict",
+          db_path: ".septum/septum.db",
+          ignore_patterns: ["custom_ignore/**"],
+        }),
+      );
+      repo.upsertDomain(
+        "custom_domain",
+        {
+          root: "src/custom",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        tempDir,
+      );
 
       const loaded = ConfigLoader.loadFromRepository(repo);
       expect(loaded.settings.enforcement).toBe("strict");
@@ -279,12 +349,23 @@ class PenjualanController {
         "        return {'status': 'created', 'payload': payload}",
       ].join("\n");
 
-      writeFileSync(join(tempDir, "app", "controllers", "order_controller.py"), pyController);
-      writeFileSync(join(tempDir, "app", "services", "order_service.py"), pyService);
+      writeFileSync(
+        join(tempDir, "app", "controllers", "order_controller.py"),
+        pyController,
+      );
+      writeFileSync(
+        join(tempDir, "app", "services", "order_service.py"),
+        pyService,
+      );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
@@ -296,15 +377,22 @@ class PenjualanController {
         {
           symbol: "OrderController::submit",
           include_source: true,
-         format: "json"},
-        tempDir
+          format: "json",
+        },
+        tempDir,
       );
 
       const parsed = JSON.parse(result.content[0].text);
       expect(parsed.source_slice?.status).toBe("current");
-      expect(parsed.source_slice?.related_dependency_analysis).toBe("delegated_implementation_expanded");
-      expect(parsed.source_slice?.delegated_implementation?.symbol).toContain("OrderService::create_order");
-      expect(parsed.source_slice?.delegated_implementation?.text).toContain("Python core order persistence logic");
+      expect(parsed.source_slice?.related_dependency_analysis).toBe(
+        "delegated_implementation_expanded",
+      );
+      expect(parsed.source_slice?.delegated_implementation?.symbol).toContain(
+        "OrderService::create_order",
+      );
+      expect(parsed.source_slice?.delegated_implementation?.text).toContain(
+        "Python core order persistence logic",
+      );
     });
 
     it("expands 1-hop delegated implementation for Go receiver.<prop>.<Method>(", async () => {
@@ -333,12 +421,23 @@ class PenjualanController {
         "}",
       ].join("\n");
 
-      writeFileSync(join(tempDir, "internal", "orders", "handler.go"), goHandler);
-      writeFileSync(join(tempDir, "internal", "orders", "service.go"), goService);
+      writeFileSync(
+        join(tempDir, "internal", "orders", "handler.go"),
+        goHandler,
+      );
+      writeFileSync(
+        join(tempDir, "internal", "orders", "service.go"),
+        goService,
+      );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        orders: { root: "internal/orders", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        orders: {
+          root: "internal/orders",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
@@ -350,15 +449,22 @@ class PenjualanController {
         {
           symbol: "OrderHandler::Create",
           include_source: true,
-         format: "json"},
-        tempDir
+          format: "json",
+        },
+        tempDir,
       );
 
       const parsed = JSON.parse(result.content[0].text);
       expect(parsed.source_slice?.status).toBe("current");
-      expect(parsed.source_slice?.related_dependency_analysis).toBe("delegated_implementation_expanded");
-      expect(parsed.source_slice?.delegated_implementation?.file_path).toBe("internal/orders/service.go");
-      expect(parsed.source_slice?.delegated_implementation?.text).toContain("Go core order processing logic");
+      expect(parsed.source_slice?.related_dependency_analysis).toBe(
+        "delegated_implementation_expanded",
+      );
+      expect(parsed.source_slice?.delegated_implementation?.file_path).toBe(
+        "internal/orders/service.go",
+      );
+      expect(parsed.source_slice?.delegated_implementation?.text).toContain(
+        "Go core order processing logic",
+      );
     });
   });
 
@@ -393,28 +499,47 @@ class PenjualanController {
         "}",
       ].join("\n");
 
-      writeFileSync(join(tempDir, "internal", "billing", "service.go"), goService);
-      writeFileSync(join(tempDir, "internal", "billing", "handler.go"), goHandler);
+      writeFileSync(
+        join(tempDir, "internal", "billing", "service.go"),
+        goService,
+      );
+      writeFileSync(
+        join(tempDir, "internal", "billing", "handler.go"),
+        goHandler,
+      );
 
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        billing: { root: "internal/billing", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        billing: {
+          root: "internal/billing",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, tempDir);
       await pipeline.run(config);
 
-      const impact = repo.getSymbolImpact("InvoiceService::CalculateTax", { workspaceRoot: tempDir });
+      const impact = buildSymbolImpact(
+        repo.dependencies,
+        "InvoiceService::CalculateTax",
+        { workspaceRoot: tempDir },
+      );
       expect(impact.found_in_index).toBe(true);
       const callerFiles = impact.inbound_callers.map((c) => c.file);
       expect(callerFiles).toContain("internal/billing/service.go");
       expect(callerFiles).toContain("internal/billing/handler.go");
 
-      const sameFileCaller = impact.inbound_callers.find((c) => c.file === "internal/billing/service.go");
+      const sameFileCaller = impact.inbound_callers.find(
+        (c) => c.file === "internal/billing/service.go",
+      );
       expect(sameFileCaller?.line).toBe(10);
       expect(sameFileCaller?.domain).toBe("billing");
 
-      const samePkgCaller = impact.inbound_callers.find((c) => c.file === "internal/billing/handler.go");
+      const samePkgCaller = impact.inbound_callers.find(
+        (c) => c.file === "internal/billing/handler.go",
+      );
       expect(samePkgCaller?.line).toBe(8);
       expect(samePkgCaller?.domain).toBe("billing");
     });

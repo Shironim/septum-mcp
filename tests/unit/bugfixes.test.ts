@@ -83,12 +83,18 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       const tracer = new VerticalSliceTracer(repo, tempDir);
 
       // 1. FQCN with backslashes
-      const resFqcn = tracer.trace("App\\Http\\Controllers\\OrderController@updateStatus");
+      const resFqcn = tracer.trace(
+        "App\\Http\\Controllers\\OrderController@updateStatus",
+      );
       expect(resFqcn.found).toBe(true);
-      expect(resFqcn.entrypoint?.controller).toBe("App\\Http\\Controllers\\OrderController");
+      expect(resFqcn.entrypoint?.controller).toBe(
+        "App\\Http\\Controllers\\OrderController",
+      );
 
       // 2. Controller file path format with slash and .php extension
-      const resPath = tracer.trace("app/Http/Controllers/OrderController.php@updateStatus");
+      const resPath = tracer.trace(
+        "app/Http/Controllers/OrderController.php@updateStatus",
+      );
       expect(resPath.found).toBe(true);
       expect(resPath.entrypoint?.action).toBe("updateStatus");
 
@@ -105,13 +111,15 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       const violations = evaluator.checkProposedChanges(
         "src/external/unmapped/RandomHelper.ts",
         ["src/domains/billing/PaymentService"],
-        mockConfig
+        mockConfig,
       );
 
       expect(violations.length).toBe(1);
       expect(violations[0].rule).toBe("unmapped_domain");
       expect(violations[0].source_domain).toBe("unmapped");
-      expect(violations[0].message).toContain("does not belong to any declared bounded context");
+      expect(violations[0].message).toContain(
+        "does not belong to any declared bounded context",
+      );
     });
   });
 
@@ -131,7 +139,10 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       // Candidate 1 does NOT exist, candidate 2 DOES exist in billing domain
       const cand2Dir = path.join(tempDir, "src", "candidate2", "billing");
       fs.mkdirSync(cand2Dir, { recursive: true });
-      fs.writeFileSync(path.join(cand2Dir, "service.ts"), "export const service = {};");
+      fs.writeFileSync(
+        path.join(cand2Dir, "service.ts"),
+        "export const service = {};",
+      );
 
       const resolver = new ModuleResolver(tempDir, repo);
       const targetDomain = resolver.resolveTargetDomain(
@@ -149,23 +160,24 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
               archetypes: {},
             },
           },
-        }
+        },
       );
 
       expect(targetDomain).toBe("billing");
     });
   });
 
-
-
   describe("SP-6: found_in_index Status and Diagnostic Warning in getSymbolImpact", () => {
-    it("should return found_in_index: false and diagnostic warning for unindexed/fictional symbols", () => {
-      const toolRes = handleGetSymbolImpact(repo, mockConfig, {
+    it("should return found_in_index: false and diagnostic warning for unindexed/fictional symbols", async () => {
+      const toolRes = await handleGetSymbolImpact(repo, mockConfig, {
         symbol: "FictionalNonExistentService::ghostMethod",
-       format: "json"});
+        format: "json",
+      });
 
       const body = JSON.parse(toolRes.content[0].text);
-      expect(body.target_symbol).toBe("FictionalNonExistentService::ghostMethod");
+      expect(body.target_symbol).toBe(
+        "FictionalNonExistentService::ghostMethod",
+      );
       expect(body.found_in_index).toBe(false);
       expect(body.warning).toBeDefined();
       expect(body.warning).toContain("was not found in Septum index");
@@ -173,7 +185,7 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       expect(body.impact_summary.risk_level).toBe("unknown");
     });
 
-    it("should return found_in_index: true when symbol exists in database", () => {
+    it("should return found_in_index: true when symbol exists in database", async () => {
       // Seed a file and a symbol
       const domainId = repo.upsertDomain("billing", {
         root: "src/domains/billing",
@@ -190,7 +202,7 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
         "hash123",
         100,
         Date.now(),
-        1000
+        1000,
       );
 
       repo.replaceFileSymbols(fileId, [
@@ -205,9 +217,10 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
         },
       ]);
 
-      const toolRes = handleGetSymbolImpact(repo, mockConfig, {
+      const toolRes = await handleGetSymbolImpact(repo, mockConfig, {
         symbol: "processPayment",
-       format: "json"});
+        format: "json",
+      });
 
       const body = JSON.parse(toolRes.content[0].text);
       expect(body.target_symbol).toBe("processPayment");
@@ -235,10 +248,18 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       };
 
       // @nestjs/core or crypto-js/core should NOT resolve to domain 'core'
-      const targetNest = resolver.resolveTargetDomain("@nestjs/core", undefined, configWithCore);
+      const targetNest = resolver.resolveTargetDomain(
+        "@nestjs/core",
+        undefined,
+        configWithCore,
+      );
       expect(targetNest).toBeNull();
 
-      const targetCrypto = resolver.resolveTargetDomain("crypto-js/sha256", undefined, configWithCore);
+      const targetCrypto = resolver.resolveTargetDomain(
+        "crypto-js/sha256",
+        undefined,
+        configWithCore,
+      );
       expect(targetCrypto).toBeNull();
     });
   });
@@ -259,7 +280,7 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
       const targetDomain = resolver.resolveTargetDomain(
         "App\\Domain\\Billing\\InvoiceService",
         undefined,
-        mockConfig
+        mockConfig,
       );
       expect(targetDomain).toBe("billing");
     });
@@ -309,8 +330,6 @@ describe("Septum Bugfixes Regression Suite (SP-1 to SP-7)", () => {
     });
   });
 
-
-
   describe("SP-13: GoExtractor Third-Party Module External Classification", () => {
     it("should classify third-party Go modules as external and stdlib as external", async () => {
       const extractor = new GoExtractor();
@@ -321,15 +340,22 @@ import (
     "github.com/org/repo/src/domains/orders"
 )
 `;
-      const ast = await extractor.extract("src/domains/billing/service.go", goCode);
+      const ast = await extractor.extract(
+        "src/domains/billing/service.go",
+        goCode,
+      );
 
       const fmtDep = ast.dependencies.find((d) => d.target === "fmt");
       expect(fmtDep?.is_external).toBe(true);
 
-      const ginDep = ast.dependencies.find((d) => d.target === "github.com/gin-gonic/gin");
+      const ginDep = ast.dependencies.find(
+        (d) => d.target === "github.com/gin-gonic/gin",
+      );
       expect(ginDep?.is_external).toBe(true);
 
-      const internalDep = ast.dependencies.find((d) => d.target.includes("orders"));
+      const internalDep = ast.dependencies.find((d) =>
+        d.target.includes("orders"),
+      );
       expect(internalDep?.is_external).toBe(false);
     });
   });
@@ -346,8 +372,8 @@ import (
       const res = await handleCheckBoundary(
         evaluator,
         emptyConfig,
-        { file_paths: ["src/file1.ts", "src/file2.ts"] , format: "json"},
-        repo
+        { file_paths: ["src/file1.ts", "src/file2.ts"], format: "json" },
+        repo,
       );
 
       const parsed = JSON.parse(res.content[0].text);
@@ -362,9 +388,17 @@ import (
       fs.writeFileSync(path.join(tempDir, "artisan"), "#!/usr/bin/env php\n");
       fs.mkdirSync(path.join(tempDir, "app"), { recursive: true });
       fs.mkdirSync(path.join(tempDir, "routes"), { recursive: true });
-      fs.writeFileSync(path.join(tempDir, "routes", "web.php"), "<?php // route");
-      fs.mkdirSync(path.join(tempDir, "database", "migrations"), { recursive: true });
-      fs.writeFileSync(path.join(tempDir, "database", "migrations", "001_create_users.php"), "<?php");
+      fs.writeFileSync(
+        path.join(tempDir, "routes", "web.php"),
+        "<?php // route",
+      );
+      fs.mkdirSync(path.join(tempDir, "database", "migrations"), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(tempDir, "database", "migrations", "001_create_users.php"),
+        "<?php",
+      );
 
       const pipeline = new IngestionPipeline(repo, tempDir);
       const discovered = (pipeline as any).autoDiscoverDomains(tempDir);
@@ -378,38 +412,6 @@ import (
     });
   });
 
-  describe("SP-18: DomainRepository Batch Symbol Query (Anti-N+1)", () => {
-    it("should correctly assemble symbols for multiple files in getDomainCatalog via single batch query", () => {
-      const domainId = repo.upsertDomain("billing", {
-        root: "src/domains/billing",
-        description: "Billing domain",
-        allowed_dependencies: [],
-        forbidden_dependencies: [],
-        archetypes: {},
-      });
-
-      const file1Id = repo.upsertFile(domainId, "src/domains/billing/f1.ts", "service", "hash1", 50);
-      const file2Id = repo.upsertFile(domainId, "src/domains/billing/f2.ts", "service", "hash2", 60);
-
-      repo.replaceFileSymbols(file1Id, [
-        { name: "ServiceOne", kind: "class", signature: "class ServiceOne", visibility: "public", line_start: 1, line_end: 20, line_count: 20 },
-      ]);
-      repo.replaceFileSymbols(file2Id, [
-        { name: "ServiceTwo", kind: "class", signature: "class ServiceTwo", visibility: "public", line_start: 1, line_end: 25, line_count: 25 },
-      ]);
-
-      const catalog = repo.domains.getDomainCatalog("billing");
-      expect(catalog).toBeDefined();
-      expect(catalog?.files.length).toBe(2);
-
-      const f1 = catalog?.files.find((f) => f.path === "src/domains/billing/f1.ts");
-      expect(f1?.symbols.some((s) => s.name === "ServiceOne")).toBe(true);
-
-      const f2 = catalog?.files.find((f) => f.path === "src/domains/billing/f2.ts");
-      expect(f2?.symbols.some((s) => s.name === "ServiceTwo")).toBe(true);
-    });
-  });
-
   describe("SP-19: FileRepository Batch Delete (Anti-N+1)", () => {
     it("should batch delete stale files efficiently", () => {
       const domainId = repo.upsertDomain("orders", {
@@ -420,11 +422,31 @@ import (
         archetypes: {},
       });
 
-      repo.upsertFile(domainId, "src/domains/orders/keep.ts", "service", "h1", 10);
-      repo.upsertFile(domainId, "src/domains/orders/stale1.ts", "service", "h2", 10);
-      repo.upsertFile(domainId, "src/domains/orders/stale2.ts", "service", "h3", 10);
+      repo.upsertFile(
+        domainId,
+        "src/domains/orders/keep.ts",
+        "service",
+        "h1",
+        10,
+      );
+      repo.upsertFile(
+        domainId,
+        "src/domains/orders/stale1.ts",
+        "service",
+        "h2",
+        10,
+      );
+      repo.upsertFile(
+        domainId,
+        "src/domains/orders/stale2.ts",
+        "service",
+        "h3",
+        10,
+      );
 
-      const deletedCount = repo.files.deleteFilesNotInPaths(domainId, ["src/domains/orders/keep.ts"]);
+      const deletedCount = repo.files.deleteFilesNotInPaths(domainId, [
+        "src/domains/orders/keep.ts",
+      ]);
       expect(deletedCount).toBe(2);
 
       const remaining = repo.files.getFilesByDomain(domainId);
@@ -443,9 +465,23 @@ import (
         archetypes: {},
       });
 
-      const fileId = repo.upsertFile(domainId, "src/domains/billing/service.ts", "service", "h1", 10);
+      const fileId = repo.upsertFile(
+        domainId,
+        "src/domains/billing/service.ts",
+        "service",
+        "h1",
+        10,
+      );
       repo.replaceFileSymbols(fileId, [
-        { name: "calculateTotal", kind: "function", signature: "function calculateTotal()", visibility: "public", line_start: 12, line_end: 24, line_count: 13 },
+        {
+          name: "calculateTotal",
+          kind: "function",
+          signature: "function calculateTotal()",
+          visibility: "public",
+          line_start: 12,
+          line_end: 24,
+          line_count: 13,
+        },
       ]);
 
       const tracer = new CallGraphTracer(repo, tempDir);

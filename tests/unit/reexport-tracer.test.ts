@@ -59,17 +59,35 @@ export class OrderService {
     const domainId = repo.upsertDomain("core", { root: "." });
 
     const cAst = await parser.parseFile(controllerPath, controllerCode);
-    const cId = repo.upsertFile(domainId, controllerPath, "controller", computeContentHash(controllerCode), 10);
+    const cId = repo.upsertFile(
+      domainId,
+      controllerPath,
+      "controller",
+      computeContentHash(controllerCode),
+      10,
+    );
     repo.replaceFileSymbols(cId, cAst.symbols);
     repo.replaceFileDependencies(cId, cAst.dependencies);
 
     const bAst = await parser.parseFile(barrelPath, barrelCode);
-    const bId = repo.upsertFile(domainId, barrelPath, "service", computeContentHash(barrelCode), 5);
+    const bId = repo.upsertFile(
+      domainId,
+      barrelPath,
+      "service",
+      computeContentHash(barrelCode),
+      5,
+    );
     repo.replaceFileSymbols(bId, bAst.symbols);
     repo.replaceFileDependencies(bId, bAst.dependencies);
 
     const sAst = await parser.parseFile(actualServicePath, actualServiceCode);
-    const sId = repo.upsertFile(domainId, actualServicePath, "service", computeContentHash(actualServiceCode), 10);
+    const sId = repo.upsertFile(
+      domainId,
+      actualServicePath,
+      "service",
+      computeContentHash(actualServiceCode),
+      10,
+    );
     repo.replaceFileSymbols(sId, sAst.symbols);
     repo.replaceFileDependencies(sId, sAst.dependencies);
 
@@ -87,4 +105,3 @@ export class OrderService {
     expect(found?.symbol?.kind).toBe("class");
   });
 });
-

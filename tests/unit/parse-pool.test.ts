@@ -26,12 +26,25 @@ describe("septum parallel Tree-sitter parse pool", () => {
 
     const engine = new ASTParserEngine();
     for (const idx of [0, 17, 79]) {
-      const single = await engine.parseFile(items[idx]!.fullPath, items[idx]!.content);
+      const single = await engine.parseFile(
+        items[idx]!.fullPath,
+        items[idx]!.content,
+      );
       const parallel = poolRes!.results[idx]!.ast;
       expect(parallel.status).toBe(single.status);
-      expect(parallel.symbols.map((s) => s.name)).toEqual(single.symbols.map((s) => s.name));
-      expect(parallel.dependencies.map((d) => d.raw_import)).toEqual(
-        single.dependencies.map((d) => d.raw_import),
+      expect(parallel.symbols.map((s) => s.name)).toEqual(
+        single.symbols.map((s) => s.name),
+      );
+      expect(
+        parallel.dependencies.map((d) => ({
+          target: d.target,
+          statement: d.statement,
+        })),
+      ).toEqual(
+        single.dependencies.map((d) => ({
+          target: d.target,
+          statement: d.statement,
+        })),
       );
     }
   });
@@ -67,7 +80,10 @@ describe("septum parallel Tree-sitter parse pool", () => {
       const srcDir = join(root, "src");
       mkdirSync(srcDir, { recursive: true });
       for (let i = 0; i < 220; i++) {
-        writeFileSync(join(srcDir, `mod_${i}.ts`), `export const val_${i} = ${i};\nexport function get_${i}() { return val_${i}; }\n`);
+        writeFileSync(
+          join(srcDir, `mod_${i}.ts`),
+          `export const val_${i} = ${i};\nexport function get_${i}() { return val_${i}; }\n`,
+        );
       }
 
       const db = new SeptumDatabase(join(root, ".septum", "septum.db"));

@@ -28,7 +28,7 @@ def run(binary):
             target.write_text(source)
         with McpSession(command, root) as session:
             tools = session.request('tools/list', {})['tools']
-            assert {tool['name'] for tool in tools} == {'septum_map', 'septum_symbol', 'septum_slice', 'septum_boundary'}
+            assert {tool['name'] for tool in tools} == {'septum_map', 'septum_symbol', 'septum_slice', 'septum_boundary', 'septum_app'}
             for name, directory in corpus['domains'].items():
                 session.tool('septum_map', {'action': 'register', 'domain': name, 'root': directory, 'ingest_now': False})
             session.tool('septum_map', {'action': 'register', 'domain': 'app', 'root': 'app', 'ingest_now': True})

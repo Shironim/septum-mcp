@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
@@ -18,10 +26,19 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-async function initIndexedRepo(root: string, symbolName: string): Promise<void> {
+async function initIndexedRepo(
+  root: string,
+  symbolName: string,
+): Promise<void> {
   mkdirSync(join(root, "src/core"), { recursive: true });
-  writeFileSync(join(root, "package.json"), JSON.stringify({ name: symbolName }));
-  writeFileSync(join(root, "src/core/mod.ts"), `export function ${symbolName}() { return 42; }\n`);
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: symbolName }),
+  );
+  writeFileSync(
+    join(root, "src/core/mod.ts"),
+    `export function ${symbolName}() { return 42; }\n`,
+  );
   const db = new SeptumDatabase(join(root, ".septum/septum.db"));
   try {
     const repo = new SeptumRepository(db.raw);
@@ -38,7 +55,10 @@ async function initIndexedRepo(root: string, symbolName: string): Promise<void> 
 class StdioMcpClient {
   private proc: ChildProcessWithoutNullStreams;
   private buffer = "";
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private pending = new Map<
+    number,
+    { resolve: (v: any) => void; reject: (e: Error) => void }
+  >();
   private nextId = 1;
 
   constructor(cwd: string, env: Record<string, string | undefined>) {
@@ -68,7 +88,11 @@ class StdioMcpClient {
     });
   }
 
-  request(method: string, params: Record<string, unknown> = {}, timeoutMs = 8000): Promise<any> {
+  request(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs = 8000,
+  ): Promise<any> {
     const id = this.nextId++;
     return new Promise((resolvePromise, rejectPromise) => {
       const timer = setTimeout(() => {
@@ -85,12 +109,16 @@ class StdioMcpClient {
           rejectPromise(err);
         },
       });
-      this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      this.proc.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+      );
     });
   }
 
   notify(method: string, params: Record<string, unknown> = {}): void {
-    this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    this.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`,
+    );
   }
 
   async close(): Promise<number | null> {
@@ -108,7 +136,10 @@ class StdioMcpClient {
   }
 }
 
-async function waitForCondition(fn: () => boolean, timeoutMs = 4000): Promise<void> {
+async function waitForCondition(
+  fn: () => boolean,
+  timeoutMs = 4000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (fn()) return;
@@ -130,7 +161,9 @@ afterEach(() => {
     try {
       const pidFile = join(dir, "daemon.pid");
       if (existsSync(pidFile)) {
-        const meta = JSON.parse(readFileSync(pidFile, "utf8")) as { pid?: number };
+        const meta = JSON.parse(readFileSync(pidFile, "utf8")) as {
+          pid?: number;
+        };
         if (typeof meta.pid === "number") {
           try {
             process.kill(meta.pid, "SIGKILL");
@@ -151,7 +184,10 @@ describe("septum shared daemon multiplexer", () => {
       SEPTUM_NO_DAEMON: "0",
     };
 
-    const clients = Array.from({ length: 6 }, () => new StdioMcpClient(daemonDir, env));
+    const clients = Array.from(
+      { length: 6 },
+      () => new StdioMcpClient(daemonDir, env),
+    );
     try {
       const responses = await Promise.all(
         clients.map((c) =>
@@ -159,14 +195,16 @@ describe("septum shared daemon multiplexer", () => {
             protocolVersion: "2024-11-05",
             capabilities: {},
             clientInfo: { name: "herd-test", version: "1.0" },
-          })
-        )
+          }),
+        ),
       );
       for (const r of responses) {
         expect(r.result?.serverInfo?.name).toBe("septum-mcp-server");
       }
 
-      const pidMeta = JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number };
+      const pidMeta = JSON.parse(
+        readFileSync(join(daemonDir, "daemon.pid"), "utf8"),
+      ) as { pid: number };
       spawnedDaemonPids.add(pidMeta.pid);
       expect(typeof pidMeta.pid).toBe("number");
       expect(statSync(join(daemonDir, "daemon.sock")).mode & 0o777).toBe(0o600);
@@ -194,10 +232,20 @@ describe("septum shared daemon multiplexer", () => {
     });
 
     try {
-      await clientA.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "A", version: "1" } });
-      await clientB.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "B", version: "1" } });
+      await clientA.request("initialize", {
+        protocolVersion: "2024-11-05",
+        capabilities: {},
+        clientInfo: { name: "A", version: "1" },
+      });
+      await clientB.request("initialize", {
+        protocolVersion: "2024-11-05",
+        capabilities: {},
+        clientInfo: { name: "B", version: "1" },
+      });
 
-      const pidMeta = JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number };
+      const pidMeta = JSON.parse(
+        readFileSync(join(daemonDir, "daemon.pid"), "utf8"),
+      ) as { pid: number };
       spawnedDaemonPids.add(pidMeta.pid);
 
       const okA = await clientA.request("tools/call", {
@@ -233,8 +281,16 @@ describe("septum shared daemon multiplexer", () => {
       SEPTUM_DAEMON_IDLE_MS: "5000",
       SEPTUM_DAEMON_BUILD_HASH: "build-v1",
     });
-    await c1.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "v1", version: "1" } });
-    const pid1 = (JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number }).pid;
+    await c1.request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "v1", version: "1" },
+    });
+    const pid1 = (
+      JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as {
+        pid: number;
+      }
+    ).pid;
     spawnedDaemonPids.add(pid1);
     await c1.close();
 
@@ -244,10 +300,16 @@ describe("septum shared daemon multiplexer", () => {
       SEPTUM_DAEMON_IDLE_MS: "5000",
       SEPTUM_DAEMON_BUILD_HASH: "build-v2",
     });
-    const init2 = await c2.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "v2", version: "1" } });
+    const init2 = await c2.request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "v2", version: "1" },
+    });
     c2.notify("notifications/initialized");
     expect(init2.result?.serverInfo?.name).toBe("septum-mcp-server");
-    const pid2Meta = JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number; buildHash: string };
+    const pid2Meta = JSON.parse(
+      readFileSync(join(daemonDir, "daemon.pid"), "utf8"),
+    ) as { pid: number; buildHash: string };
     spawnedDaemonPids.add(pid2Meta.pid);
     expect(pid2Meta.pid).not.toBe(pid1);
     expect(pid2Meta.buildHash).toBe("build-v2");
@@ -265,7 +327,11 @@ describe("septum shared daemon multiplexer", () => {
 
     const listRes = await c2.request("tools/list", {});
     expect(Array.isArray(listRes.result?.tools)).toBe(true);
-    const pid3 = (JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number }).pid;
+    const pid3 = (
+      JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as {
+        pid: number;
+      }
+    ).pid;
     spawnedDaemonPids.add(pid3);
     expect(pid3).not.toBe(pid2Meta.pid);
     await c2.close();
@@ -277,13 +343,24 @@ describe("septum shared daemon multiplexer", () => {
       SEPTUM_DAEMON_DIR: daemonDir,
       SEPTUM_DAEMON_IDLE_MS: "250",
     });
-    await client.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "idle", version: "1" } });
-    const pid = (JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as { pid: number }).pid;
+    await client.request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "idle", version: "1" },
+    });
+    const pid = (
+      JSON.parse(readFileSync(join(daemonDir, "daemon.pid"), "utf8")) as {
+        pid: number;
+      }
+    ).pid;
     spawnedDaemonPids.add(pid);
     const code = await client.close();
     expect(code).toBe(0);
 
-    await waitForCondition(() => !existsSync(join(daemonDir, "daemon.pid")), 4000);
+    await waitForCondition(
+      () => !existsSync(join(daemonDir, "daemon.pid")),
+      4000,
+    );
     await waitForCondition(() => {
       try {
         process.kill(pid, 0);

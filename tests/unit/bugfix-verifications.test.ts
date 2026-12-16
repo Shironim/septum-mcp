@@ -19,9 +19,33 @@ describe("Bugfix Verifications: 4 Root Cause Fixes", () => {
 
     try {
       repo.upsertDomain("core", { root: "src/core" });
-      const f1Id = repo.upsertFile(1, "src/core/parser/a.ts", "source", "hash-a", 10, 100, 100);
-      const f2Id = repo.upsertFile(1, "src/core/parser/b.ts", "source", "hash-b", 10, 100, 100);
-      const callerId = repo.upsertFile(1, "src/core/caller.ts", "source", "hash-c", 10, 100, 100);
+      const f1Id = repo.upsertFile(
+        1,
+        "src/core/parser/a.ts",
+        "source",
+        "hash-a",
+        10,
+        100,
+        100,
+      );
+      const f2Id = repo.upsertFile(
+        1,
+        "src/core/parser/b.ts",
+        "source",
+        "hash-b",
+        10,
+        100,
+        100,
+      );
+      const callerId = repo.upsertFile(
+        1,
+        "src/core/caller.ts",
+        "source",
+        "hash-c",
+        10,
+        100,
+        100,
+      );
 
       repo.replaceFileSymbols(f1Id, [
         {
@@ -64,14 +88,21 @@ describe("Bugfix Verifications: 4 Root Cause Fixes", () => {
         query: "cleanLiteral",
       };
       const parsedArgs = SymbolToolSchema.parse(rawAmbiguousArgs);
-      const ambiguousResult = await handleSymbolTool(repo, config, { ...parsedArgs, format: "json" as const });
+      const ambiguousResult = await handleSymbolTool(repo, config, {
+        ...parsedArgs,
+        format: "json" as const,
+      });
       const parsedAmbiguous = JSON.parse(ambiguousResult.content[0].text);
       expect(parsedAmbiguous.status).toBe("ambiguous");
       expect(parsedAmbiguous.candidates.length).toBe(2);
 
       // 2. With symbol_ref: passes SymbolToolSchema validation and isolates callers
-      const candidateA = parsedAmbiguous.candidates.find((c: any) => c.file_path === "src/core/parser/a.ts");
-      const candidateB = parsedAmbiguous.candidates.find((c: any) => c.file_path === "src/core/parser/b.ts");
+      const candidateA = parsedAmbiguous.candidates.find(
+        (c: any) => c.file_path === "src/core/parser/a.ts",
+      );
+      const candidateB = parsedAmbiguous.candidates.find(
+        (c: any) => c.file_path === "src/core/parser/b.ts",
+      );
       expect(candidateA).toBeDefined();
       expect(candidateB).toBeDefined();
 
@@ -79,40 +110,58 @@ describe("Bugfix Verifications: 4 Root Cause Fixes", () => {
         action: "impact",
         symbol_ref: candidateA.symbol_ref,
       });
-      const resolvedWithRefResult = await handleSymbolTool(repo, config, { ...schemaParsedWithRef, format: "json" as const });
+      const resolvedWithRefResult = await handleSymbolTool(repo, config, {
+        ...schemaParsedWithRef,
+        format: "json" as const,
+      });
       const parsedRefResult = JSON.parse(resolvedWithRefResult.content[0].text);
       expect(parsedRefResult.target_symbol).toBe("cleanLiteral");
       expect(parsedRefResult.found_in_index).toBe(true);
       expect(parsedRefResult.impact_summary.total_dependents).toBe(1);
       expect(parsedRefResult.inbound_callers.length).toBe(1);
-      expect(parsedRefResult.inbound_callers[0].file).toBe("src/core/caller.ts");
+      expect(parsedRefResult.inbound_callers[0].file).toBe(
+        "src/core/caller.ts",
+      );
 
       // 3. Candidate B (b.ts) must have 0 callers and not leak caller from a.ts!
       const schemaParsedB = SymbolToolSchema.parse({
         action: "impact",
         symbol_ref: candidateB.symbol_ref,
       });
-      const resultB = await handleSymbolTool(repo, config, { ...schemaParsedB, format: "json" as const });
+      const resultB = await handleSymbolTool(repo, config, {
+        ...schemaParsedB,
+        format: "json" as const,
+      });
       const parsedB = JSON.parse(resultB.content[0].text);
       expect(parsedB.impact_summary.total_dependents).toBe(0);
       expect(parsedB.inbound_callers.length).toBe(0);
 
       // 4. Windows backslash path normalization on file_path
-      const resolvedWindowsResult = await handleSymbolTool(repo, config, SymbolToolSchema.parse({
-        action: "impact",
-        query: "cleanLiteral",
-        file_path: "src\\core\\parser\\a.ts",
-       format: "json"}));
+      const resolvedWindowsResult = await handleSymbolTool(
+        repo,
+        config,
+        SymbolToolSchema.parse({
+          action: "impact",
+          query: "cleanLiteral",
+          file_path: "src\\core\\parser\\a.ts",
+          format: "json",
+        }),
+      );
       const parsedWinResult = JSON.parse(resolvedWindowsResult.content[0].text);
       expect(parsedWinResult.found_in_index).toBe(true);
       expect(parsedWinResult.impact_summary.total_dependents).toBe(1);
 
       // 5. Non-existent file_path early returns found_in_index: false with 0 dependents
-      const nonExistentResult = await handleSymbolTool(repo, config, SymbolToolSchema.parse({
-        action: "impact",
-        query: "cleanLiteral",
-        file_path: "src/core/parser/nonexistent.ts",
-       format: "json"}));
+      const nonExistentResult = await handleSymbolTool(
+        repo,
+        config,
+        SymbolToolSchema.parse({
+          action: "impact",
+          query: "cleanLiteral",
+          file_path: "src/core/parser/nonexistent.ts",
+          format: "json",
+        }),
+      );
       const parsedNonExistent = JSON.parse(nonExistentResult.content[0].text);
       expect(parsedNonExistent.found_in_index).toBe(false);
       expect(parsedNonExistent.impact_summary.total_dependents).toBe(0);
@@ -133,7 +182,9 @@ describe("Bugfix Verifications: 4 Root Cause Fixes", () => {
       mkdirSync(join(parent, "sibling"), { recursive: true });
       execFileSync("git", ["init", "-q"], { cwd: parent });
       execFileSync("git", ["config", "user.name", "Test"], { cwd: parent });
-      execFileSync("git", ["config", "user.email", "test@test.local"], { cwd: parent });
+      execFileSync("git", ["config", "user.email", "test@test.local"], {
+        cwd: parent,
+      });
 
       writeFileSync(join(workspace, "src/index.ts"), "export const x = 1;\n");
       writeFileSync(join(parent, "sibling/other.ts"), "export const y = 2;\n");
@@ -143,7 +194,10 @@ describe("Bugfix Verifications: 4 Root Cause Fixes", () => {
       const config = SeptumConfigSchema.parse({
         domains: { backend: { root: "src" } },
       });
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(workspace, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(workspace, repo),
+      );
 
       // Running auditStagedFiles from the nested subfolder
       const result = await auditStagedFiles(evaluator, config, workspace, repo);

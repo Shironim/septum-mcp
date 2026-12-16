@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LaravelSemanticExtractor } from "../src/core/parser/extractors/laravel-semantic.ts";
+import { LaravelSemanticExtractor } from "../src/core/slice/laravel-semantic.ts";
 import { VerticalSliceTracer } from "../src/core/resolver/vertical-slice-tracer.ts";
 import type { VerticalSliceRecord } from "../src/types/index.ts";
 
@@ -101,38 +101,96 @@ describe("VerticalSliceTracer End-to-End Tracing", () => {
     expect(res.entrypoint?.method).toBe("POST");
     expect(res.entrypoint?.uri).toBe("/orders/{id}/status");
     expect(res.chain?.length).toBe(5);
-    expect(res.chain?.some((c) => c.stage === "validation" && c.symbol === "UpdateOrderStatusRequest")).toBe(true);
-    expect(res.chain?.some((c) => c.stage === "controller" && c.symbol === "OrderController::updateStatus")).toBe(true);
-    expect(res.chain?.some((c) => c.stage === "entity" && c.symbol === "Order")).toBe(true);
-    expect(res.message).toContain("Vertical slice target match (exact): POST /orders/{id}/status -> OrderController@updateStatus");
+    expect(
+      res.chain?.some(
+        (c) =>
+          c.stage === "validation" && c.symbol === "UpdateOrderStatusRequest",
+      ),
+    ).toBe(true);
+    expect(
+      res.chain?.some(
+        (c) =>
+          c.stage === "controller" &&
+          c.symbol === "OrderController::updateStatus",
+      ),
+    ).toBe(true);
+    expect(
+      res.chain?.some((c) => c.stage === "entity" && c.symbol === "Order"),
+    ).toBe(true);
+    expect(res.message).toContain(
+      "Vertical slice target match (exact): POST /orders/{id}/status -> OrderController@updateStatus",
+    );
   });
 
   test("matches route path case exactly and treats placeholder-only matches as inferred", () => {
     const routes = [
-      { ...mockSlice, id: 2, http_method: "GET", route_uri: "/Users", controller_class: "UpperController" },
-      { ...mockSlice, id: 3, route_uri: "/users", controller_class: "LowerController" },
-      { ...mockSlice, id: 4, http_method: "GET", route_uri: "/users/{userId}", controller_class: "ParamController" },
-      { ...mockSlice, id: 5, http_method: "GET", route_uri: "/users", controller_class: "GetUsersController" },
+      {
+        ...mockSlice,
+        id: 2,
+        http_method: "GET",
+        route_uri: "/Users",
+        controller_class: "UpperController",
+      },
+      {
+        ...mockSlice,
+        id: 3,
+        route_uri: "/users",
+        controller_class: "LowerController",
+      },
+      {
+        ...mockSlice,
+        id: 4,
+        http_method: "GET",
+        route_uri: "/users/{userId}",
+        controller_class: "ParamController",
+      },
+      {
+        ...mockSlice,
+        id: 5,
+        http_method: "GET",
+        route_uri: "/users",
+        controller_class: "GetUsersController",
+      },
     ];
-    const routeTracer = new VerticalSliceTracer({ getAllVerticalSlices: () => routes } as any);
-    expect(routeTracer.trace("get /users").entrypoint?.controller).toBe("GetUsersController");
-    expect(routeTracer.trace("GET /Users").entrypoint?.controller).toBe("UpperController");
+    const routeTracer = new VerticalSliceTracer({
+      getAllVerticalSlices: () => routes,
+    } as any);
+    expect(routeTracer.trace("get /users").entrypoint?.controller).toBe(
+      "GetUsersController",
+    );
+    expect(routeTracer.trace("GET /Users").entrypoint?.controller).toBe(
+      "UpperController",
+    );
     expect(routeTracer.trace("GET /users/{id}").confidence).toBe("inferred");
     expect(routeTracer.trace("/users/{id}").confidence).toBe("inferred");
     expect(routeTracer.trace("/users/{id}").is_exact_match).toBe(false);
     expect(routeTracer.trace("/users/{userId}").confidence).toBe("exact");
     expect(routeTracer.trace("/users").alternatives?.length).toBeGreaterThan(0);
-    const multiple = new VerticalSliceTracer({ getAllVerticalSlices: () => [routes[2], { ...routes[2], id: 6, route_uri: "/users/{otherId}" }] } as any);
+    const multiple = new VerticalSliceTracer({
+      getAllVerticalSlices: () => [
+        routes[2],
+        { ...routes[2], id: 6, route_uri: "/users/{otherId}" },
+      ],
+    } as any);
     expect(multiple.trace("/users/{id}").found).toBe(false);
-    expect(multiple.trace("/users/{id}").diagnostics).toContain("ambiguous_target");
+    expect(multiple.trace("/users/{id}").diagnostics).toContain(
+      "ambiguous_target",
+    );
     expect(multiple.trace("/users/{id}").entrypoint).toBeUndefined();
     expect(multiple.trace("/users/{id}").alternatives?.length).toBe(2);
   });
 
   test("matches an unrestricted method on the root path and preserves ambiguity", () => {
     const wildcard = { ...mockSlice, http_method: "ANY", route_uri: "/" };
-    const options = { ...wildcard, id: 2, http_method: "OPTIONS", controller_class: "OptionsController" };
-    const rootTracer = new VerticalSliceTracer({ getAllVerticalSlices: () => [wildcard, options] } as any);
+    const options = {
+      ...wildcard,
+      id: 2,
+      http_method: "OPTIONS",
+      controller_class: "OptionsController",
+    };
+    const rootTracer = new VerticalSliceTracer({
+      getAllVerticalSlices: () => [wildcard, options],
+    } as any);
 
     expect(rootTracer.trace("ANY /").confidence).toBe("exact");
     const post = rootTracer.trace("POST /");
@@ -140,7 +198,9 @@ describe("VerticalSliceTracer End-to-End Tracing", () => {
     expect(post.entrypoint?.method).toBe("ANY");
     const ambiguous = rootTracer.trace("OPTIONS /");
     expect(ambiguous.diagnostics).toContain("ambiguous_target");
-    expect(ambiguous.alternatives?.map(candidate => candidate.method).sort()).toEqual(["ANY", "OPTIONS"]);
+    expect(
+      ambiguous.alternatives?.map((candidate) => candidate.method).sort(),
+    ).toEqual(["ANY", "OPTIONS"]);
   });
 
   test("resolves vertical slice via Controller@action syntax", () => {

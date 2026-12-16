@@ -21,7 +21,9 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
   });
 
   it("should distinguish audit-only vs blocking enforcement mode from repository config", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f208-enforce-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f208-enforce-"),
+    );
     const dbPath = path.join(tmpDir, ".septum", "septum.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
@@ -45,7 +47,9 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
   });
 
   it("should distinguish partial coverage from full coverage based on persisted metadata", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f208-coverage-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f208-coverage-"),
+    );
     const dbPath = path.join(tmpDir, ".septum", "septum.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
@@ -65,7 +69,9 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
       repo.setMeta("unsupported_files", JSON.stringify(["src/engine.rs"]));
       repo.setMeta(
         "skipped_files",
-        JSON.stringify([{ path: "src/big_bundle.js", reason: "file_too_large" }])
+        JSON.stringify([
+          { path: "src/big_bundle.js", reason: "file_too_large" },
+        ]),
       );
 
       const unsupp2 = JSON.parse(repo.getMeta("unsupported_files") || "[]");
@@ -81,7 +87,9 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
   });
 
   it("should verify commit rejection behavior: warn exits 0 (advisory), strict exits 1 (blocking)", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f208-rejection-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f208-rejection-"),
+    );
     const origCwd = process.cwd();
     const origExitCode = process.exitCode;
 
@@ -126,14 +134,23 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
       process.exitCode = 0;
       const dbStrict = new SeptumDatabase(dbPath);
       const repoStrict = new SeptumRepository(dbStrict.raw);
-      repoStrict.setMeta("settings_json", JSON.stringify({ enforcement: "strict" }));
+      repoStrict.setMeta(
+        "settings_json",
+        JSON.stringify({ enforcement: "strict" }),
+      );
       dbStrict.close();
 
       // Create violating import between billing and auth
       fs.mkdirSync(path.join(tmpDir, "src/auth"), { recursive: true });
-      fs.writeFileSync(path.join(tmpDir, "src/auth/service.ts"), "export class AuthService {}\n");
+      fs.writeFileSync(
+        path.join(tmpDir, "src/auth/service.ts"),
+        "export class AuthService {}\n",
+      );
       fs.mkdirSync(path.join(tmpDir, "src/billing"), { recursive: true });
-      fs.writeFileSync(path.join(tmpDir, "src/billing/service.ts"), "import { AuthService } from '../auth/service.ts';\nexport class BillingService {}\n");
+      fs.writeFileSync(
+        path.join(tmpDir, "src/billing/service.ts"),
+        "import { AuthService } from '../auth/service.ts';\nexport class BillingService {}\n",
+      );
 
       // Run with strict=true
       await handleCheckCommand({ staged: false, strict: true });
@@ -147,4 +164,3 @@ describe("F2-08: Readiness, Hook Status & Enforcement Diagnostics", () => {
     }
   });
 });
-

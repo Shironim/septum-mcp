@@ -46,7 +46,7 @@ describe("Cognitive Architecture Redesign", () => {
         [
           "export const TINY_FLAG = true;",
           "export function deepLeaf() { return TINY_FLAG ? 1 : 0; }",
-        ].join("\n")
+        ].join("\n"),
       );
       put(
         "src/core/service.ts",
@@ -60,7 +60,7 @@ describe("Cognitive Architecture Redesign", () => {
           "  const step4 = step3 * 2;",
           "  return step4 + deepLeaf();",
           "}",
-        ].join("\n")
+        ].join("\n"),
       );
       put(
         "src/mcp/handler.ts",
@@ -70,15 +70,29 @@ describe("Cognitive Architecture Redesign", () => {
           "export function handleAction(input: HandlerInput): number {",
           "  return executeCoreAction(input.req);",
           "}",
-        ].join("\n")
+        ].join("\n"),
       );
 
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-          mcp: { root: "src/mcp", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          mcp: {
+            root: "src/mcp",
+            allowed_dependencies: ["core"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await pipeline.run(config);
@@ -86,9 +100,16 @@ describe("Cognitive Architecture Redesign", () => {
       const res = await handleSymbolTool(
         repo,
         config,
-        { action: "context", context_mode: "deep", query: "handleAction", file_path: "src/mcp/handler.ts", include_dependencies: true , format: "json"},
+        {
+          action: "context",
+          context_mode: "deep",
+          query: "handleAction",
+          file_path: "src/mcp/handler.ts",
+          include_dependencies: true,
+          format: "json",
+        },
         pipeline,
-        root
+        root,
       );
       const payload = JSON.parse(res.content[0]!.text);
       expect(payload.dependency_depth).toBe(2);
@@ -97,21 +118,37 @@ describe("Cognitive Architecture Redesign", () => {
       const names = sourceItems.map((i: any) => i.name);
       // Target first, then depth-0 contract, then depth-1 direct call/contract, BEFORE depth-2 tiny helper/constant
       expect(names[0]).toBe("handleAction");
-      expect(names.indexOf("HandlerInput")).toBeLessThan(names.indexOf("deepLeaf"));
-      expect(names.indexOf("executeCoreAction")).toBeLessThan(names.indexOf("deepLeaf"));
-      expect(sourceItems.every((i: any) => typeof i.depth === "number")).toBe(true);
+      expect(names.indexOf("HandlerInput")).toBeLessThan(
+        names.indexOf("deepLeaf"),
+      );
+      expect(names.indexOf("executeCoreAction")).toBeLessThan(
+        names.indexOf("deepLeaf"),
+      );
+      expect(sourceItems.every((i: any) => typeof i.depth === "number")).toBe(
+        true,
+      );
 
       // max_depth: 1 stops before depth-2 transitive imports
       const resDepth1 = await handleSymbolTool(
         repo,
         config,
-        { action: "context", context_mode: "deep", query: "handleAction", file_path: "src/mcp/handler.ts", max_depth: 1, include_dependencies: true , format: "json"},
+        {
+          action: "context",
+          context_mode: "deep",
+          query: "handleAction",
+          file_path: "src/mcp/handler.ts",
+          max_depth: 1,
+          include_dependencies: true,
+          format: "json",
+        },
         pipeline,
-        root
+        root,
       );
       const payloadDepth1 = JSON.parse(resDepth1.content[0]!.text);
       expect(payloadDepth1.dependency_depth).toBe(1);
-      const depth1Names = payloadDepth1.items.filter((i: any) => i.kind === "source").map((i: any) => i.name);
+      const depth1Names = payloadDepth1.items
+        .filter((i: any) => i.kind === "source")
+        .map((i: any) => i.name);
       expect(depth1Names).toContain("executeCoreAction");
       expect(depth1Names).not.toContain("deepLeaf");
     } finally {
@@ -125,7 +162,7 @@ describe("Cognitive Architecture Redesign", () => {
       put("package.json", JSON.stringify({ name: "fixture", type: "module" }));
       put(
         "src/core/audit.ts",
-        "export function runCoreAudit(target: string) { return { ok: Boolean(target) }; }\n"
+        "export function runCoreAudit(target: string) { return { ok: Boolean(target) }; }\n",
       );
       put(
         "src/mcp/boundary.ts",
@@ -137,15 +174,29 @@ describe("Cognitive Architecture Redesign", () => {
           "function delegateBoundary(target: string) {",
           "  return runCoreAudit(target);",
           "}",
-        ].join("\n")
+        ].join("\n"),
       );
 
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-          mcp: { root: "src/mcp", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          mcp: {
+            root: "src/mcp",
+            allowed_dependencies: ["core"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await pipeline.run(config);
@@ -165,8 +216,28 @@ describe("Cognitive Architecture Redesign", () => {
         architecture_style: "rpc",
         entry_kind: "mcp_tool",
         execution_chain_json: JSON.stringify([
-          { stage: "ingress", symbol: "tool:check", file: "src/mcp/boundary.ts", line: 2, relationship: { kind: "declares", derivation: "source", reason: "Literal public name" } },
-          { stage: "controller", symbol: "handleBoundary", file: "src/mcp/boundary.ts", line: 2, relationship: { kind: "route_binding", derivation: "source", reason: "Registration" } },
+          {
+            stage: "ingress",
+            symbol: "tool:check",
+            file: "src/mcp/boundary.ts",
+            line: 2,
+            relationship: {
+              kind: "declares",
+              derivation: "source",
+              reason: "Literal public name",
+            },
+          },
+          {
+            stage: "controller",
+            symbol: "handleBoundary",
+            file: "src/mcp/boundary.ts",
+            line: 2,
+            relationship: {
+              kind: "route_binding",
+              derivation: "source",
+              reason: "Registration",
+            },
+          },
         ]),
       });
 
@@ -177,7 +248,9 @@ describe("Cognitive Architecture Redesign", () => {
       expect(symbols).toContain("handleBoundary");
       expect(symbols).toContain("delegateBoundary");
       expect(symbols).toContain("runCoreAudit");
-      const localNode = traced.chain!.find((n) => n.symbol === "delegateBoundary");
+      const localNode = traced.chain!.find(
+        (n) => n.symbol === "delegateBoundary",
+      );
       expect(localNode?.relationship?.reason).toBe("ast_local_call_site");
     } finally {
       db.close();
@@ -185,32 +258,59 @@ describe("Cognitive Architecture Redesign", () => {
   });
 
   it("Pillar 3: classifies explicit non-MVC archetypes and returns submodule zoom-in summaries for large domains", async () => {
-    expect(detectArchetype("src/core/parser/tree-sitter.ts", {})).toBe("parser");
-    expect(detectArchetype("src/core/resolver/call-graph-tracer.ts", {})).toBe("resolver");
-    expect(detectArchetype("src/core/ingestion/pipeline.ts", {})).toBe("pipeline");
+    expect(detectArchetype("src/core/parser/tree-sitter.ts", {})).toBe(
+      "parser",
+    );
+    expect(detectArchetype("src/core/resolver/call-graph-tracer.ts", {})).toBe(
+      "resolver",
+    );
+    expect(detectArchetype("src/core/ingestion/pipeline.ts", {})).toBe(
+      "pipeline",
+    );
     expect(detectArchetype("src/core/config/loader.ts", {})).toBe("config");
     expect(detectArchetype("src/mcp/server.ts", {})).toBe("server");
-    expect(detectArchetype("src/core/boundary/evaluator.ts", {})).toBe("service");
+    expect(detectArchetype("src/core/boundary/evaluator.ts", {})).toBe(
+      "service",
+    );
 
     const { root, db, repo, pipeline, put } = createFixture();
     try {
       put("package.json", JSON.stringify({ name: "fixture", type: "module" }));
       for (let i = 0; i < 15; i++) {
-        put(`src/core/parser/p${i}.ts`, `export function parse${i}() { return ${i}; }\n`);
+        put(
+          `src/core/parser/p${i}.ts`,
+          `export function parse${i}() { return ${i}; }\n`,
+        );
       }
       for (let i = 0; i < 12; i++) {
-        put(`src/core/resolver/r${i}.ts`, `export function resolve${i}() { return ${i}; }\n`);
+        put(
+          `src/core/resolver/r${i}.ts`,
+          `export function resolve${i}() { return ${i}; }\n`,
+        );
       }
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await pipeline.run(config);
 
-      const nav: any = buildNavigation(repo, { domain: "core", detail_level: "compact" }, root);
+      const nav: any = buildNavigation(
+        repo,
+        { domain: "core", detail_level: "compact" },
+        root,
+      );
       expect(nav.status).toBe("success");
       expect(nav.submodules).toBeDefined();
       expect(nav.submodules.length).toBe(2);
@@ -221,7 +321,11 @@ describe("Cognitive Architecture Redesign", () => {
       expect(nav.files.length).toBe(15);
       expect(nav.next[0]).toEqual({
         tool: "septum_map",
-        args: { action: "catalog", domain: "core", file_filter: "src/core/parser" },
+        args: {
+          action: "catalog",
+          domain: "core",
+          file_filter: "src/core/parser",
+        },
       });
     } finally {
       db.close();
@@ -229,27 +333,47 @@ describe("Cognitive Architecture Redesign", () => {
   });
 
   it("Pillar 4a: renders token-efficient format='text' for septum_map and septum_slice while preserving legacy format='compact'", async () => {
-    const legacyParsed = MapToolSchema.parse({ domain: "core", format: "compact" });
+    const legacyParsed = MapToolSchema.parse({
+      domain: "core",
+      format: "compact",
+    });
     expect(legacyParsed.detail_level).toBe("compact");
     expect(legacyParsed.format).toBe("text");
 
     const { root, db, repo, pipeline, put } = createFixture();
     try {
       put("package.json", JSON.stringify({ name: "fixture", type: "module" }));
-      put("src/core/audit.ts", "export function runCoreAudit(x: string) { return Boolean(x); }\n");
+      put(
+        "src/core/audit.ts",
+        "export function runCoreAudit(x: string) { return Boolean(x); }\n",
+      );
       put(
         "src/mcp/boundary.ts",
         [
           'import { runCoreAudit } from "../core/audit.ts";',
           "export function handleBoundary(x: string) { return runCoreAudit(x); }",
-        ].join("\n")
+        ].join("\n"),
       );
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-          mcp: { root: "src/mcp", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          mcp: {
+            root: "src/mcp",
+            allowed_dependencies: ["core"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await pipeline.run(config);
@@ -268,22 +392,78 @@ describe("Cognitive Architecture Redesign", () => {
         architecture_style: "rpc",
         entry_kind: "mcp_tool",
         execution_chain_json: JSON.stringify([
-          { stage: "ingress", symbol: "tool:check", file: "src/mcp/boundary.ts", line: 2, relationship: { kind: "declares", derivation: "source", reason: "Literal public name" } },
-          { stage: "controller", symbol: "handleBoundary", file: "src/mcp/boundary.ts", line: 2, relationship: { kind: "route_binding", derivation: "source", reason: "Registration" } },
+          {
+            stage: "ingress",
+            symbol: "tool:check",
+            file: "src/mcp/boundary.ts",
+            line: 2,
+            relationship: {
+              kind: "declares",
+              derivation: "source",
+              reason: "Literal public name",
+            },
+          },
+          {
+            stage: "controller",
+            symbol: "handleBoundary",
+            file: "src/mcp/boundary.ts",
+            line: 2,
+            relationship: {
+              kind: "route_binding",
+              derivation: "source",
+              reason: "Registration",
+            },
+          },
         ]),
       });
 
-      const mapJson = await handleMapTool(repo, config, { action: "catalog", detail_level: "compact", format: "json", ingest_now: false }, root);
-      const mapText = await handleMapTool(repo, config, { action: "catalog", detail_level: "compact", format: "text", ingest_now: false }, root);
+      const mapJson = await handleMapTool(
+        repo,
+        config,
+        {
+          action: "catalog",
+          detail_level: "compact",
+          format: "json",
+          ingest_now: false,
+        },
+        root,
+      );
+      const mapText = await handleMapTool(
+        repo,
+        config,
+        {
+          action: "catalog",
+          detail_level: "compact",
+          format: "text",
+          ingest_now: false,
+        },
+        root,
+      );
       expect(mapText.content[0]!.text).toContain("# Septum Map: workspace");
       expect(mapText.content[0]!.text).toContain("## Domains");
-      expect(Buffer.byteLength(mapText.content[0]!.text, "utf8")).toBeLessThan(Buffer.byteLength(mapJson.content[0]!.text, "utf8"));
+      expect(Buffer.byteLength(mapText.content[0]!.text, "utf8")).toBeLessThan(
+        Buffer.byteLength(mapJson.content[0]!.text, "utf8"),
+      );
 
-      const sliceJson = await handleSliceTool(repo, config, { query: "MCP tool:check", max_depth: 5, format: "json" }, root);
-      const sliceText = await handleSliceTool(repo, config, { query: "MCP tool:check", max_depth: 5, format: "text" }, root);
-      expect(sliceText.content[0]!.text).toContain("# Septum Slice: MCP tool:check");
+      const sliceJson = await handleSliceTool(
+        repo,
+        config,
+        { query: "MCP tool:check", max_depth: 5, format: "json" },
+        root,
+      );
+      const sliceText = await handleSliceTool(
+        repo,
+        config,
+        { query: "MCP tool:check", max_depth: 5, format: "text" },
+        root,
+      );
+      expect(sliceText.content[0]!.text).toContain(
+        "# Septum Slice: MCP tool:check",
+      );
       expect(sliceText.content[0]!.text).toContain("runCoreAudit");
-      expect(Buffer.byteLength(sliceText.content[0]!.text, "utf8")).toBeLessThan(Buffer.byteLength(sliceJson.content[0]!.text, "utf8"));
+      expect(
+        Buffer.byteLength(sliceText.content[0]!.text, "utf8"),
+      ).toBeLessThan(Buffer.byteLength(sliceJson.content[0]!.text, "utf8"));
     } finally {
       db.close();
     }
@@ -299,7 +479,7 @@ describe("Cognitive Architecture Redesign", () => {
           "class OrderService:",
           "    def process(self, order_id):",
           "        return {'id': order_id, 'status': 'ok'}",
-        ].join("\n")
+        ].join("\n"),
       );
       put(
         "app/handlers/order_handler.py",
@@ -312,14 +492,28 @@ describe("Cognitive Architecture Redesign", () => {
           "def _delegate_order(order_id):",
           "    svc = OrderService()",
           "    return svc.process(order_id)",
-        ].join("\n")
+        ].join("\n"),
       );
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          services: { root: "app/services", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-          handlers: { root: "app/handlers", allowed_dependencies: ["services"], forbidden_dependencies: [], archetypes: {} },
+          services: {
+            root: "app/services",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          handlers: {
+            root: "app/handlers",
+            allowed_dependencies: ["services"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await pipeline.run(config);
@@ -338,29 +532,67 @@ describe("Cognitive Architecture Redesign", () => {
         architecture_style: "fastapi",
         entry_kind: "http_route",
         execution_chain_json: JSON.stringify([
-          { stage: "ingress", symbol: "POST /orders", file: "app/handlers/order_handler.py", line: 3, relationship: { kind: "declares", derivation: "source", reason: "Route" } },
-          { stage: "controller", symbol: "handle_order", file: "app/handlers/order_handler.py", line: 3, relationship: { kind: "route_binding", derivation: "source", reason: "Handler" } },
+          {
+            stage: "ingress",
+            symbol: "POST /orders",
+            file: "app/handlers/order_handler.py",
+            line: 3,
+            relationship: {
+              kind: "declares",
+              derivation: "source",
+              reason: "Route",
+            },
+          },
+          {
+            stage: "controller",
+            symbol: "handle_order",
+            file: "app/handlers/order_handler.py",
+            line: 3,
+            relationship: {
+              kind: "route_binding",
+              derivation: "source",
+              reason: "Handler",
+            },
+          },
         ]),
       });
 
       const tracer = new VerticalSliceTracer(repo, root);
-      const traced = tracer.trace("POST /orders", 5, "app/handlers/order_handler.py");
+      const traced = tracer.trace(
+        "POST /orders",
+        5,
+        "app/handlers/order_handler.py",
+      );
       expect(traced.found).toBe(true);
       const symbols = traced.chain!.map((n) => n.symbol);
       expect(symbols).toContain("handle_order");
       expect(symbols).toContain("_delegate_order");
-      expect(symbols.some((s) => s.includes("OrderService") || s.includes("process"))).toBe(true);
+      expect(
+        symbols.some(
+          (s) => s.includes("OrderService") || s.includes("process"),
+        ),
+      ).toBe(true);
 
       // Source delegator expansion for thin Python local wrapper
       const symRes = await handleSymbolTool(
         repo,
         config,
-        { action: "context", context_mode: "source", query: "handle_order", file_path: "app/handlers/order_handler.py", include_source: true, include_dependencies: true , format: "json"},
+        {
+          action: "context",
+          context_mode: "source",
+          query: "handle_order",
+          file_path: "app/handlers/order_handler.py",
+          include_source: true,
+          include_dependencies: true,
+          format: "json",
+        },
         pipeline,
-        root
+        root,
       );
       const symPayload = JSON.parse(symRes.content[0]!.text);
-      expect(symPayload.source_slice?.delegated_implementation?.symbol).toBe("_delegate_order");
+      expect(symPayload.source_slice?.delegated_implementation?.symbol).toBe(
+        "_delegate_order",
+      );
     } finally {
       db.close();
     }

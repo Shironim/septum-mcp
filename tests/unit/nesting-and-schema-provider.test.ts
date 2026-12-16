@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { calculateControlFlowNesting, calculatePythonNesting } from "../../src/core/parser/boundary-tracker.ts";
+import {
+  calculateControlFlowNesting,
+  calculatePythonNesting,
+} from "../../src/core/parser/boundary-tracker.ts";
 import { LaravelMigrationSchemaProvider } from "../../src/core/parser/schema/providers/laravel-migration-provider.ts";
 import { SchemaProviderRegistry } from "../../src/core/parser/schema/schema-provider-registry.ts";
 import * as fs from "node:fs";
@@ -20,12 +23,12 @@ describe("Cyclomatic Nesting Depth Detector", () => {
 
   it("should calculate nesting depth for nested if and loop (> 4)", () => {
     const code = [
-      "function complexHandler($items) {",     // level 1
-      "  if (!empty($items)) {",               // level 2
-      "    foreach ($items as $item) {",       // level 3
-      "      try {",                           // level 4
-      "        if ($item->price > 100) {",     // level 5
-      "          while ($retryCount < 3) {",   // level 6
+      "function complexHandler($items) {", // level 1
+      "  if (!empty($items)) {", // level 2
+      "    foreach ($items as $item) {", // level 3
+      "      try {", // level 4
+      "        if ($item->price > 100) {", // level 5
+      "          while ($retryCount < 3) {", // level 6
       "            $this->dispatch();",
       "          }",
       "        }",
@@ -63,11 +66,11 @@ describe("Cyclomatic Nesting Depth Detector", () => {
 
   it("should calculate Python indentation nesting accurately", () => {
     const code = [
-      "def process_order(order):",         // level 1
-      "    if order.is_valid:",            // level 2
-      "        for item in order.items:",  // level 3
-      "            try:",                  // level 4
-      "                if item.count > 0:",// level 5
+      "def process_order(order):", // level 1
+      "    if order.is_valid:", // level 2
+      "        for item in order.items:", // level 3
+      "            try:", // level 4
+      "                if item.count > 0:", // level 5
       "                    pass",
       "            except Exception:",
       "                pass",
@@ -80,7 +83,9 @@ describe("Cyclomatic Nesting Depth Detector", () => {
 
 describe("Schema-First Entity Linkage & SPI", () => {
   it("should crawl Laravel migrations and extract column definitions", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-test-laravel-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-test-laravel-"),
+    );
     const migDir = path.join(tmpDir, "database", "migrations");
     fs.mkdirSync(migDir, { recursive: true });
 
@@ -103,7 +108,10 @@ return new class extends Migration {
     }
 };
 `;
-    fs.writeFileSync(path.join(migDir, "2024_01_01_000000_create_orders_table.php"), migrationContent);
+    fs.writeFileSync(
+      path.join(migDir, "2024_01_01_000000_create_orders_table.php"),
+      migrationContent,
+    );
 
     const provider = new LaravelMigrationSchemaProvider();
     expect(provider.canHandle(tmpDir)).toBe(true);
@@ -129,7 +137,9 @@ return new class extends Migration {
   });
 
   it("should resolve schema polimorphically through SchemaProviderRegistry", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-test-registry-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-test-registry-"),
+    );
     const migDir = path.join(tmpDir, "database", "migrations");
     fs.mkdirSync(migDir, { recursive: true });
 
@@ -141,7 +151,10 @@ Schema::create('products', function (Blueprint $table) {
     $table->timestamps();
 });
 `;
-    fs.writeFileSync(path.join(migDir, "2024_01_01_000000_create_products_table.php"), migrationContent);
+    fs.writeFileSync(
+      path.join(migDir, "2024_01_01_000000_create_products_table.php"),
+      migrationContent,
+    );
 
     const schema = SchemaProviderRegistry.resolveSchema(tmpDir, "Product");
     expect(schema).not.toBeNull();

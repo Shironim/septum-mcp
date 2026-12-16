@@ -16,7 +16,9 @@ describe("F2-01: Git Hook Preservation on Init", () => {
 
       expect(fs.existsSync(hookPath)).toBe(true);
       const content = fs.readFileSync(hookPath, "utf-8");
-      expect(content).toContain("Septum deterministic boundary pre-commit hook");
+      expect(content).toContain(
+        "Septum deterministic boundary pre-commit hook",
+      );
       expect(content).toContain("septum check --staged");
       expect(result?.status).toBe("installed");
       const stat = fs.statSync(hookPath);
@@ -35,7 +37,10 @@ describe("F2-01: Git Hook Preservation on Init", () => {
 
       const userHookContent = "#!/bin/sh\necho USER_EXISTING_CHECK\nexit 23\n";
       const hookPath = path.join(hooksDir, "pre-commit");
-      fs.writeFileSync(hookPath, userHookContent, { mode: 0o755, encoding: "utf-8" });
+      fs.writeFileSync(hookPath, userHookContent, {
+        mode: 0o755,
+        encoding: "utf-8",
+      });
 
       const result = installGitHook(tmpDir, false);
 
@@ -58,9 +63,13 @@ describe("F2-01: Git Hook Preservation on Init", () => {
       const hooksDir = path.join(gitDir, "hooks");
       fs.mkdirSync(hooksDir, { recursive: true });
 
-      const userHookContent = "#!/usr/bin/env python3\nimport sys\nprint('Python custom hook')\nsys.exit(0)\n";
+      const userHookContent =
+        "#!/usr/bin/env python3\nimport sys\nprint('Python custom hook')\nsys.exit(0)\n";
       const hookPath = path.join(hooksDir, "pre-commit");
-      fs.writeFileSync(hookPath, userHookContent, { mode: 0o700, encoding: "utf-8" });
+      fs.writeFileSync(hookPath, userHookContent, {
+        mode: 0o700,
+        encoding: "utf-8",
+      });
 
       const result = installGitHook(tmpDir, true);
 
@@ -77,7 +86,9 @@ describe("F2-01: Git Hook Preservation on Init", () => {
   });
 
   it("should update or keep existing Septum hook without conflict", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-hook-existing-septum-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-hook-existing-septum-"),
+    );
     try {
       const gitDir = path.join(tmpDir, ".git");
       const hooksDir = path.join(gitDir, "hooks");
@@ -89,7 +100,10 @@ echo "old hook"
 septum check --staged
 `;
       const hookPath = path.join(hooksDir, "pre-commit");
-      fs.writeFileSync(hookPath, oldSeptumHook, { mode: 0o755, encoding: "utf-8" });
+      fs.writeFileSync(hookPath, oldSeptumHook, {
+        mode: 0o755,
+        encoding: "utf-8",
+      });
 
       const result = installGitHook(tmpDir, false);
 

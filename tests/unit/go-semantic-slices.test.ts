@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { GoSemanticExtractor } from "../../src/core/parser/extractors/go-semantic.ts";
+import { GoSemanticExtractor } from "../../src/core/slice/go-semantic.ts";
 
 function createTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), `septum-test-${prefix}-`));
@@ -17,13 +17,18 @@ describe("GoSemanticExtractor (Gin, Echo, Chi)", () => {
       fs.writeFileSync(path.join(root, "go.mod"), "module fixture\n");
       for (const owner of ["first", "second"]) {
         fs.mkdirSync(path.join(root, owner));
-        fs.writeFileSync(path.join(root, owner, "handler.go"), `package ${owner}
+        fs.writeFileSync(
+          path.join(root, owner, "handler.go"),
+          `package ${owner}
 import web "net/http"
 func Show(w web.ResponseWriter, r *web.Request) {}
 type Handler struct{}
-func (h *Handler) Show(w web.ResponseWriter, r *web.Request) {}`);
+func (h *Handler) Show(w web.ResponseWriter, r *web.Request) {}`,
+        );
       }
-      fs.writeFileSync(path.join(root, "main.go"), `package main
+      fs.writeFileSync(
+        path.join(root, "main.go"),
+        `package main
 import (
   web "net/http"
   "fixture/first"
@@ -45,34 +50,78 @@ func routes() {
   web.DefaultServeMux.Handle("PATCH /wrapped", web.HandlerFunc(first.Show))
   if random() { show = first.Show }
   mux.HandleFunc("GET /uncertain", show)
-}`);
+}`,
+      );
       const slices = await extractor.extractSlices(root);
-      expect(slices.map(s => s.route_uri).sort()).toEqual(["/actual", "/direct", "/method", "/uncertain", "/wrapped"]);
-      expect(slices.find(s => s.route_uri === "/actual")).toMatchObject({
-        http_method: "GET", controller_file: "second/handler.go", controller_line: 3, action_name: "Show",
+      expect(slices.map((s) => s.route_uri).sort()).toEqual([
+        "/actual",
+        "/direct",
+        "/method",
+        "/uncertain",
+        "/wrapped",
+      ]);
+      expect(slices.find((s) => s.route_uri === "/actual")).toMatchObject({
+        http_method: "GET",
+        controller_file: "second/handler.go",
+        controller_line: 3,
+        action_name: "Show",
       });
-      expect(slices.find(s => s.route_uri === "/method")).toMatchObject({
-        http_method: "POST", controller_class: "Handler", controller_file: "first/handler.go", controller_line: 5,
+      expect(slices.find((s) => s.route_uri === "/method")).toMatchObject({
+        http_method: "POST",
+        controller_class: "Handler",
+        controller_file: "first/handler.go",
+        controller_line: 5,
       });
-      expect(slices.find(s => s.route_uri === "/direct")?.controller_file).toBe("first/handler.go");
-      expect(slices.find(s => s.route_uri === "/wrapped")?.controller_file).toBe("first/handler.go");
-      expect(JSON.parse(slices.find(s => s.route_uri === "/uncertain")!.execution_chain_json).map((node: { stage: string }) => node.stage))
-        .toEqual(["ingress"]);
+      expect(
+        slices.find((s) => s.route_uri === "/direct")?.controller_file,
+      ).toBe("first/handler.go");
+      expect(
+        slices.find((s) => s.route_uri === "/wrapped")?.controller_file,
+      ).toBe("first/handler.go");
+      expect(
+        JSON.parse(
+          slices.find((s) => s.route_uri === "/uncertain")!
+            .execution_chain_json,
+        ).map((node: { stage: string }) => node.stage),
+      ).toEqual(["ingress"]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
   for (const [framework, dependency, factory, verb, params, returns] of [
-    ["gin", "github.com/gin-gonic/gin", "Default", "GET", "*router.Context", "{}"],
-    ["echo", "github.com/labstack/echo/v4", "New", "GET", "router.Context", "error { return nil }"],
-    ["fiber", "github.com/gofiber/fiber/v2", "New", "Get", "*router.Ctx", "error { return nil }"],
+    [
+      "gin",
+      "github.com/gin-gonic/gin",
+      "Default",
+      "GET",
+      "*router.Context",
+      "{}",
+    ],
+    [
+      "echo",
+      "github.com/labstack/echo/v4",
+      "New",
+      "GET",
+      "router.Context",
+      "error { return nil }",
+    ],
+    [
+      "fiber",
+      "github.com/gofiber/fiber/v2",
+      "New",
+      "Get",
+      "*router.Ctx",
+      "error { return nil }",
+    ],
   ]) {
     it(`binds nested groups and shadowed receivers for ${framework}`, async () => {
       const root = createTempDir(`ast-${framework}`);
       try {
         fs.writeFileSync(path.join(root, "go.mod"), "module fixture\n");
-        fs.writeFileSync(path.join(root, "routes.go"), `package fixture
+        fs.writeFileSync(
+          path.join(root, "routes.go"),
+          `package fixture
 import router "${dependency}"
 func handler(c ${params}) ${returns}
 func setup(prefix string) {
@@ -87,10 +136,19 @@ func setup(prefix string) {
   group.${verb}("/summary", handler)
   dynamic := r.Group(prefix)
   dynamic.${verb}("/unresolved", handler)
-}`);
+}`,
+        );
         const slices = await extractor.extractSlices(root);
-        expect(slices.map(s => s.route_uri).sort()).toEqual(["/api/summary", "/api/v1/items", "/other/items"]);
-        expect(slices.every(s => s.controller_file === "routes.go" && s.controller_line === 3)).toBe(true);
+        expect(slices.map((s) => s.route_uri).sort()).toEqual([
+          "/api/summary",
+          "/api/v1/items",
+          "/other/items",
+        ]);
+        expect(
+          slices.every(
+            (s) => s.controller_file === "routes.go" && s.controller_line === 3,
+          ),
+        ).toBe(true);
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
       }
@@ -101,7 +159,9 @@ func setup(prefix string) {
     const root = createTempDir("ast-chi-mount");
     try {
       fs.writeFileSync(path.join(root, "go.mod"), "module fixture\n");
-      fs.writeFileSync(path.join(root, "routes.go"), `package fixture
+      fs.writeFileSync(
+        path.join(root, "routes.go"),
+        `package fixture
 import (
   "net/http"
   router "github.com/go-chi/chi/v5"
@@ -116,12 +176,16 @@ func setup() {
   r.Route("/first", func(r router.Router) { nested(r) })
   r.Route("/second", func(r router.Router) { nested(r) })
 }
-func nested(r router.Router) { r.With(middleware).Get("/helper", handler) }`);
+func nested(r router.Router) { r.With(middleware).Get("/helper", handler) }`,
+      );
       const slices = await extractor.extractSlices(root);
-      expect(slices.map(s => s.route_uri).sort()).toEqual([
-        "/first/helper", "/left/mounted", "/right/mounted", "/second/helper",
+      expect(slices.map((s) => s.route_uri).sort()).toEqual([
+        "/first/helper",
+        "/left/mounted",
+        "/right/mounted",
+        "/second/helper",
       ]);
-      expect(slices.every(s => s.controller_line === 6)).toBe(true);
+      expect(slices.every((s) => s.controller_line === 6)).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -131,7 +195,9 @@ func nested(r router.Router) { r.With(middleware).Get("/helper", handler) }`);
     const root = createTempDir("ast-fiber-mount");
     try {
       fs.writeFileSync(path.join(root, "go.mod"), "module fixture\n");
-      fs.writeFileSync(path.join(root, "main.go"), `package fixture
+      fs.writeFileSync(
+        path.join(root, "main.go"),
+        `package fixture
 import fiber "github.com/gofiber/fiber/v2"
 func handler(c *fiber.Ctx) error { return nil }
 func setup(prefix string) {
@@ -141,9 +207,12 @@ func setup(prefix string) {
   api.Get("/items", handler)
   app.Mount("/shop", child)
   app.Mount(prefix, child)
-}`);
+}`,
+      );
       const slices = await extractor.extractSlices(root);
-      expect(slices.map(s => [s.route_uri, s.controller_line])).toEqual([["/shop/v1/items", 3]]);
+      expect(slices.map((s) => [s.route_uri, s.controller_line])).toEqual([
+        ["/shop/v1/items", 3],
+      ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -208,25 +277,51 @@ func (s *PaymentService) Confirm(ctx context.Context) {
       }
       const slices = await extractor.extractSlices(root);
       for (const [uri, controller, service, file] of [
-        ["/api/v1/orders", "OrderHandler", "orders::Checkout", "handler/orders.go"],
-        ["/api/v1/payments/{id}/konfirmasi", "PaymentHandler", "svc::Confirm", "handler/payments.go"],
+        [
+          "/api/v1/orders",
+          "OrderHandler",
+          "orders::Checkout",
+          "handler/orders.go",
+        ],
+        [
+          "/api/v1/payments/{id}/konfirmasi",
+          "PaymentHandler",
+          "svc::Confirm",
+          "handler/payments.go",
+        ],
       ]) {
-        const slice = slices.find(s => s.route_uri === uri)!;
+        const slice = slices.find((s) => s.route_uri === uri)!;
         expect(slice.controller_class).toBe(controller);
         expect(slice.controller_file).toBe(file);
-        expect(JSON.parse(slice.execution_chain_json)).toContainEqual(expect.objectContaining({
-          stage: "service", symbol: service, file,
-        }));
+        expect(JSON.parse(slice.execution_chain_json)).toContainEqual(
+          expect.objectContaining({
+            stage: "service",
+            symbol: service,
+            file,
+          }),
+        );
       }
-      const unknown = slices.find(s => s.route_uri === "/api/v1/unknown")!;
+      const unknown = slices.find((s) => s.route_uri === "/api/v1/unknown")!;
       expect(unknown.controller_file).toBe("router/router.go");
-      expect(JSON.parse(unknown.execution_chain_json).some((n: any) => n.stage === "service")).toBe(false);
-      const checkout = slices.find(s => s.route_uri === "/api/v1/orders")!;
-      expect(JSON.parse(checkout.execution_chain_json)).toContainEqual(expect.objectContaining({
-        stage: "repository", symbol: "orders::Create", file: "handler/orders.go",
-      }));
-      const payment = slices.find(s => s.route_uri.endsWith("/konfirmasi"))!;
-      expect(JSON.parse(payment.execution_chain_json).some((n: any) => n.stage === "repository")).toBe(false);
+      expect(
+        JSON.parse(unknown.execution_chain_json).some(
+          (n: any) => n.stage === "service",
+        ),
+      ).toBe(false);
+      const checkout = slices.find((s) => s.route_uri === "/api/v1/orders")!;
+      expect(JSON.parse(checkout.execution_chain_json)).toContainEqual(
+        expect.objectContaining({
+          stage: "repository",
+          symbol: "orders::Create",
+          file: "handler/orders.go",
+        }),
+      );
+      const payment = slices.find((s) => s.route_uri.endsWith("/konfirmasi"))!;
+      expect(
+        JSON.parse(payment.execution_chain_json).some(
+          (n: any) => n.stage === "repository",
+        ),
+      ).toBe(false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -335,10 +430,32 @@ func SetupRouter(h *http.OrderHandler) *gin.Engine {
       expect(postSlice?.controller_class).toBe("OrderHandler");
 
       const postChain = JSON.parse(postSlice!.execution_chain_json);
-      expect(postChain.some((c: any) => c.stage === "ingress" && c.symbol.includes("POST /api/v1/orders"))).toBe(true);
-      expect(postChain.some((c: any) => c.stage === "validation" && c.symbol === "CreateOrderRequest")).toBe(true);
-      expect(postChain.some((c: any) => c.stage === "controller" && c.symbol.includes("OrderHandler::CreateOrder"))).toBe(true);
-      expect(postChain.some((c: any) => c.stage === "service" && c.symbol.includes("orderService::ProcessOrder"))).toBe(true);
+      expect(
+        postChain.some(
+          (c: any) =>
+            c.stage === "ingress" && c.symbol.includes("POST /api/v1/orders"),
+        ),
+      ).toBe(true);
+      expect(
+        postChain.some(
+          (c: any) =>
+            c.stage === "validation" && c.symbol === "CreateOrderRequest",
+        ),
+      ).toBe(true);
+      expect(
+        postChain.some(
+          (c: any) =>
+            c.stage === "controller" &&
+            c.symbol.includes("OrderHandler::CreateOrder"),
+        ),
+      ).toBe(true);
+      expect(
+        postChain.some(
+          (c: any) =>
+            c.stage === "service" &&
+            c.symbol.includes("orderService::ProcessOrder"),
+        ),
+      ).toBe(true);
 
       // Verify GET /api/v1/orders/:id
       const getSlice = slices.find((s) => s.http_method === "GET");
@@ -354,7 +471,10 @@ func SetupRouter(h *http.OrderHandler) *gin.Engine {
     const tempDir = createTempDir("chi");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module app\nrequire github.com/go-chi/chi/v5 v5.0.12\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module app\nrequire github.com/go-chi/chi/v5 v5.0.12\n",
+      );
 
       const chiCode = `
 package main
@@ -405,7 +525,10 @@ func Routes(h *ArticleHandler) chi.Router {
     const tempDir = createTempDir("nethttp");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module nethttpapp\n\ngo 1.22\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module nethttpapp\n\ngo 1.22\n",
+      );
 
       const code = `
 package main
@@ -468,7 +591,10 @@ func RegisterRoutes(mux *http.ServeMux, h *UserHandler) {
     const tempDir = createTempDir("scope-collision");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module myapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module myapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n",
+      );
 
       // File A: Public API routes
       const apiDir = path.join(tempDir, "api");
@@ -529,7 +655,10 @@ func GetMetrics(c *gin.Context) {
     const tempDir = createTempDir("nodto-hallucination");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module myapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module myapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n",
+      );
 
       const code = `
 package main
@@ -564,7 +693,13 @@ func SetupRouter(r *gin.Engine, h *DynamicHandler) {
 
       // Ensure validation stage is NOT present (no invented "RawRequest")
       expect(chain.some((c: any) => c.stage === "validation")).toBe(false);
-      expect(chain.some((c: any) => c.stage === "controller" && c.symbol === "DynamicHandler::ProcessUntyped")).toBe(true);
+      expect(
+        chain.some(
+          (c: any) =>
+            c.stage === "controller" &&
+            c.symbol === "DynamicHandler::ProcessUntyped",
+        ),
+      ).toBe(true);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
@@ -574,7 +709,10 @@ func SetupRouter(r *gin.Engine, h *DynamicHandler) {
     const tempDir = createTempDir("echo");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module echoapp\n\ngo 1.22\nrequire github.com/labstack/echo/v4 v4.11.4\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module echoapp\n\ngo 1.22\nrequire github.com/labstack/echo/v4 v4.11.4\n",
+      );
 
       const code = `
 package main
@@ -617,8 +755,17 @@ func Routes(e *echo.Echo, h *AuthHandler) {
       expect(slice.action_name).toBe("Login");
 
       const chain = JSON.parse(slice.execution_chain_json);
-      expect(chain.some((c: any) => c.stage === "validation" && c.symbol === "LoginPayload")).toBe(true);
-      expect(chain.some((c: any) => c.stage === "controller" && c.symbol === "AuthHandler::Login")).toBe(true);
+      expect(
+        chain.some(
+          (c: any) => c.stage === "validation" && c.symbol === "LoginPayload",
+        ),
+      ).toBe(true);
+      expect(
+        chain.some(
+          (c: any) =>
+            c.stage === "controller" && c.symbol === "AuthHandler::Login",
+        ),
+      ).toBe(true);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
@@ -628,7 +775,10 @@ func Routes(e *echo.Echo, h *AuthHandler) {
     const tempDir = createTempDir("server-methods");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module serverapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module serverapp\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n",
+      );
 
       const code = `
 package main
@@ -676,7 +826,10 @@ func (s *Server) SetupRoutes() {
     const tempDir = createTempDir("fiber");
 
     try {
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module fiberapp\n\ngo 1.22\nrequire github.com/gofiber/fiber/v2 v2.52.0\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module fiberapp\n\ngo 1.22\nrequire github.com/gofiber/fiber/v2 v2.52.0\n",
+      );
 
       const code = `
 package main
@@ -719,9 +872,25 @@ func SetupFiber(h *FiberOrderHandler) *fiber.App {
       expect(slice.action_name).toBe("CreateOrder");
 
       const chain = JSON.parse(slice.execution_chain_json);
-      expect(chain.some((c: any) => c.stage === "ingress" && c.symbol === "POST /api/fiber-orders")).toBe(true);
-      expect(chain.some((c: any) => c.stage === "validation" && c.symbol === "CreateFiberOrderRequest")).toBe(true);
-      expect(chain.some((c: any) => c.stage === "controller" && c.symbol === "FiberOrderHandler::CreateOrder")).toBe(true);
+      expect(
+        chain.some(
+          (c: any) =>
+            c.stage === "ingress" && c.symbol === "POST /api/fiber-orders",
+        ),
+      ).toBe(true);
+      expect(
+        chain.some(
+          (c: any) =>
+            c.stage === "validation" && c.symbol === "CreateFiberOrderRequest",
+        ),
+      ).toBe(true);
+      expect(
+        chain.some(
+          (c: any) =>
+            c.stage === "controller" &&
+            c.symbol === "FiberOrderHandler::CreateOrder",
+        ),
+      ).toBe(true);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
@@ -732,7 +901,10 @@ func SetupFiber(h *FiberOrderHandler) *fiber.App {
 
     beforeAll(() => {
       tempDir = createTempDir("go-clean-arch-l5");
-      fs.writeFileSync(path.join(tempDir, "go.mod"), "module shop\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n");
+      fs.writeFileSync(
+        path.join(tempDir, "go.mod"),
+        "module shop\n\ngo 1.22\nrequire github.com/gin-gonic/gin v1.9.1\n",
+      );
 
       // 1. Entity: internal/domain/order.go
       const domainDir = path.join(tempDir, "internal", "domain");
@@ -746,7 +918,7 @@ type Order struct {
     ID    int64
     Total float64
 }
-        `.trim()
+        `.trim(),
       );
 
       // 2. Repository: internal/repository/order_repo.go
@@ -764,7 +936,7 @@ type OrderRepository struct {}
 func (r *OrderRepository) Save(order *domain.Order) error {
     return nil
 }
-        `.trim()
+        `.trim(),
       );
 
       // 3. Service: internal/service/order_service.go
@@ -787,7 +959,7 @@ type OrderService struct {
 func (s *OrderService) ProcessOrder(order *domain.Order) error {
     return s.repo.Save(order)
 }
-        `.trim()
+        `.trim(),
       );
 
       // 4. Handler: internal/handler/order_handler.go
@@ -822,7 +994,7 @@ func (h *OrderHandler) Create(c *gin.Context) {
 func SetupRoutes(r *gin.Engine, h *OrderHandler) {
     r.POST("/orders", h.Create)
 }
-        `.trim()
+        `.trim(),
       );
     });
 
@@ -901,8 +1073,16 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {}`,
 
       expect(extractor.canHandle(root)).toBe(true);
       const slices = await extractor.extractSlices(root);
-      expect(slices.some((s) => s.http_method === "GET" && s.route_uri === "/api/v1/invoices")).toBe(true);
-      expect(slices.some((s) => s.http_method === "POST" && s.route_uri === "/api/v1/invoices")).toBe(true);
+      expect(
+        slices.some(
+          (s) => s.http_method === "GET" && s.route_uri === "/api/v1/invoices",
+        ),
+      ).toBe(true);
+      expect(
+        slices.some(
+          (s) => s.http_method === "POST" && s.route_uri === "/api/v1/invoices",
+        ),
+      ).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -912,7 +1092,8 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {}`,
     const root = createTempDir("echo-mw");
     try {
       const files: Record<string, string> = {
-        "go.mod": "module example.com/pos\ngo 1.26\nrequire github.com/labstack/echo/v4 v4.12.0\n",
+        "go.mod":
+          "module example.com/pos\ngo 1.26\nrequire github.com/labstack/echo/v4 v4.12.0\n",
         "internal/identity/branch_handler.go": `package identity
 import "github.com/labstack/echo/v4"
 type BranchHandler struct{}
@@ -941,19 +1122,33 @@ func main() {
       }
 
       const slices = await extractor.extractSlices(root);
-      const listSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/api/v1/branches");
-      const deleteSlice = slices.find((s) => s.http_method === "DELETE" && s.route_uri === "/api/v1/branches/:id");
-      const patchSlice = slices.find((s) => s.http_method === "PATCH" && s.route_uri === "/api/v1/branches/:id");
+      const listSlice = slices.find(
+        (s) => s.http_method === "GET" && s.route_uri === "/api/v1/branches",
+      );
+      const deleteSlice = slices.find(
+        (s) =>
+          s.http_method === "DELETE" && s.route_uri === "/api/v1/branches/:id",
+      );
+      const patchSlice = slices.find(
+        (s) =>
+          s.http_method === "PATCH" && s.route_uri === "/api/v1/branches/:id",
+      );
 
       expect(listSlice).toBeDefined();
       expect(listSlice?.action_name).toBe("List");
-      expect(listSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+      expect(listSlice?.controller_file).toBe(
+        "internal/identity/branch_handler.go",
+      );
       expect(deleteSlice).toBeDefined();
       expect(deleteSlice?.action_name).toBe("Destroy");
-      expect(deleteSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+      expect(deleteSlice?.controller_file).toBe(
+        "internal/identity/branch_handler.go",
+      );
       expect(patchSlice).toBeDefined();
       expect(patchSlice?.action_name).toBe("List");
-      expect(patchSlice?.controller_file).toBe("internal/identity/branch_handler.go");
+      expect(patchSlice?.controller_file).toBe(
+        "internal/identity/branch_handler.go",
+      );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

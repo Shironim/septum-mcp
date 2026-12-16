@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { BehavioralAnalyzer } from "../../src/core/parser/behavioral-analyzer.ts";
-import { LaravelSemanticExtractor } from "../../src/core/parser/extractors/laravel-semantic.ts";
+import { LaravelSemanticExtractor } from "../../src/core/slice/laravel-semantic.ts";
 import { VerticalSliceTracer } from "../../src/core/resolver/vertical-slice-tracer.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
@@ -70,7 +70,10 @@ class CleanupOrdersCommand {
   }
 }
 `;
-    fs.writeFileSync(path.join(commandsDir, "CleanupOrdersCommand.php"), commandContent);
+    fs.writeFileSync(
+      path.join(commandsDir, "CleanupOrdersCommand.php"),
+      commandContent,
+    );
 
     // 3. Create an Event Listener
     const listenerContent = `<?php
@@ -81,7 +84,10 @@ class SendOrderInvoiceListener {
   }
 }
 `;
-    fs.writeFileSync(path.join(listenersDir, "SendOrderInvoiceListener.php"), listenerContent);
+    fs.writeFileSync(
+      path.join(listenersDir, "SendOrderInvoiceListener.php"),
+      listenerContent,
+    );
 
     const extractor = new LaravelSemanticExtractor(tmpDir);
     const result = await extractor.extractSlices(tmpDir);
@@ -95,7 +101,11 @@ class SendOrderInvoiceListener {
 
     const jobChain = JSON.parse(jobSlice!.execution_chain_json);
     expect(jobChain.some((n: any) => n.stage === "transaction")).toBe(true);
-    expect(jobChain.some((n: any) => n.stage === "event" && n.symbol === "PaymentCompleted")).toBe(true);
+    expect(
+      jobChain.some(
+        (n: any) => n.stage === "event" && n.symbol === "PaymentCompleted",
+      ),
+    ).toBe(true);
 
     // Check Command Slice
     const cmdSlice = slices.find((s) => s.http_method === "CLI");
@@ -104,7 +114,11 @@ class SendOrderInvoiceListener {
     expect(cmdSlice?.entry_kind).toBe("scheduled_command");
 
     const cmdChain = JSON.parse(cmdSlice!.execution_chain_json);
-    expect(cmdChain.some((n: any) => n.stage === "job" && n.symbol === "ProcessPaymentJob")).toBe(true);
+    expect(
+      cmdChain.some(
+        (n: any) => n.stage === "job" && n.symbol === "ProcessPaymentJob",
+      ),
+    ).toBe(true);
 
     // Check Listener Slice
     const listenerSlice = slices.find((s) => s.http_method === "EVENT");
@@ -117,7 +131,10 @@ class SendOrderInvoiceListener {
   });
 
   it("should trace Omni-Trigger queries through VerticalSliceTracer", () => {
-    const tmpDbPath = path.join(os.tmpdir(), `septum-tracer-test-${Date.now()}.db`);
+    const tmpDbPath = path.join(
+      os.tmpdir(),
+      `septum-tracer-test-${Date.now()}.db`,
+    );
     const db = new SeptumDatabase(tmpDbPath);
     const repo = new SeptumRepository(db.raw);
 
@@ -136,8 +153,16 @@ class SendOrderInvoiceListener {
       entry_kind: "queue_job",
       execution_chain_json: JSON.stringify([
         { stage: "ingress", symbol: "JOB ProcessPaymentJob" },
-        { stage: "controller", symbol: "ProcessPaymentJob::handle", mutations: ["order.status"] },
-        { stage: "event", symbol: "PaymentCompleted", emits: ["PaymentCompleted"] },
+        {
+          stage: "controller",
+          symbol: "ProcessPaymentJob::handle",
+          mutations: ["order.status"],
+        },
+        {
+          stage: "event",
+          symbol: "PaymentCompleted",
+          emits: ["PaymentCompleted"],
+        },
       ]),
     });
 
@@ -147,11 +172,27 @@ class SendOrderInvoiceListener {
     const traceJob = tracer.trace("JOB ProcessPaymentJob");
     expect(traceJob.found).toBe(true);
     expect(traceJob.entrypoint?.controller).toBe("ProcessPaymentJob");
-    expect(traceJob.message).toContain("JOB job:ProcessPaymentJob -> ProcessPaymentJob@handle");
-    expect(traceJob.chain?.some((c) => c.symbol === "JOB ProcessPaymentJob")).toBe(true);
-    expect(traceJob.chain?.some((c) => c.stage === "controller" && c.symbol.includes("ProcessPaymentJob::handle"))).toBe(true);
-    expect(traceJob.chain?.some((c) => c.mutations?.includes("order.status"))).toBe(true);
-    expect(traceJob.chain?.some((c) => c.stage === "event" && c.symbol.includes("PaymentCompleted"))).toBe(true);
+    expect(traceJob.message).toContain(
+      "JOB job:ProcessPaymentJob -> ProcessPaymentJob@handle",
+    );
+    expect(
+      traceJob.chain?.some((c) => c.symbol === "JOB ProcessPaymentJob"),
+    ).toBe(true);
+    expect(
+      traceJob.chain?.some(
+        (c) =>
+          c.stage === "controller" &&
+          c.symbol.includes("ProcessPaymentJob::handle"),
+      ),
+    ).toBe(true);
+    expect(
+      traceJob.chain?.some((c) => c.mutations?.includes("order.status")),
+    ).toBe(true);
+    expect(
+      traceJob.chain?.some(
+        (c) => c.stage === "event" && c.symbol.includes("PaymentCompleted"),
+      ),
+    ).toBe(true);
 
     // Test natural language query
     const traceNL = tracer.trace("ProcessPaymentJob");

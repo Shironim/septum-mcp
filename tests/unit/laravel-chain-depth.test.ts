@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { LaravelSemanticExtractor } from "../../src/core/parser/extractors/laravel-semantic.ts";
+import { LaravelSemanticExtractor } from "../../src/core/slice/laravel-semantic.ts";
 import { VerticalSliceTracer } from "../../src/core/resolver/vertical-slice-tracer.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
@@ -20,12 +20,16 @@ describe("Laravel Execution Chain Depth (Action/Service & Inertia Props)", () =>
 
     // Create directory structure
     fs.mkdirSync(path.join(tempDir, "routes"), { recursive: true });
-    fs.mkdirSync(path.join(tempDir, "app/Http/Controllers"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "app/Http/Controllers"), {
+      recursive: true,
+    });
     fs.mkdirSync(path.join(tempDir, "app/Http/Requests"), { recursive: true });
     fs.mkdirSync(path.join(tempDir, "app/Actions"), { recursive: true });
     fs.mkdirSync(path.join(tempDir, "app/Services"), { recursive: true });
     fs.mkdirSync(path.join(tempDir, "app/Models"), { recursive: true });
-    fs.mkdirSync(path.join(tempDir, "resources/js/Pages/Penjualan"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "resources/js/Pages/Penjualan"), {
+      recursive: true,
+    });
 
     // 1. routes/web.php
     fs.writeFileSync(
@@ -37,7 +41,7 @@ use App\\Http\\Controllers\\PenjualanController;
 Route::post('/penjualan', [PenjualanController::class, 'store'])->name('penjualan.store');
 Route::get('/penjualan', [PenjualanController::class, 'index'])->name('penjualan.index');
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 2. Controller with DI Action, Service call, FormRequest, Model, and Inertia render
@@ -79,7 +83,7 @@ class PenjualanController extends Controller
     }
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 3. FormRequest
@@ -95,7 +99,7 @@ class StorePenjualanRequest
     }
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 4. Action
@@ -109,7 +113,7 @@ class RecordPembayaranAction
     public function execute($penjualan) {}
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 5. Service
@@ -123,7 +127,7 @@ class PenjualanService
     public function processNotification($penjualan) {}
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 6. Model
@@ -137,14 +141,14 @@ class Penjualan
     protected $fillable = ['nominal', 'customer_id'];
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 7. Vue Page
     fs.writeFileSync(
       path.join(tempDir, "resources/js/Pages/Penjualan/Index.vue"),
       `<template><div>Penjualan</div></template>`,
-      "utf-8"
+      "utf-8",
     );
   });
 
@@ -161,10 +165,14 @@ class Penjualan
     const slices = await extractor.extractSlices(tempDir);
     expect(slices.length).toBeGreaterThanOrEqual(2);
 
-    const storeSlice = slices.find((s) => s.http_method === "POST" && s.route_uri === "/penjualan");
+    const storeSlice = slices.find(
+      (s) => s.http_method === "POST" && s.route_uri === "/penjualan",
+    );
     expect(storeSlice).toBeDefined();
 
-    const chain: ExecutionChainNode[] = JSON.parse(storeSlice!.execution_chain_json);
+    const chain: ExecutionChainNode[] = JSON.parse(
+      storeSlice!.execution_chain_json,
+    );
     const stages = chain.map((n) => n.stage);
 
     // Must detect: ingress -> validation -> controller -> action & service -> entity -> egress
@@ -211,8 +219,16 @@ class Penjualan
     expect(res.slice).toEqual(res.chain!);
 
     // Ensure action and service appear in formatted message
-    expect(res.message).toContain("POST /penjualan -> PenjualanController@store");
-    expect(res.chain?.some((c) => c.symbol.includes("RecordPembayaranAction"))).toBe(true);
-    expect(res.chain?.some((c) => c.stage === "service" && c.symbol.includes("PenjualanService"))).toBe(true);
+    expect(res.message).toContain(
+      "POST /penjualan -> PenjualanController@store",
+    );
+    expect(
+      res.chain?.some((c) => c.symbol.includes("RecordPembayaranAction")),
+    ).toBe(true);
+    expect(
+      res.chain?.some(
+        (c) => c.stage === "service" && c.symbol.includes("PenjualanService"),
+      ),
+    ).toBe(true);
   });
 });

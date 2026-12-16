@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ConfigLoader } from "../../src/core/config/loader.ts";
@@ -66,16 +72,25 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     expect(cssRes.status).toBe("asset");
     expect(cssRes.reason).toBe("static_asset_import");
 
-    const svgQueryRes = resolver.resolve("../assets/logo.svg?url", "src/app/main.tsx");
+    const svgQueryRes = resolver.resolve(
+      "../assets/logo.svg?url",
+      "src/app/main.tsx",
+    );
     expect(svgQueryRes.status).toBe("asset");
     expect(svgQueryRes.reason).toBe("static_asset_import");
 
     // Code file with bundler query must NOT be misclassified as a static asset
-    const workerQueryRes = resolver.resolve("./worker.ts?worker", "src/app/main.tsx");
+    const workerQueryRes = resolver.resolve(
+      "./worker.ts?worker",
+      "src/app/main.tsx",
+    );
     expect(workerQueryRes.status).not.toBe("asset");
 
     // Workspace-escaping asset path must still be rejected as outside_workspace
-    const escapedAsset = resolver.resolve("../../../../../etc/passwd.css", "src/app/main.tsx");
+    const escapedAsset = resolver.resolve(
+      "../../../../../etc/passwd.css",
+      "src/app/main.tsx",
+    );
     expect(escapedAsset.status).toBe("unsupported");
     expect(escapedAsset.reason).toBe("outside_workspace");
 
@@ -85,25 +100,51 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "strict";
       config.domains = {
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
 
       const evaluator = new BoundaryEvaluator(repo);
-      const allResult = await evaluateBoundary(evaluator, config, { scope: "all" }, repo, root);
+      const allResult = await evaluateBoundary(
+        evaluator,
+        config,
+        { scope: "all" },
+        repo,
+        root,
+      );
       expect(allResult.payload.status).toBe("approved");
       expect(allResult.payload.violations).toEqual([]);
 
       // Real git staged audit with .css and .svg?url imports must return approved (not unknown)
       execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
-      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root, stdio: "ignore" });
-      execFileSync("git", ["config", "user.name", "Tester"], { cwd: root, stdio: "ignore" });
+      execFileSync("git", ["config", "user.email", "test@example.com"], {
+        cwd: root,
+        stdio: "ignore",
+      });
+      execFileSync("git", ["config", "user.name", "Tester"], {
+        cwd: root,
+        stdio: "ignore",
+      });
       execFileSync("git", ["add", "-A"], { cwd: root, stdio: "ignore" });
 
-      const stagedResult = await evaluateBoundary(evaluator, config, { scope: "staged" }, repo, root);
+      const stagedResult = await evaluateBoundary(
+        evaluator,
+        config,
+        { scope: "staged" },
+        repo,
+        root,
+      );
       expect(stagedResult.payload.status).toBe("approved");
-      expect((stagedResult.payload as { resolution_issues?: unknown[] }).resolution_issues).toEqual([]);
+      expect(
+        (stagedResult.payload as { resolution_issues?: unknown[] })
+          .resolution_issues,
+      ).toEqual([]);
       expect(stagedResult.payload.violations).toEqual([]);
     } finally {
       db.close();
@@ -113,10 +154,22 @@ describe("Septum v0.6.0 Audit Improvements", () => {
   it("Slice 2: attaches SSOT policy_status and violation_reason to file-level and domain-level edges", async () => {
     const { root, put } = createTempWorkspace("septum-policy-");
     put("package.json", '{"name":"policy-fixture"}\n');
-    put("src/core/math.ts", "export const add = (a: number, b: number) => a + b;\n");
-    put("src/core/helper.ts", "import { add } from './math.ts';\nexport const inc = (n: number) => add(n, 1);\n");
-    put("src/ui/widget.ts", "import { add } from '../core/math.ts';\nexport const w = add(1, 2);\n");
-    put("src/infra/db.ts", "import { w } from '../ui/widget.ts';\nimport { inc } from '../core/helper.ts';\nexport const dbVal = [w, inc(1)];\n");
+    put(
+      "src/core/math.ts",
+      "export const add = (a: number, b: number) => a + b;\n",
+    );
+    put(
+      "src/core/helper.ts",
+      "import { add } from './math.ts';\nexport const inc = (n: number) => add(n, 1);\n",
+    );
+    put(
+      "src/ui/widget.ts",
+      "import { add } from '../core/math.ts';\nexport const w = add(1, 2);\n",
+    );
+    put(
+      "src/infra/db.ts",
+      "import { w } from '../ui/widget.ts';\nimport { inc } from '../core/helper.ts';\nexport const dbVal = [w, inc(1)];\n",
+    );
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     try {
@@ -124,9 +177,24 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "warn";
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        ui: { root: "src/ui", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
-        infra: { root: "src/infra", allowed_dependencies: [], forbidden_dependencies: ["ui"], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        ui: {
+          root: "src/ui",
+          allowed_dependencies: ["core"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        infra: {
+          root: "src/infra",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["ui"],
+          archetypes: {},
+        },
       };
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
@@ -135,7 +203,11 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const fileRes = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", dependency_granularity: "file", format: "json" }),
+        MapToolSchema.parse({
+          action: "catalog",
+          dependency_granularity: "file",
+          format: "json",
+        }),
         root,
       );
       const filePayload = JSON.parse(fileRes.content[0]!.text);
@@ -146,17 +218,32 @@ describe("Septum v0.6.0 Audit Improvements", () => {
         violation_reason?: string;
       }>;
 
-      const intraEdge = edges.find((e) => e.from_file === "src/core/helper.ts" && e.to_file === "src/core/math.ts");
+      const intraEdge = edges.find(
+        (e) =>
+          e.from_file === "src/core/helper.ts" &&
+          e.to_file === "src/core/math.ts",
+      );
       expect(intraEdge?.policy_status).toBe("allowed");
 
-      const allowedCross = edges.find((e) => e.from_file === "src/ui/widget.ts" && e.to_file === "src/core/math.ts");
+      const allowedCross = edges.find(
+        (e) =>
+          e.from_file === "src/ui/widget.ts" &&
+          e.to_file === "src/core/math.ts",
+      );
       expect(allowedCross?.policy_status).toBe("allowed");
 
-      const forbiddenCross = edges.find((e) => e.from_file === "src/infra/db.ts" && e.to_file === "src/ui/widget.ts");
+      const forbiddenCross = edges.find(
+        (e) =>
+          e.from_file === "src/infra/db.ts" && e.to_file === "src/ui/widget.ts",
+      );
       expect(forbiddenCross?.policy_status).toBe("forbidden");
       expect(forbiddenCross?.violation_reason).toContain("strictly forbidden");
 
-      const unconfiguredCross = edges.find((e) => e.from_file === "src/infra/db.ts" && e.to_file === "src/core/helper.ts");
+      const unconfiguredCross = edges.find(
+        (e) =>
+          e.from_file === "src/infra/db.ts" &&
+          e.to_file === "src/core/helper.ts",
+      );
       expect(unconfiguredCross?.policy_status).toBe("unconfigured");
       expect(unconfiguredCross?.violation_reason).toContain("warn mode");
 
@@ -165,15 +252,25 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const strictRes = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", dependency_granularity: "file", format: "json" }),
+        MapToolSchema.parse({
+          action: "catalog",
+          dependency_granularity: "file",
+          format: "json",
+        }),
         root,
       );
       const strictPayload = JSON.parse(strictRes.content[0]!.text);
-      const strictInfraToCore = (strictPayload.dependencies as Array<{
-        from_file: string;
-        to_file: string;
-        policy_status: string;
-      }>).find((d) => d.from_file === "src/infra/db.ts" && d.to_file === "src/core/helper.ts");
+      const strictInfraToCore = (
+        strictPayload.dependencies as Array<{
+          from_file: string;
+          to_file: string;
+          policy_status: string;
+        }>
+      ).find(
+        (d) =>
+          d.from_file === "src/infra/db.ts" &&
+          d.to_file === "src/core/helper.ts",
+      );
       expect(strictInfraToCore?.policy_status).toBe("forbidden");
     } finally {
       db.close();
@@ -184,27 +281,55 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     const { root, put } = createTempWorkspace("septum-analysis-");
     put("package.json", '{"name":"analysis-fixture"}\n');
     // 2-file cycle inside alpha
-    put("src/alpha/a.ts", "import { b } from './b.ts';\nexport const a = () => b();\n");
-    put("src/alpha/b.ts", "import { a } from './a.ts';\nexport const b = () => a();\n");
+    put(
+      "src/alpha/a.ts",
+      "import { b } from './b.ts';\nexport const a = () => b();\n",
+    );
+    put(
+      "src/alpha/b.ts",
+      "import { a } from './a.ts';\nexport const b = () => a();\n",
+    );
     // Type-only mutual imports should NOT create a runtime cycle
-    put("src/alpha/types-a.ts", "import type { TypeB } from './types-b.ts';\nexport type TypeA = { b?: TypeB };\n");
-    put("src/alpha/types-b.ts", "import type { TypeA } from './types-a.ts';\nexport type TypeB = { a?: TypeA };\n");
+    put(
+      "src/alpha/types-a.ts",
+      "import type { TypeB } from './types-b.ts';\nexport type TypeA = { b?: TypeB };\n",
+    );
+    put(
+      "src/alpha/types-b.ts",
+      "import type { TypeA } from './types-a.ts';\nexport type TypeB = { a?: TypeA };\n",
+    );
     // Truly unimported non-entrypoint file must be reported as an orphan
     put("src/alpha/orphan.ts", "export const orphanHelper = 42;\n");
     // Entrypoint and cross-domain consumer must NOT be reported as orphans
     put("src/alpha/index.ts", "export { a } from './a.ts';\n");
     put("src/alpha/shared-util.ts", "export const sharedUtil = 1;\n");
-    put("src/beta/consumer.ts", "import { sharedUtil } from '../alpha/shared-util.ts';\nimport { a } from '../alpha/a.ts';\nexport const c = sharedUtil + (a ? 1 : 0);\n");
+    put(
+      "src/beta/consumer.ts",
+      "import { sharedUtil } from '../alpha/shared-util.ts';\nimport { a } from '../alpha/a.ts';\nexport const c = sharedUtil + (a ? 1 : 0);\n",
+    );
     // Cross-domain cycle alpha <-> beta via alpha/back-edge.ts -> beta/consumer.ts
-    put("src/alpha/back-edge.ts", "import { c } from '../beta/consumer.ts';\nexport const back = c;\n");
+    put(
+      "src/alpha/back-edge.ts",
+      "import { c } from '../beta/consumer.ts';\nexport const back = c;\n",
+    );
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     try {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        alpha: { root: "src/alpha", allowed_dependencies: ["beta"], forbidden_dependencies: [], archetypes: {} },
-        beta: { root: "src/beta", allowed_dependencies: ["alpha"], forbidden_dependencies: [], archetypes: {} },
+        alpha: {
+          root: "src/alpha",
+          allowed_dependencies: ["beta"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        beta: {
+          root: "src/beta",
+          allowed_dependencies: ["alpha"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       await new IngestionPipeline(repo, root).run(config);
 
@@ -212,7 +337,11 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const defaultRes = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", domain: "alpha", format: "json" }),
+        MapToolSchema.parse({
+          action: "catalog",
+          domain: "alpha",
+          format: "json",
+        }),
         root,
       );
       expect(JSON.parse(defaultRes.content[0]!.text).analysis).toBeUndefined();
@@ -221,19 +350,39 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const analysisRes = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", domain: "alpha", include_analysis: true, format: "json" }),
+        MapToolSchema.parse({
+          action: "catalog",
+          domain: "alpha",
+          include_analysis: true,
+          format: "json",
+        }),
         root,
       );
       const payload = JSON.parse(analysisRes.content[0]!.text);
       expect(payload.analysis.basis).toBe("static_imports_only");
       expect(payload.analysis.file_cycles).toEqual([
-        { nodes: ["src/alpha/a.ts", "src/alpha/b.ts"], size: 2, cross_domain: false },
+        {
+          nodes: ["src/alpha/a.ts", "src/alpha/b.ts"],
+          size: 2,
+          cross_domain: false,
+          cheapest_cut: {
+            from: "src/alpha/a.ts",
+            to: "src/alpha/b.ts",
+            ref_count: 1,
+          },
+        },
       ]);
       expect(payload.analysis.domain_cycles).toEqual([
-        { nodes: ["alpha", "beta"], size: 2 },
+        {
+          nodes: ["alpha", "beta"],
+          size: 2,
+          cheapest_cut: { from: "alpha", to: "beta", ref_count: 1 },
+        },
       ]);
 
-      const orphanPaths = (payload.analysis.orphan_files as Array<{ path: string }>).map((o) => o.path);
+      const orphanPaths = (
+        payload.analysis.orphan_files as Array<{ path: string }>
+      ).map((o) => o.path);
       expect(orphanPaths).toContain("src/alpha/orphan.ts");
       expect(orphanPaths).not.toContain("src/alpha/types-a.ts");
       expect(orphanPaths).not.toContain("src/alpha/index.ts");
@@ -251,10 +400,22 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     put("server/dev-proxy.ts", "export const proxyPort = 3001;\n");
     put("test/smoke.test.ts", "export const t = 1;\n");
 
-    const engine = createSeptumEngine({ workspacePath: root, deferDiscovery: true });
+    const engine = createSeptumEngine({
+      workspacePath: root,
+      deferDiscovery: true,
+    });
     try {
-      await engine.registerDomain({ domain: "core", root: "src/core", allowed_dependencies: ["legacy"], ingest_now: false });
-      await engine.registerDomain({ domain: "legacy", root: "src/legacy", ingest_now: false });
+      await engine.registerDomain({
+        domain: "core",
+        root: "src/core",
+        allowed_dependencies: ["legacy"],
+        ingest_now: false,
+      });
+      await engine.registerDomain({
+        domain: "legacy",
+        root: "src/legacy",
+        ingest_now: false,
+      });
       await engine.sync();
 
       // test/** is ignored by default, while server/ is surfaced as unclassified needing confirmation
@@ -262,7 +423,12 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const healthBefore = mapBefore.health as {
         coverage: string;
         reasons: string[];
-        unclassified_folders?: Array<{ path: string; file_count: number; label: string; status: string }>;
+        unclassified_folders?: Array<{
+          path: string;
+          file_count: number;
+          label: string;
+          status: string;
+        }>;
       };
       expect(healthBefore.coverage).toBe("partial");
       expect(healthBefore.reasons).toContain("unclassified_folders");
@@ -275,8 +441,15 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       });
 
       // Invalid label or escaping path must fail explicitly
-      await expect(engine.classifyFolder({ path: "../outside", label: "tooling" })).rejects.toThrow(/escapes workspace boundary/);
-      await expect(engine.classifyFolder({ path: "server", label: "invalid label with spaces" })).rejects.toThrow();
+      await expect(
+        engine.classifyFolder({ path: "../outside", label: "tooling" }),
+      ).rejects.toThrow(/escapes workspace boundary/);
+      await expect(
+        engine.classifyFolder({
+          path: "server",
+          label: "invalid label with spaces",
+        }),
+      ).rejects.toThrow();
 
       // Confirm folder purpose via classifyFolder
       const classified = await engine.classifyFolder({
@@ -291,7 +464,12 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       const healthAfter = mapAfterClassify.health as {
         coverage: string;
         unclassified_folders?: unknown[];
-        classified_folders?: Array<{ path: string; label: string; note?: string; status: string }>;
+        classified_folders?: Array<{
+          path: string;
+          label: string;
+          note?: string;
+          status: string;
+        }>;
       };
       expect(healthAfter.coverage).toBe("complete");
       expect(healthAfter.unclassified_folders).toBeUndefined();
@@ -329,10 +507,15 @@ describe("Septum v0.6.0 Audit Improvements", () => {
       expect(domainsAfterPrune[0]!.allowed_dependencies).toEqual([]);
 
       // Removing a folder label reverts coverage back to partial
-      const removed = await engine.classifyFolder({ path: "server", remove: true });
+      const removed = await engine.classifyFolder({
+        path: "server",
+        remove: true,
+      });
       expect(removed.status).toBe("removed");
       const mapReverted = await engine.map();
-      expect((mapReverted.health as { coverage: string }).coverage).toBe("partial");
+      expect((mapReverted.health as { coverage: string }).coverage).toBe(
+        "partial",
+      );
     } finally {
       await engine.close();
     }
@@ -346,7 +529,10 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     const repoRoot = resolve(import.meta.dir, "../..");
     const distEntry = join(repoRoot, "dist/index.js");
     if (!existsSync(distEntry)) {
-      execFileSync("bun", ["run", "build:lib"], { cwd: repoRoot, stdio: "inherit" });
+      execFileSync("bun", ["run", "build:lib"], {
+        cwd: repoRoot,
+        stdio: "inherit",
+      });
     }
     const out = execFileSync(
       "bun",

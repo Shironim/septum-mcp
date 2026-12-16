@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createConnection, createServer, type Server, type Socket } from "node:net";
+import {
+  createConnection,
+  createServer,
+  type Server,
+  type Socket,
+} from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -41,7 +46,9 @@ class MockBackpressureSocket extends EventEmitter {
   }
 }
 
-async function listenUnixServer(onConn: (socket: Socket) => void): Promise<{ server: Server; sockPath: string; dir: string }> {
+async function listenUnixServer(
+  onConn: (socket: Socket) => void,
+): Promise<{ server: Server; sockPath: string; dir: string }> {
   const dir = makeTempDir("septum-p1-sock-");
   const sockPath = join(dir, "daemon.sock");
   const server = createServer(onConn);
@@ -59,10 +66,16 @@ async function listenUnixServer(onConn: (socket: Socket) => void): Promise<{ ser
 function spawnProxyProcess(daemonDir: string): {
   proc: ChildProcessWithoutNullStreams;
   lines: () => Record<string, unknown>[];
-  waitForLine: (predicate: (msg: Record<string, unknown>) => boolean, timeoutMs?: number) => Promise<Record<string, unknown>>;
+  waitForLine: (
+    predicate: (msg: Record<string, unknown>) => boolean,
+    timeoutMs?: number,
+  ) => Promise<Record<string, unknown>>;
   waitForExit: (timeoutMs?: number) => Promise<number | null>;
 } {
-  const proxyModulePath = resolve(import.meta.dir, "../../src/mcp/daemon/daemon-proxy.ts");
+  const proxyModulePath = resolve(
+    import.meta.dir,
+    "../../src/mcp/daemon/daemon-proxy.ts",
+  );
   const script = `import { runSeptumDaemonProxy } from ${JSON.stringify(proxyModulePath)}; await runSeptumDaemonProxy({ fallbackServe: async () => { process.exit(99); } });`;
   const proc = spawn(process.execPath, ["-e", script], {
     env: { ...process.env, SEPTUM_DAEMON_DIR: daemonDir },
@@ -71,7 +84,10 @@ function spawnProxyProcess(daemonDir: string): {
   cleanupChildren.push(proc);
 
   const parsedLines: Record<string, unknown>[] = [];
-  const waiters: Array<{ predicate: (msg: Record<string, unknown>) => boolean; resolve: (msg: Record<string, unknown>) => void }> = [];
+  const waiters: Array<{
+    predicate: (msg: Record<string, unknown>) => boolean;
+    resolve: (msg: Record<string, unknown>) => void;
+  }> = [];
   const decoder = new StringDecoder("utf8");
   let buf = "";
 
@@ -94,14 +110,21 @@ function spawnProxyProcess(daemonDir: string): {
     }
   });
 
-  const waitForLine = (predicate: (msg: Record<string, unknown>) => boolean, timeoutMs = 4000) => {
+  const waitForLine = (
+    predicate: (msg: Record<string, unknown>) => boolean,
+    timeoutMs = 4000,
+  ) => {
     const existing = parsedLines.find(predicate);
     if (existing) return Promise.resolve(existing);
     return new Promise<Record<string, unknown>>((resolveWait, rejectWait) => {
       const timer = setTimeout(() => {
         const idx = waiters.indexOf(entry);
         if (idx !== -1) waiters.splice(idx, 1);
-        rejectWait(new Error(`Timed out waiting for proxy stdout line. Received: ${JSON.stringify(parsedLines)}`));
+        rejectWait(
+          new Error(
+            `Timed out waiting for proxy stdout line. Received: ${JSON.stringify(parsedLines)}`,
+          ),
+        );
       }, timeoutMs);
       const entry = {
         predicate,
@@ -117,7 +140,10 @@ function spawnProxyProcess(daemonDir: string): {
   const waitForExit = (timeoutMs = 4000) => {
     if (proc.exitCode !== null) return Promise.resolve(proc.exitCode);
     return new Promise<number | null>((resolveExit, rejectExit) => {
-      const timer = setTimeout(() => rejectExit(new Error("Timed out waiting for proxy exit")), timeoutMs);
+      const timer = setTimeout(
+        () => rejectExit(new Error("Timed out waiting for proxy exit")),
+        timeoutMs,
+      );
       proc.once("exit", (code) => {
         clearTimeout(timer);
         resolveExit(code);
@@ -128,7 +154,10 @@ function spawnProxyProcess(daemonDir: string): {
   return { proc, lines: () => parsedLines, waitForLine, waitForExit };
 }
 
-function attachLineReader(socket: Socket, initial: Buffer = Buffer.alloc(0)): {
+function attachLineReader(
+  socket: Socket,
+  initial: Buffer = Buffer.alloc(0),
+): {
   nextLine: (timeoutMs?: number) => Promise<Record<string, unknown>>;
 } {
   const queue: Record<string, unknown>[] = [];
@@ -212,13 +241,19 @@ describe("septum P1 daemon & transport regressions", () => {
       params: { text: "αβγ € 🚀 東京" },
     };
 
-    const fullPayload = Buffer.from(`${JSON.stringify(initialMsg)}\n${JSON.stringify(secondMsg)}\n`, "utf8");
+    const fullPayload = Buffer.from(
+      `${JSON.stringify(initialMsg)}\n${JSON.stringify(secondMsg)}\n`,
+      "utf8",
+    );
     // Split right in the middle of a multi-byte UTF-8 sequence for initialBuffer
     const splitPoint = fullPayload.indexOf(Buffer.from("€", "utf8")) + 1;
     const initialBuf = fullPayload.subarray(0, splitPoint);
     const restBuf = fullPayload.subarray(splitPoint);
 
-    const transport = new SocketServerTransport(mockSock as unknown as Socket, initialBuf);
+    const transport = new SocketServerTransport(
+      mockSock as unknown as Socket,
+      initialBuf,
+    );
     const received: JSONRPCMessage[] = [];
     const errors: Error[] = [];
     transport.onmessage = (msg) => received.push(msg);
@@ -239,7 +274,8 @@ describe("septum P1 daemon & transport regressions", () => {
   });
 
   it("readHandshakeLine preserves split UTF-8 across handshake \\n boundary into SocketServerTransport and enforces 65536-byte limit", async () => {
-    let serverHandshakePromise: Promise<{ rawLine: string; leftover: Buffer }> | undefined;
+    let serverHandshakePromise:
+      Promise<{ rawLine: string; leftover: Buffer }> | undefined;
     let serverSocketRef: Socket | undefined;
     const { sockPath } = await listenUnixServer((sock) => {
       cleanupSockets.push(sock);
@@ -251,10 +287,22 @@ describe("septum P1 daemon & transport regressions", () => {
     cleanupSockets.push(client);
     await new Promise<void>((r) => client.once("connect", () => r()));
 
-    const handshakeObj = { type: "hello", protocol: 1, clientCwd: "/tmp/€-🚀-日本語" };
-    const postMsg: JSONRPCMessage = { jsonrpc: "2.0", id: 42, method: "ping", params: { label: "€-after-nl-🚀" } };
+    const handshakeObj = {
+      type: "hello",
+      protocol: 1,
+      clientCwd: "/tmp/€-🚀-日本語",
+    };
+    const postMsg: JSONRPCMessage = {
+      jsonrpc: "2.0",
+      id: 42,
+      method: "ping",
+      params: { label: "€-after-nl-🚀" },
+    };
 
-    const handshakeBytes = Buffer.from(`${JSON.stringify(handshakeObj)}\n`, "utf8");
+    const handshakeBytes = Buffer.from(
+      `${JSON.stringify(handshakeObj)}\n`,
+      "utf8",
+    );
     const postBytes = Buffer.from(`${JSON.stringify(postMsg)}\n`, "utf8");
     const handshakeEuroIdx = handshakeBytes.indexOf(Buffer.from("€", "utf8"));
     const postEuroIdx = postBytes.indexOf(Buffer.from("€", "utf8"));
@@ -262,7 +310,12 @@ describe("septum P1 daemon & transport regressions", () => {
     // Split handshake mid-codepoint in chunk 1, then send rest of handshake + '\n' + partial post-handshake '€' in chunk 2
     client.write(handshakeBytes.subarray(0, handshakeEuroIdx + 1));
     await new Promise((r) => setTimeout(r, 10));
-    client.write(Buffer.concat([handshakeBytes.subarray(handshakeEuroIdx + 1), postBytes.subarray(0, postEuroIdx + 1)]));
+    client.write(
+      Buffer.concat([
+        handshakeBytes.subarray(handshakeEuroIdx + 1),
+        postBytes.subarray(0, postEuroIdx + 1),
+      ]),
+    );
 
     const { rawLine, leftover } = await serverHandshakePromise!;
     expect(JSON.parse(rawLine)).toEqual(handshakeObj);
@@ -285,7 +338,8 @@ describe("septum P1 daemon & transport regressions", () => {
     await transport.close();
 
     // Verify 65,536-byte limit rejection
-    let oversizedPromise: Promise<{ rawLine: string; leftover: Buffer }> | undefined;
+    let oversizedPromise:
+      Promise<{ rawLine: string; leftover: Buffer }> | undefined;
     let serverReadyResolve!: () => void;
     const serverReady = new Promise<void>((r) => {
       serverReadyResolve = r;
@@ -302,7 +356,9 @@ describe("septum P1 daemon & transport regressions", () => {
       serverReady,
     ]);
     client2.write(Buffer.alloc(65_537, 0x61));
-    await expect(oversizedPromise!).rejects.toThrow("Handshake frame too large");
+    await expect(oversizedPromise!).rejects.toThrow(
+      "Handshake frame too large",
+    );
   });
 
   it("SocketServerTransport.send() cleans up drain/error/close listeners under backpressure and resolves on close", async () => {
@@ -320,7 +376,11 @@ describe("septum P1 daemon & transport regressions", () => {
 
     try {
       for (let i = 0; i < 20; i++) {
-        const sendPromise = transport.send({ jsonrpc: "2.0", id: i, result: { ok: true } });
+        const sendPromise = transport.send({
+          jsonrpc: "2.0",
+          id: i,
+          result: { ok: true },
+        });
         expect(mockSock.listenerCount("drain")).toBe(1);
         expect(mockSock.listenerCount("error")).toBe(baseErrorCount + 1);
         expect(mockSock.listenerCount("close")).toBe(baseCloseCount + 1);
@@ -330,10 +390,16 @@ describe("septum P1 daemon & transport regressions", () => {
         expect(mockSock.listenerCount("error")).toBe(baseErrorCount);
         expect(mockSock.listenerCount("close")).toBe(baseCloseCount);
       }
-      expect(warnings.filter((w) => w.includes("MaxListenersExceededWarning"))).toEqual([]);
+      expect(
+        warnings.filter((w) => w.includes("MaxListenersExceededWarning")),
+      ).toEqual([]);
 
       // Socket closes mid-backpressure without emitting 'error': must resolve and clean up
-      const hungSend = transport.send({ jsonrpc: "2.0", id: 99, result: { ok: true } });
+      const hungSend = transport.send({
+        jsonrpc: "2.0",
+        id: 99,
+        result: { ok: true },
+      });
       queueMicrotask(() => {
         mockSock.destroyed = true;
         mockSock.writable = false;
@@ -347,11 +413,17 @@ describe("septum P1 daemon & transport regressions", () => {
       // Socket emits error mid-backpressure: must reject and clean up
       const errSock = new MockBackpressureSocket();
       errSock.returnOnWrite = false;
-      const errTransport = new SocketServerTransport(errSock as unknown as Socket);
+      const errTransport = new SocketServerTransport(
+        errSock as unknown as Socket,
+      );
       await errTransport.start();
       const errBaseError = errSock.listenerCount("error");
       const errBaseClose = errSock.listenerCount("close");
-      const errSend = errTransport.send({ jsonrpc: "2.0", id: 100, result: { ok: true } });
+      const errSend = errTransport.send({
+        jsonrpc: "2.0",
+        id: 100,
+        result: { ok: true },
+      });
       queueMicrotask(() => errSock.emit("error", new Error("EPIPE")));
       await expect(errSend).rejects.toThrow("EPIPE");
       expect(errSock.listenerCount("drain")).toBe(0);
@@ -373,7 +445,10 @@ describe("septum P1 daemon & transport regressions", () => {
 
       void (async () => {
         const { rawLine, leftover } = await readHandshakeLine(sock, 3000);
-        const hello = JSON.parse(rawLine) as { version: string; buildHash: string };
+        const hello = JSON.parse(rawLine) as {
+          version: string;
+          buildHash: string;
+        };
         const ack = JSON.stringify({
           type: "hello_ack",
           daemonPid: process.pid,
@@ -387,12 +462,19 @@ describe("septum P1 daemon & transport regressions", () => {
           const notif = `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { label: "€-boundary" } })}\n`;
           const notifBuf = Buffer.from(notif, "utf8");
           const euroIdx = notifBuf.indexOf(Buffer.from("€", "utf8"));
-          sock.write(Buffer.concat([Buffer.from(`${ack}\n`, "utf8"), notifBuf.subarray(0, euroIdx + 1)]));
+          sock.write(
+            Buffer.concat([
+              Buffer.from(`${ack}\n`, "utf8"),
+              notifBuf.subarray(0, euroIdx + 1),
+            ]),
+          );
           await new Promise((r) => setTimeout(r, 15));
           sock.write(notifBuf.subarray(euroIdx + 1));
 
           const initReq = await reader.nextLine();
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: initReq.id, result: { ok: "init-1" } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: initReq.id, result: { ok: "init-1" } })}\n`,
+          );
           await reader.nextLine(); // notifications/initialized
 
           // Client sends non-idempotent request id: 7
@@ -400,7 +482,9 @@ describe("septum P1 daemon & transport regressions", () => {
           expect(callReq.id).toBe(7);
 
           // Server sends server-to-client request sharing id: 7 -> must NOT delete inFlight[7]
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "roots/list", params: {} })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "roots/list", params: {} })}\n`,
+          );
           await new Promise((r) => setTimeout(r, 30));
           // Drop connection #1 while id: 7 is still inFlight
           sock.destroy();
@@ -415,32 +499,48 @@ describe("septum P1 daemon & transport regressions", () => {
           await reader.nextLine(); // notifications/initialized
 
           // Server sends server-to-client request sharing id: 1 (replayInitId === 1) BEFORE sending replayed init response!
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "roots/list", params: { seq: 2 } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "roots/list", params: { seq: 2 } })}\n`,
+          );
           await new Promise((r) => setTimeout(r, 20));
           // Now send the replayed initialize response (id: 1) -> must STILL be swallowed!
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { swallowed: true } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { swallowed: true } })}\n`,
+          );
           // Send a distinct marker response for ping (id: 2)
           const pingReq = await reader.nextLine();
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: pingReq.id, result: { pong: true } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: pingReq.id, result: { pong: true } })}\n`,
+          );
         }
       })();
     });
 
     const proxy = spawnProxyProcess(dir);
 
-    const notifMsg = await proxy.waitForLine((m) => m.method === "notifications/progress");
+    const notifMsg = await proxy.waitForLine(
+      (m) => m.method === "notifications/progress",
+    );
     expect((notifMsg.params as { label: string }).label).toBe("€-boundary");
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
-    const initResp = await proxy.waitForLine((m) => m.id === 1 && "result" in m);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+    );
+    const initResp = await proxy.waitForLine(
+      (m) => m.id === 1 && "result" in m,
+    );
     expect((initResp.result as { ok: string }).ok).toBe("init-1");
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
     proxy.proc.stdin.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "septum_symbol", arguments: { action: "impact" } } })}\n`
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+    );
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "septum_boundary", arguments: { scope: "all", snapshot: "save" } } })}\n`,
     );
 
-    const srvReq7 = await proxy.waitForLine((m) => m.id === 7 && m.method === "roots/list");
+    const srvReq7 = await proxy.waitForLine(
+      (m) => m.id === 7 && m.method === "roots/list",
+    );
     expect(srvReq7.method).toBe("roots/list");
 
     // Because id: 7 stayed in inFlight across srvReq7, reconnect must emit -32000 for non-idempotent id: 7
@@ -448,13 +548,24 @@ describe("septum P1 daemon & transport regressions", () => {
     expect((errResp7.error as { code: number }).code).toBe(-32000);
 
     // Server request with id: 1 on reconnect must be forwarded, and replayed initialize id: 1 must be swallowed
-    const srvReq1 = await proxy.waitForLine((m) => m.id === 1 && m.method === "roots/list");
+    const srvReq1 = await proxy.waitForLine(
+      (m) => m.id === 1 && m.method === "roots/list",
+    );
     expect((srvReq1.params as { seq: number }).seq).toBe(2);
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`,
+    );
     await proxy.waitForLine((m) => m.id === 2 && "result" in m);
 
-    const swallowed = proxy.lines().filter((m) => m.id === 1 && "result" in m && (m.result as { swallowed?: boolean }).swallowed);
+    const swallowed = proxy
+      .lines()
+      .filter(
+        (m) =>
+          m.id === 1 &&
+          "result" in m &&
+          (m.result as { swallowed?: boolean }).swallowed,
+      );
     expect(swallowed).toEqual([]);
   });
 
@@ -467,7 +578,10 @@ describe("septum P1 daemon & transport regressions", () => {
 
       void (async () => {
         const { rawLine, leftover } = await readHandshakeLine(sock, 3000);
-        const hello = JSON.parse(rawLine) as { version: string; buildHash: string };
+        const hello = JSON.parse(rawLine) as {
+          version: string;
+          buildHash: string;
+        };
         const ack = JSON.stringify({
           type: "hello_ack",
           daemonPid: process.pid,
@@ -493,21 +607,31 @@ describe("septum P1 daemon & transport regressions", () => {
           const m2 = await reader.nextLine();
           const m3 = await reader.nextLine();
           receivedOnConn2.push(m1, m2, m3);
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: m1.id, result: { ok: "replayed-init" } })}\n`);
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: m3.id, result: { tools: ["a"] } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: m1.id, result: { ok: "replayed-init" } })}\n`,
+          );
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: m3.id, result: { tools: ["a"] } })}\n`,
+          );
         }
       })();
     });
 
     const proxy = spawnProxyProcess(dir);
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+    );
     // Wait briefly so conn #1 receives initialize and drops, putting proxy into reconnecting = true
     await new Promise((r) => setTimeout(r, 40));
 
     // Write notification + request while proxy is reconnecting
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+    );
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`,
+    );
 
     const initResp = await proxy.waitForLine((m) => m.id === 1);
     expect("error" in initResp).toBe(false);
@@ -528,11 +652,14 @@ describe("septum P1 daemon & transport regressions", () => {
       const idx = ++failConnCount;
       void (async () => {
         const { rawLine, leftover } = await readHandshakeLine(sock, 3000);
-        const hello = JSON.parse(rawLine) as { version: string; buildHash: string };
+        const hello = JSON.parse(rawLine) as {
+          version: string;
+          buildHash: string;
+        };
         const reader = attachLineReader(sock, leftover);
         if (idx === 1) {
           sock.write(
-            `${JSON.stringify({ type: "hello_ack", daemonPid: process.pid, version: hello.version, buildHash: hello.buildHash })}\n`
+            `${JSON.stringify({ type: "hello_ack", daemonPid: process.pid, version: hello.version, buildHash: hello.buildHash })}\n`,
           );
           await reader.nextLine(); // id: 10
           sock.destroy();
@@ -540,19 +667,22 @@ describe("septum P1 daemon & transport regressions", () => {
         }
         await new Promise((r) => setTimeout(r, 40));
         sock.end(
-          `${JSON.stringify({ type: "hello_mismatch", daemonPid: process.pid, version: "0.0.0", buildHash: "bad" })}\n`
+          `${JSON.stringify({ type: "hello_mismatch", daemonPid: process.pid, version: "0.0.0", buildHash: "bad" })}\n`,
         );
       })();
     });
 
-    const proxyModulePath = resolve(import.meta.dir, "../../src/mcp/daemon/daemon-proxy.ts");
+    const proxyModulePath = resolve(
+      import.meta.dir,
+      "../../src/mcp/daemon/daemon-proxy.ts",
+    );
     const failScript = [
       `import { runSeptumDaemonProxy } from ${JSON.stringify(proxyModulePath)};`,
       `const origPause = process.stdin.pause.bind(process.stdin);`,
       `process.stdin.pause = () => {`,
       `  const res = origPause();`,
       `  process.stdin.emit("data", ${JSON.stringify(
-        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 11, method: "ping" })}\n`
+        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled" })}\n${JSON.stringify({ jsonrpc: "2.0", id: 11, method: "ping" })}\n`,
       )});`,
       `  return res;`,
       `};`,
@@ -573,17 +703,25 @@ describe("septum P1 daemon & transport regressions", () => {
         if (nl === -1) break;
         const raw = failBuf.slice(0, nl).replace(/\r$/, "");
         failBuf = failBuf.slice(nl + 1);
-        if (raw.trim()) failLines.push(JSON.parse(raw) as Record<string, unknown>);
+        if (raw.trim())
+          failLines.push(JSON.parse(raw) as Record<string, unknown>);
       }
     });
-    failProc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/list" })}\n`);
-    const failExitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-      const timer = setTimeout(() => rejectExit(new Error("Timed out waiting for failProxy exit")), 4000);
-      failProc.once("exit", (code) => {
-        clearTimeout(timer);
-        resolveExit(code);
-      });
-    });
+    failProc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/list" })}\n`,
+    );
+    const failExitCode = await new Promise<number | null>(
+      (resolveExit, rejectExit) => {
+        const timer = setTimeout(
+          () => rejectExit(new Error("Timed out waiting for failProxy exit")),
+          4000,
+        );
+        failProc.once("exit", (code) => {
+          clearTimeout(timer);
+          resolveExit(code);
+        });
+      },
+    );
 
     expect(failExitCode).toBe(1);
     const err10 = failLines.find((m) => m.id === 10 && "error" in m);
@@ -601,7 +739,10 @@ describe("septum P1 daemon & transport regressions", () => {
 
       void (async () => {
         const { rawLine, leftover } = await readHandshakeLine(sock, 3000);
-        const hello = JSON.parse(rawLine) as { version: string; buildHash: string };
+        const hello = JSON.parse(rawLine) as {
+          version: string;
+          buildHash: string;
+        };
         const ack = JSON.stringify({
           type: "hello_ack",
           daemonPid: process.pid,
@@ -624,10 +765,14 @@ describe("septum P1 daemon & transport regressions", () => {
           const initReq = await reader.nextLine();
           expect(initReq.method).toBe("initialize");
           expect(initReq.id).toBe(1);
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: "init-3" } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: "init-3" } })}\n`,
+          );
           await reader.nextLine(); // notifications/initialized
           const ping1 = await reader.nextLine();
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: ping1.id, result: { step: 3 } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: ping1.id, result: { step: 3 } })}\n`,
+          );
           sock.destroy();
           return;
         }
@@ -637,27 +782,48 @@ describe("septum P1 daemon & transport regressions", () => {
           expect(replayInit.method).toBe("initialize");
           await reader.nextLine(); // notifications/initialized
           // Now that client already received init-3, this replay response MUST be swallowed
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { swallowedAfterInit: true } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { swallowedAfterInit: true } })}\n`,
+          );
           const ping2 = await reader.nextLine();
-          sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: ping2.id, result: { step: 4 } })}\n`);
+          sock.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: ping2.id, result: { step: 4 } })}\n`,
+          );
         }
       })();
     });
 
     const proxy = spawnProxyProcess(dir);
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+    );
 
-    const initResp = await proxy.waitForLine((m) => m.id === 1 && "result" in m);
+    const initResp = await proxy.waitForLine(
+      (m) => m.id === 1 && "result" in m,
+    );
     expect((initResp.result as { ok: string }).ok).toBe("init-3");
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+    );
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`,
+    );
     await proxy.waitForLine((m) => m.id === 2 && "result" in m);
 
-    proxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`);
+    proxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`,
+    );
     await proxy.waitForLine((m) => m.id === 3 && "result" in m);
 
-    const swallowed = proxy.lines().filter((m) => m.id === 1 && (m.result as { swallowedAfterInit?: boolean } | undefined)?.swallowedAfterInit);
+    const swallowed = proxy
+      .lines()
+      .filter(
+        (m) =>
+          m.id === 1 &&
+          (m.result as { swallowedAfterInit?: boolean } | undefined)
+            ?.swallowedAfterInit,
+      );
     expect(swallowed).toEqual([]);
 
     // Also verify -32000 is emitted for pendingClientInitId when a subsequent reconnect fails
@@ -667,25 +833,32 @@ describe("septum P1 daemon & transport regressions", () => {
       const idx = ++failConnCount;
       void (async () => {
         const { rawLine, leftover } = await readHandshakeLine(sock, 3000);
-        const hello = JSON.parse(rawLine) as { version: string; buildHash: string };
+        const hello = JSON.parse(rawLine) as {
+          version: string;
+          buildHash: string;
+        };
         const reader = attachLineReader(sock, leftover);
         if (idx === 1 || idx === 2) {
           sock.write(
-            `${JSON.stringify({ type: "hello_ack", daemonPid: process.pid, version: hello.version, buildHash: hello.buildHash })}\n`
+            `${JSON.stringify({ type: "hello_ack", daemonPid: process.pid, version: hello.version, buildHash: hello.buildHash })}\n`,
           );
           await reader.nextLine();
           sock.destroy();
           return;
         }
         sock.end(
-          `${JSON.stringify({ type: "hello_mismatch", daemonPid: process.pid, version: "0.0.0", buildHash: "bad" })}\n`
+          `${JSON.stringify({ type: "hello_mismatch", daemonPid: process.pid, version: "0.0.0", buildHash: "bad" })}\n`,
         );
       })();
     });
 
     const failProxy = spawnProxyProcess(failDir);
-    failProxy.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
-    const initErr = await failProxy.waitForLine((m) => m.id === 1 && "error" in m);
+    failProxy.proc.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+    );
+    const initErr = await failProxy.waitForLine(
+      (m) => m.id === 1 && "error" in m,
+    );
     expect((initErr.error as { code: number }).code).toBe(-32000);
     expect(await failProxy.waitForExit()).toBe(1);
     expect(failProxy.lines().filter((m) => m.id === 1)).toHaveLength(1);

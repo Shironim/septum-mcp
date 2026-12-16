@@ -7,7 +7,9 @@ import { installGitHook } from "../../src/cli/commands/init.ts";
 
 describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
   it("should create executable .husky/pre-commit when not present", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-husky-fresh-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-husky-fresh-"),
+    );
     try {
       fs.mkdirSync(path.join(tmpDir, ".git"), { recursive: true });
       fs.mkdirSync(path.join(tmpDir, ".husky"), { recursive: true });
@@ -27,13 +29,17 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
   });
 
   it("should append to existing user Husky hook without duplicate on repeat", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-husky-repeat-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-husky-repeat-"),
+    );
     try {
       fs.mkdirSync(path.join(tmpDir, ".git"), { recursive: true });
       fs.mkdirSync(path.join(tmpDir, ".husky"), { recursive: true });
 
       const hookPath = path.join(tmpDir, ".husky", "pre-commit");
-      fs.writeFileSync(hookPath, "#!/bin/sh\necho USER_HUSKY_HOOK\n", { mode: 0o755 });
+      fs.writeFileSync(hookPath, "#!/bin/sh\necho USER_HUSKY_HOOK\n", {
+        mode: 0o755,
+      });
 
       // First run: append
       const res1 = installGitHook(tmpDir, false);
@@ -43,14 +49,16 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
       expect(content1).toContain("septum check --staged");
 
       // Count occurrences of "septum check --staged"
-      const occurrences1 = (content1.match(/septum check --staged/g) || []).length;
+      const occurrences1 = (content1.match(/septum check --staged/g) || [])
+        .length;
       expect(occurrences1).toBeGreaterThanOrEqual(1);
 
       // Second run: should be already_installed and not duplicate
       const res2 = installGitHook(tmpDir, false);
       expect(res2.status).toBe("already_installed");
       const content2 = fs.readFileSync(hookPath, "utf-8");
-      const occurrences2 = (content2.match(/septum check --staged/g) || []).length;
+      const occurrences2 = (content2.match(/septum check --staged/g) || [])
+        .length;
       expect(occurrences2).toBe(occurrences1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -64,7 +72,9 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
       fs.mkdirSync(path.join(tmpDir, ".husky"), { recursive: true });
 
       const hookPath = path.join(tmpDir, ".husky", "pre-commit");
-      fs.writeFileSync(hookPath, "#!/bin/sh\necho USER_HUSKY_HOOK\n", { mode: 0o755 });
+      fs.writeFileSync(hookPath, "#!/bin/sh\necho USER_HUSKY_HOOK\n", {
+        mode: 0o755,
+      });
 
       installGitHook(tmpDir, false);
 
@@ -79,7 +89,7 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
       fs.writeFileSync(
         fakeGlobalSeptum,
         `#!/bin/sh\nprintf "global:%s\\n" "$*" >> "${logFile}"\nexit 1\n`,
-        { mode: 0o755 }
+        { mode: 0o755 },
       );
 
       const localBinDir = path.join(tmpDir, "node_modules", ".bin");
@@ -88,7 +98,7 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
       fs.writeFileSync(
         fakeLocalSeptum,
         `#!/bin/sh\nprintf "local:%s\\n" "$*" >> "${logFile}"\nexit 0\n`,
-        { mode: 0o755 }
+        { mode: 0o755 },
       );
 
       // Execute .husky/pre-commit with PATH pointing to fakeBinDir
@@ -103,7 +113,9 @@ describe("F2-03: Husky Hook Runner Selection and Exit Code Propagation", () => {
         encoding: "utf-8",
       });
 
-      const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf-8") : "";
+      const log = fs.existsSync(logFile)
+        ? fs.readFileSync(logFile, "utf-8")
+        : "";
 
       // Rejection MUST propagate as exit non-zero (exit code 1)
       expect(proc.status).toBe(1);

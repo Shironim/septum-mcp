@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { SymfonySemanticExtractor } from "../../src/core/parser/extractors/symfony-semantic.ts";
+import { SymfonySemanticExtractor } from "../../src/core/slice/symfony-semantic.ts";
 import type { ExecutionChainNode } from "../../src/types/index.ts";
 
 describe("SymfonySemanticExtractor - Attribute Routes (PHP-04)", () => {
@@ -13,7 +13,10 @@ describe("SymfonySemanticExtractor - Attribute Routes (PHP-04)", () => {
 
     // 1. Setup composer.json and bin/console marker
     fs.mkdirSync(path.join(tempDir, "bin"), { recursive: true });
-    fs.writeFileSync(path.join(tempDir, "bin/console"), "#!/usr/bin/env php\n<?php\n");
+    fs.writeFileSync(
+      path.join(tempDir, "bin/console"),
+      "#!/usr/bin/env php\n<?php\n",
+    );
 
     fs.writeFileSync(
       path.join(tempDir, "composer.json"),
@@ -28,7 +31,7 @@ describe("SymfonySemanticExtractor - Attribute Routes (PHP-04)", () => {
           "symfony/routing": "^7.0",
         },
       }),
-      "utf-8"
+      "utf-8",
     );
 
     // 2. Setup src/Controller and src/Service
@@ -46,7 +49,7 @@ class OrderService
     public function calculateTotal(): int { return 100; }
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 4. Controller with class-level and method-level #[Route] attributes
@@ -83,7 +86,7 @@ class OrderController extends AbstractController
     }
 }
 `,
-      "utf-8"
+      "utf-8",
     );
   });
 
@@ -102,29 +105,43 @@ class OrderController extends AbstractController
       expect(slices.length).toBe(3);
 
       // Verify GET /api/orders
-      const indexSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/api/orders");
+      const indexSlice = slices.find(
+        (s) => s.http_method === "GET" && s.route_uri === "/api/orders",
+      );
       expect(indexSlice).toBeDefined();
-      expect(indexSlice?.controller_class).toBe("App\\Controller\\OrderController");
+      expect(indexSlice?.controller_class).toBe(
+        "App\\Controller\\OrderController",
+      );
       expect(indexSlice?.action_name).toBe("index");
       expect(indexSlice?.route_name).toBe("api_orders_index");
-      expect(indexSlice?.controller_file).toBe("src/Controller/OrderController.php");
+      expect(indexSlice?.controller_file).toBe(
+        "src/Controller/OrderController.php",
+      );
 
       // Verify GET /api/orders/{id} with injected service
-      const showSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/api/orders/{id}");
+      const showSlice = slices.find(
+        (s) => s.http_method === "GET" && s.route_uri === "/api/orders/{id}",
+      );
       expect(showSlice).toBeDefined();
       expect(showSlice?.route_name).toBe("api_orders_show");
 
-      const showChain: ExecutionChainNode[] = JSON.parse(showSlice!.execution_chain_json);
+      const showChain: ExecutionChainNode[] = JSON.parse(
+        showSlice!.execution_chain_json,
+      );
       const serviceNode = showChain.find((n) => n.stage === "service");
       expect(serviceNode).toBeDefined();
       expect(serviceNode?.symbol).toBe("OrderService");
       expect(serviceNode?.file).toBe("src/Service/OrderService.php");
 
       // Verify POST /api/orders with request and service
-      const createSlice = slices.find((s) => s.http_method === "POST" && s.route_uri === "/api/orders");
+      const createSlice = slices.find(
+        (s) => s.http_method === "POST" && s.route_uri === "/api/orders",
+      );
       expect(createSlice).toBeDefined();
 
-      const createChain: ExecutionChainNode[] = JSON.parse(createSlice!.execution_chain_json);
+      const createChain: ExecutionChainNode[] = JSON.parse(
+        createSlice!.execution_chain_json,
+      );
       const valNode = createChain.find((n) => n.stage === "validation");
       expect(valNode).toBeDefined();
       expect(valNode?.symbol).toBe("Request");
@@ -150,7 +167,7 @@ class HealthController
     }
 }
 `,
-        "utf-8"
+        "utf-8",
       );
 
       const extractor = new SymfonySemanticExtractor(tempDir);
@@ -159,7 +176,9 @@ class HealthController
       const healthSlice = slices.find((s) => s.route_uri === "/health");
       expect(healthSlice).toBeDefined();
       expect(healthSlice?.http_method).toBe("ANY");
-      expect(healthSlice?.controller_class).toBe("App\\Controller\\HealthController");
+      expect(healthSlice?.controller_class).toBe(
+        "App\\Controller\\HealthController",
+      );
       expect(healthSlice?.action_name).toBe("check");
     });
 
@@ -181,14 +200,18 @@ class WebhookController
     }
 }
 `,
-        "utf-8"
+        "utf-8",
       );
 
       const extractor = new SymfonySemanticExtractor(tempDir);
       const slices = await extractor.extractSlices(tempDir);
 
-      const postWebhook = slices.find((s) => s.route_uri === "/webhook/receiver" && s.http_method === "POST");
-      const putWebhook = slices.find((s) => s.route_uri === "/webhook/receiver" && s.http_method === "PUT");
+      const postWebhook = slices.find(
+        (s) => s.route_uri === "/webhook/receiver" && s.http_method === "POST",
+      );
+      const putWebhook = slices.find(
+        (s) => s.route_uri === "/webhook/receiver" && s.http_method === "PUT",
+      );
       expect(postWebhook).toBeDefined();
       expect(putWebhook).toBeDefined();
     });
@@ -206,18 +229,22 @@ class PlainController
     public function helperMethod(): void {}
 }
 `,
-        "utf-8"
+        "utf-8",
       );
 
       const extractor = new SymfonySemanticExtractor(tempDir);
       const slices = await extractor.extractSlices(tempDir);
 
-      const plainSlice = slices.find((s) => s.controller_class.includes("PlainController"));
+      const plainSlice = slices.find((s) =>
+        s.controller_class.includes("PlainController"),
+      );
       expect(plainSlice).toBeUndefined();
     });
 
     it("returns empty array when project has no controllers or routes", async () => {
-      const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-empty-symfony-"));
+      const emptyDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "septum-empty-symfony-"),
+      );
       try {
         const extractor = new SymfonySemanticExtractor(emptyDir);
         const slices = await extractor.extractSlices(emptyDir);
@@ -228,4 +255,3 @@ class PlainController
     });
   });
 });
-

@@ -31,7 +31,17 @@ function createTempRepo() {
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, content, "utf8");
   };
-  return { root, db, repo, pipeline, put, cleanup: () => { db.close(); rmSync(root, { recursive: true, force: true }); } };
+  return {
+    root,
+    db,
+    repo,
+    pipeline,
+    put,
+    cleanup: () => {
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
 }
 
 describe("v0.4.0 output curation and text-first architecture", () => {
@@ -42,9 +52,15 @@ describe("v0.4.0 output curation and text-first architecture", () => {
     expect(BoundaryToolSchema.parse({ scope: "all" }).format).toBe("text");
 
     expect(MapToolSchema.parse({ format: "json" }).format).toBe("json");
-    expect(SymbolToolSchema.parse({ query: "Foo", format: "json" }).format).toBe("json");
-    expect(SliceToolSchema.parse({ query: "GET /health", format: "json" }).format).toBe("json");
-    expect(BoundaryToolSchema.parse({ scope: "all", format: "json" }).format).toBe("json");
+    expect(
+      SymbolToolSchema.parse({ query: "Foo", format: "json" }).format,
+    ).toBe("json");
+    expect(
+      SliceToolSchema.parse({ query: "GET /health", format: "json" }).format,
+    ).toBe("json");
+    expect(
+      BoundaryToolSchema.parse({ scope: "all", format: "json" }).format,
+    ).toBe("json");
   });
 
   it("ranks camelCase word-boundary token matches above Levenshtein noise in locate", () => {
@@ -96,7 +112,11 @@ describe("v0.4.0 output curation and text-first architecture", () => {
       },
     ];
 
-    const mcpMatch = selectSliceTarget(records, "MCP tool:septum_symbol", 5) as any;
+    const mcpMatch = selectSliceTarget(
+      records,
+      "MCP tool:septum_symbol",
+      5,
+    ) as any;
     expect(mcpMatch.confidence).toBe("exact");
     expect(mcpMatch.record.action_name).toBe("handleSymbolTool");
 
@@ -108,23 +128,55 @@ describe("v0.4.0 output curation and text-first architecture", () => {
   it("separates runtime_imports from type_only_imports in impact and renders compact text by default", async () => {
     const fx = createTempRepo();
     try {
-      fx.put("package.json", JSON.stringify({ name: "impact-fixture", type: "module" }));
-      fx.put("src/core/repo.ts", "export class CoreRepo {\n  find() { return 1; }\n}\n");
-      fx.put("src/app/runtime-user.ts", 'import { CoreRepo } from "../core/repo.ts";\nexport function make() { return new CoreRepo(); }\n');
-      fx.put("src/app/type-user.ts", 'import type { CoreRepo } from "../core/repo.ts";\nexport function accept(r: CoreRepo) { return r; }\n');
+      fx.put(
+        "package.json",
+        JSON.stringify({ name: "impact-fixture", type: "module" }),
+      );
+      fx.put(
+        "src/core/repo.ts",
+        "export class CoreRepo {\n  find() { return 1; }\n}\n",
+      );
+      fx.put(
+        "src/app/runtime-user.ts",
+        'import { CoreRepo } from "../core/repo.ts";\nexport function make() { return new CoreRepo(); }\n',
+      );
+      fx.put(
+        "src/app/type-user.ts",
+        'import type { CoreRepo } from "../core/repo.ts";\nexport function accept(r: CoreRepo) { return r; }\n',
+      );
 
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: ["app"], archetypes: {} },
-          app: { root: "src/app", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: ["app"],
+            archetypes: {},
+          },
+          app: {
+            root: "src/app",
+            allowed_dependencies: ["core"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await fx.pipeline.run(config);
 
       // Default text format
-      const textRes = await handleSymbolTool(fx.repo, config, SymbolToolSchema.parse({ action: "impact", query: "CoreRepo" }), undefined, fx.root);
+      const textRes = await handleSymbolTool(
+        fx.repo,
+        config,
+        SymbolToolSchema.parse({ action: "impact", query: "CoreRepo" }),
+        undefined,
+        fx.root,
+      );
       const text = textRes.content[0]!.text;
       expect(text).toContain("# Septum Impact: CoreRepo");
       expect(text).toContain("Runtime imports: 1");
@@ -133,7 +185,17 @@ describe("v0.4.0 output curation and text-first architecture", () => {
       expect(text).toContain("## Type-Only Imports (1)");
 
       // Explicit JSON format
-      const jsonRes = await handleSymbolTool(fx.repo, config, SymbolToolSchema.parse({ action: "impact", query: "CoreRepo", format: "json" }), undefined, fx.root);
+      const jsonRes = await handleSymbolTool(
+        fx.repo,
+        config,
+        SymbolToolSchema.parse({
+          action: "impact",
+          query: "CoreRepo",
+          format: "json",
+        }),
+        undefined,
+        fx.root,
+      );
       const payload = JSON.parse(jsonRes.content[0]!.text);
       expect(payload.runtime_imports).toHaveLength(1);
       expect(payload.runtime_imports[0].file).toBe("src/app/runtime-user.ts");
@@ -143,11 +205,24 @@ describe("v0.4.0 output curation and text-first architecture", () => {
       expect(payload.impact_summary.type_only_imports_count).toBe(1);
 
       // Default text format on boundary & map
-      const evaluator = new BoundaryEvaluator(fx.repo, new ModuleResolver(fx.root, fx.repo));
-      const boundaryText = (await handleBoundaryTool(evaluator, config, BoundaryToolSchema.parse({ scope: "all" }), fx.repo, fx.root)).content[0]!.text;
+      const evaluator = new BoundaryEvaluator(
+        fx.repo,
+        new ModuleResolver(fx.root, fx.repo),
+      );
+      const boundaryText = (
+        await handleBoundaryTool(
+          evaluator,
+          config,
+          BoundaryToolSchema.parse({ scope: "all" }),
+          fx.repo,
+          fx.root,
+        )
+      ).content[0]!.text;
       expect(boundaryText).toContain("# Septum Boundary: all [approved]");
 
-      const mapText = (await handleMapTool(fx.repo, config, MapToolSchema.parse({}), fx.root)).content[0]!.text;
+      const mapText = (
+        await handleMapTool(fx.repo, config, MapToolSchema.parse({}), fx.root)
+      ).content[0]!.text;
       expect(mapText).toContain("# Septum Map: workspace [success]");
     } finally {
       fx.cleanup();
@@ -157,8 +232,14 @@ describe("v0.4.0 output curation and text-first architecture", () => {
   it("ranks hop-1 direct imported callees ahead of hop-2 transitive local helpers in deep context", async () => {
     const fx = createTempRepo();
     try {
-      fx.put("package.json", JSON.stringify({ name: "hop-fixture", type: "module" }));
-      fx.put("src/core/helper.ts", "export function directImportedCallee(x: number) { return x + 1; }\n");
+      fx.put(
+        "package.json",
+        JSON.stringify({ name: "hop-fixture", type: "module" }),
+      );
+      fx.put(
+        "src/core/helper.ts",
+        "export function directImportedCallee(x: number) { return x + 1; }\n",
+      );
       fx.put(
         "src/core/entry.ts",
         [
@@ -173,21 +254,38 @@ describe("v0.4.0 output curation and text-first architecture", () => {
           "function localHop2(x: number) {",
           "  return x * 2;",
           "}",
-        ].join("\n")
+        ].join("\n"),
       );
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
-        domains: { core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
+        domains: {
+          core: {
+            root: "src/core",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+        },
       };
       await fx.pipeline.run(config);
 
       const jsonRes = await handleSymbolTool(
         fx.repo,
         config,
-        SymbolToolSchema.parse({ action: "context", context_mode: "deep", query: "entryPoint", file_path: "src/core/entry.ts", format: "json" }),
+        SymbolToolSchema.parse({
+          action: "context",
+          context_mode: "deep",
+          query: "entryPoint",
+          file_path: "src/core/entry.ts",
+          format: "json",
+        }),
         undefined,
-        fx.root
+        fx.root,
       );
       const payload = JSON.parse(jsonRes.content[0]!.text);
       const sourceItems = payload.items.filter((i: any) => i.kind === "source");
@@ -205,12 +303,21 @@ describe("v0.4.0 output curation and text-first architecture", () => {
       const textRes = await handleSymbolTool(
         fx.repo,
         config,
-        SymbolToolSchema.parse({ action: "context", context_mode: "deep", query: "entryPoint", file_path: "src/core/entry.ts" }),
+        SymbolToolSchema.parse({
+          action: "context",
+          context_mode: "deep",
+          query: "entryPoint",
+          file_path: "src/core/entry.ts",
+        }),
         undefined,
-        fx.root
+        fx.root,
       );
-      expect(textRes.content[0]!.text).toContain("# Septum Deep Context: entryPoint");
-      expect(textRes.content[0]!.text).toContain("[hop=1] directImportedCallee");
+      expect(textRes.content[0]!.text).toContain(
+        "# Septum Deep Context: entryPoint",
+      );
+      expect(textRes.content[0]!.text).toContain(
+        "[hop=1] directImportedCallee",
+      );
     } finally {
       fx.cleanup();
     }
@@ -219,36 +326,83 @@ describe("v0.4.0 output curation and text-first architecture", () => {
   it("aggregates cross-domain dependencies by submodule in large domains (>25 files)", async () => {
     const fx = createTempRepo();
     try {
-      fx.put("package.json", JSON.stringify({ name: "submod-fixture", type: "module" }));
+      fx.put(
+        "package.json",
+        JSON.stringify({ name: "submod-fixture", type: "module" }),
+      );
       fx.put("src/types/shared.ts", "export type SharedId = string;\n");
       for (let i = 0; i < 16; i++) {
-        fx.put(`src/core/parser/p${i}.ts`, `import type { SharedId } from "../../types/shared.ts";\nexport function parse${i}(id: SharedId) { return id; }\n`);
+        fx.put(
+          `src/core/parser/p${i}.ts`,
+          `import type { SharedId } from "../../types/shared.ts";\nexport function parse${i}(id: SharedId) { return id; }\n`,
+        );
       }
       for (let i = 0; i < 12; i++) {
-        fx.put(`src/core/resolver/r${i}.ts`, `import type { SharedId } from "../../types/shared.ts";\nexport function resolve${i}(id: SharedId) { return id; }\n`);
+        fx.put(
+          `src/core/resolver/r${i}.ts`,
+          `import type { SharedId } from "../../types/shared.ts";\nexport function resolve${i}(id: SharedId) { return id; }\n`,
+        );
       }
       const config: ValidatedSeptumConfig = {
         version: "1.0",
-        settings: { enforcement: "warn", db_path: ":memory:", ignore_patterns: [] },
+        settings: {
+          enforcement: "warn",
+          db_path: ":memory:",
+          ignore_patterns: [],
+        },
         domains: {
-          core: { root: "src/core", allowed_dependencies: ["types"], forbidden_dependencies: [], archetypes: {} },
-          types: { root: "src/types", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+          core: {
+            root: "src/core",
+            allowed_dependencies: ["types"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          types: {
+            root: "src/types",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         },
       };
       await fx.pipeline.run(config);
 
-      const jsonRes = await handleMapTool(fx.repo, config, MapToolSchema.parse({ domain: "core", format: "json" }), fx.root);
+      const jsonRes = await handleMapTool(
+        fx.repo,
+        config,
+        MapToolSchema.parse({ domain: "core", format: "json" }),
+        fx.root,
+      );
       const nav = JSON.parse(jsonRes.content[0]!.text);
       expect(nav.submodules).toHaveLength(2);
       // Aggregated into 2 submodule->domain edges instead of 28 raw file-to-file edges
       expect(nav.dependencies).toEqual([
-        { from: "src/core/parser", to: "types", relation: "imports", count: 16 },
-        { from: "src/core/resolver", to: "types", relation: "imports", count: 12 },
+        {
+          from: "src/core/parser",
+          to: "types",
+          relation: "imports",
+          count: 16,
+        },
+        {
+          from: "src/core/resolver",
+          to: "types",
+          relation: "imports",
+          count: 12,
+        },
       ]);
 
-      const textRes = await handleMapTool(fx.repo, config, MapToolSchema.parse({ domain: "core" }), fx.root);
-      expect(textRes.content[0]!.text).toContain("## Dependencies (aggregated by submodule, 2 groups)");
-      expect(textRes.content[0]!.text).toContain("- src/core/parser -> types x16");
+      const textRes = await handleMapTool(
+        fx.repo,
+        config,
+        MapToolSchema.parse({ domain: "core" }),
+        fx.root,
+      );
+      expect(textRes.content[0]!.text).toContain(
+        "## Dependencies (aggregated by submodule, 2 groups)",
+      );
+      expect(textRes.content[0]!.text).toContain(
+        "- src/core/parser -> types x16",
+      );
     } finally {
       fx.cleanup();
     }

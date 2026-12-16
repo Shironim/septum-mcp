@@ -19,24 +19,29 @@ afterEach(() => {
 function createLaravelFixture(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "septum-ssot-lifecycle-"));
   tempDirs.push(root);
-  fs.mkdirSync(path.join(root, "app", "Http", "Controllers"), { recursive: true });
+  fs.mkdirSync(path.join(root, "app", "Http", "Controllers"), {
+    recursive: true,
+  });
   fs.mkdirSync(path.join(root, "app", "Services"), { recursive: true });
   fs.mkdirSync(path.join(root, "app", "Models"), { recursive: true });
   fs.writeFileSync(
     path.join(root, "composer.json"),
-    JSON.stringify({ name: "acme/laravel-app", require: { "laravel/framework": "^12.0" } })
+    JSON.stringify({
+      name: "acme/laravel-app",
+      require: { "laravel/framework": "^12.0" },
+    }),
   );
   fs.writeFileSync(
     path.join(root, "app", "Http", "Controllers", "OrderController.php"),
-    "<?php\nnamespace App\\Http\\Controllers;\nclass OrderController {}\n"
+    "<?php\nnamespace App\\Http\\Controllers;\nclass OrderController {}\n",
   );
   fs.writeFileSync(
     path.join(root, "app", "Services", "OrderService.php"),
-    "<?php\nnamespace App\\Services;\nclass OrderService {}\n"
+    "<?php\nnamespace App\\Services;\nclass OrderService {}\n",
   );
   fs.writeFileSync(
     path.join(root, "app", "Models", "Order.php"),
-    "<?php\nnamespace App\\Models;\nclass Order {}\n"
+    "<?php\nnamespace App\\Models;\nclass Order {}\n",
   );
   return root;
 }
@@ -50,12 +55,22 @@ describe("Init & Sync SSOT Domain Lifecycle", () => {
       const repo = new SeptumRepository(db.raw);
       // Seed stale auto-discovered domains from an earlier run
       TopologyDetector.discoverAndPersist(repo, root);
-      expect(repo.getAllDomains().map((d) => d.name).sort()).toEqual(["http", "models", "services"]);
+      expect(
+        repo
+          .getAllDomains()
+          .map((d) => d.name)
+          .sort(),
+      ).toEqual(["http", "models", "services"]);
 
       // Now switch to explicit septum.config.json with only 'app'
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
@@ -76,7 +91,11 @@ describe("Init & Sync SSOT Domain Lifecycle", () => {
       const repo = new SeptumRepository(db.raw);
       repo.upsertDomain("app", { root: "app" }, root);
       const domains = TopologyDetector.discoverAndPersist(repo, root, true);
-      expect(Object.keys(domains).sort()).toEqual(["http", "models", "services"]);
+      expect(Object.keys(domains).sort()).toEqual([
+        "http",
+        "models",
+        "services",
+      ]);
       expect(repo.getDomainByName("app")).toBeNull();
     } finally {
       db.close();

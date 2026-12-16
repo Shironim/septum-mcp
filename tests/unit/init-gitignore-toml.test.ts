@@ -11,7 +11,9 @@ import {
 
 describe("F2-09: Gitignore Active Ignore Lines Detection", () => {
   it("should add active ignore rules when .gitignore only contains commented references", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f209-commented-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f209-commented-"),
+    );
     try {
       const gitignorePath = path.join(tmpDir, ".gitignore");
       const commentedContent = `# This project uses Septum\n# Notice: .septum/ and .septum/*.db* store local SQLite cache\nnode_modules/\n*.log\n`;
@@ -27,7 +29,9 @@ describe("F2-09: Gitignore Active Ignore Lines Detection", () => {
 
       // Must have active ignore rules as separate non-comment lines
       const lines = contentAfter.split(/\r?\n/).map((l) => l.trim());
-      const activeRules = lines.filter((l) => l.length > 0 && !l.startsWith("#"));
+      const activeRules = lines.filter(
+        (l) => l.length > 0 && !l.startsWith("#"),
+      );
       expect(activeRules).toContain(".septum/*.db*");
       expect(activeRules).toContain(".septum/");
 
@@ -51,7 +55,11 @@ describe("F2-09: Gitignore Active Ignore Lines Detection", () => {
       execFileSync("git", ["init"], { cwd: tmpDir, stdio: "ignore" });
 
       const gitignorePath = path.join(tmpDir, ".gitignore");
-      fs.writeFileSync(gitignorePath, "# Comment mentioning .septum/\n", "utf-8");
+      fs.writeFileSync(
+        gitignorePath,
+        "# Comment mentioning .septum/\n",
+        "utf-8",
+      );
 
       // Before ensureGitIgnore: .septum/septum.db is NOT ignored by git
       let ignoredBefore = false;
@@ -89,7 +97,9 @@ describe("F2-09: Gitignore Active Ignore Lines Detection", () => {
 
 describe("F2-10: Codex TOML Active Table Header Detection", () => {
   it("should create active [mcp_servers.septum] table when config only has commented table header", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f210-toml-commented-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f210-toml-commented-"),
+    );
     try {
       const codexDir = path.join(tmpDir, ".codex");
       fs.mkdirSync(codexDir, { recursive: true });
@@ -101,11 +111,12 @@ describe("F2-10: Codex TOML Active Table Header Detection", () => {
 
       const tomlAfter = fs.readFileSync(tomlPath, "utf-8");
       // Preserves commented section and general table
-      expect(tomlAfter).toContain('# [mcp_servers.septum]');
+      expect(tomlAfter).toContain("# [mcp_servers.septum]");
       expect(tomlAfter).toContain('[general]\nmodel = "o3"');
 
       // Contains active table header
-      const activeHeaderRegex = /^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/m;
+      const activeHeaderRegex =
+        /^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/m;
       expect(activeHeaderRegex.test(tomlAfter)).toBe(true);
       expect(tomlAfter).toContain('command = "septum"');
       expect(tomlAfter).toContain('args = ["serve"]');
@@ -113,7 +124,9 @@ describe("F2-10: Codex TOML Active Table Header Detection", () => {
       // Repeat without force must NOT duplicate table
       appendTomlMcpServer(tomlPath, "septum", "septum", ["serve"], false);
       const tomlRepeat = fs.readFileSync(tomlPath, "utf-8");
-      const matches = tomlRepeat.match(/^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/gm);
+      const matches = tomlRepeat.match(
+        /^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/gm,
+      );
       expect(matches).toHaveLength(1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -121,7 +134,9 @@ describe("F2-10: Codex TOML Active Table Header Detection", () => {
   });
 
   it("should integrate correctly with configureHarness for codex with commented table", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-f210-harness-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-f210-harness-"),
+    );
     try {
       const codexDir = path.join(tmpDir, ".codex");
       fs.mkdirSync(codexDir, { recursive: true });
@@ -133,9 +148,11 @@ describe("F2-10: Codex TOML Active Table Header Detection", () => {
       expect(configured).toContain(".codex/config.toml");
 
       const tomlAfter = fs.readFileSync(tomlPath, "utf-8");
-      expect(tomlAfter).toContain('# Example: [mcp_servers.septum]');
+      expect(tomlAfter).toContain("# Example: [mcp_servers.septum]");
       expect(tomlAfter).toContain('[general]\nenvironment = "dev"');
-      const matches = tomlAfter.match(/^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/gm);
+      const matches = tomlAfter.match(
+        /^[ \t]*\[mcp_servers\.septum\][ \t]*(?:#.*)?$/gm,
+      );
       expect(matches).toHaveLength(1);
       expect(tomlAfter).toContain('command = "septum"');
     } finally {
@@ -143,4 +160,3 @@ describe("F2-10: Codex TOML Active Table Header Detection", () => {
     }
   });
 });
-

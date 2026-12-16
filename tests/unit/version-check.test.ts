@@ -18,7 +18,10 @@ import { ConfigLoader } from "../../src/core/config/loader.ts";
 import { handleMapTool } from "../../src/mcp/tools/map.ts";
 
 describe("Septum Version & Update Notification Suite", () => {
-  const tmpCacheDir = path.join(os.tmpdir(), `septum-version-test-${Date.now()}`);
+  const tmpCacheDir = path.join(
+    os.tmpdir(),
+    `septum-version-test-${Date.now()}`,
+  );
   const tmpCacheFile = path.join(tmpCacheDir, "version-check.json");
 
   // Cleanup helper
@@ -100,7 +103,9 @@ describe("Septum Version & Update Notification Suite", () => {
       expect(meta.upgrade_command).toBe("bun add -g septum");
 
       const notice = formatUpdateNotice(meta);
-      expect(notice).toBe("Update available: v0.1.8 -> v0.2.0 (Run: bun add -g septum)");
+      expect(notice).toBe(
+        "Update available: v0.1.8 -> v0.2.0 (Run: bun add -g septum)",
+      );
     });
   });
 
@@ -187,11 +192,13 @@ describe("Septum Version & Update Notification Suite", () => {
         action: "register",
         domain: "billing",
         root: "src/billing",
-       format: "json"});
+        format: "json",
+      });
 
       const result = await handleMapTool(repo, config, {
         action: "catalog",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content).toBeDefined();
       expect(result.runtime_version).toBeDefined();
@@ -223,7 +230,10 @@ describe("Septum Version & Update Notification Suite", () => {
 
       child.stdout.on("data", (chunk) => {
         stdoutChunks.push(chunk);
-        if (resolveFirstLine && Buffer.concat(stdoutChunks).toString("utf8").includes("\n")) {
+        if (
+          resolveFirstLine &&
+          Buffer.concat(stdoutChunks).toString("utf8").includes("\n")
+        ) {
           const done = resolveFirstLine;
           resolveFirstLine = null;
           done();
@@ -232,16 +242,17 @@ describe("Septum Version & Update Notification Suite", () => {
       child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
 
       // Send JSON-RPC initialize (buffered by stdin until the server finishes booting)
-      const initMessage = JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2024-11-05",
-          capabilities: {},
-          clientInfo: { name: "test-client", version: "1.0.0" },
-        },
-      }) + "\n";
+      const initMessage =
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2024-11-05",
+            capabilities: {},
+            clientInfo: { name: "test-client", version: "1.0.0" },
+          },
+        }) + "\n";
 
       child.stdin.write(initMessage);
 
@@ -278,4 +289,3 @@ describe("Septum Version & Update Notification Suite", () => {
     });
   });
 });
-

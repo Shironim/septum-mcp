@@ -15,7 +15,10 @@ import { handleGetSymbol } from "../../src/mcp/tools/symbol.ts";
 import { handleGetSymbolImpact } from "../../src/mcp/tools/symbol.ts";
 import { handleCheckBoundary } from "../../src/mcp/tools/boundary.ts";
 import { handleTraceVerticalSlice } from "../../src/mcp/tools/slice.ts";
-import { GetDomainCatalogSchema, TraceVerticalSliceSchema } from "../../src/mcp/schemas.ts";
+import {
+  GetDomainCatalogSchema,
+  SliceToolSchema,
+} from "../../src/mcp/schemas.ts";
 import type { ValidatedSeptumConfig } from "../../src/core/config/schema.ts";
 import { SEPTUM_MAP_SKILL_TEMPLATE } from "../../src/cli/templates/skill.ts";
 import { SEPTUM_RULES_TEMPLATE } from "../../src/cli/templates/rules.ts";
@@ -62,7 +65,7 @@ describe("Refactored Capabilities & Regression Verification", () => {
 
   afterEach(() => {
     db.close();
-    if (catalogRoot) rmSync(catalogRoot,{recursive:true,force:true});
+    if (catalogRoot) rmSync(catalogRoot, { recursive: true, force: true });
     catalogRoot = undefined;
   });
 
@@ -88,8 +91,12 @@ export class OrderRepository {
       expect(symbolNames).toContain("OrderRepository::findOrder");
       expect(symbolNames).toContain("OrderRepository::insertOrder");
 
-      expect(symbolNames.some((n) => n.toUpperCase().includes("VALUES"))).toBe(false);
-      expect(symbolNames.some((n) => n.toUpperCase().includes("WHERE"))).toBe(false);
+      expect(symbolNames.some((n) => n.toUpperCase().includes("VALUES"))).toBe(
+        false,
+      );
+      expect(symbolNames.some((n) => n.toUpperCase().includes("WHERE"))).toBe(
+        false,
+      );
       expect(symbolNames.some((n) => n.includes("class LIKE"))).toBe(false);
     });
 
@@ -113,11 +120,19 @@ class InvoiceRepository {
       const symbolNames = ast.symbols.map((s) => s.name);
 
       expect(symbolNames).toContain("App\\Repositories\\InvoiceRepository");
-      expect(symbolNames).toContain("App\\Repositories\\InvoiceRepository::findPending");
-      expect(symbolNames).toContain("App\\Repositories\\InvoiceRepository::createBatch");
+      expect(symbolNames).toContain(
+        "App\\Repositories\\InvoiceRepository::findPending",
+      );
+      expect(symbolNames).toContain(
+        "App\\Repositories\\InvoiceRepository::createBatch",
+      );
 
-      expect(symbolNames.some((n) => n.toUpperCase().includes("VALUES"))).toBe(false);
-      expect(symbolNames.some((n) => n.toUpperCase().includes("WHERE"))).toBe(false);
+      expect(symbolNames.some((n) => n.toUpperCase().includes("VALUES"))).toBe(
+        false,
+      );
+      expect(symbolNames.some((n) => n.toUpperCase().includes("WHERE"))).toBe(
+        false,
+      );
     });
 
     it("should filter SQL keywords from sibling_methods in handleGetSymbol", async () => {
@@ -129,7 +144,7 @@ class InvoiceRepository {
         "hash_repo_1",
         100,
         Date.now(),
-        1000
+        1000,
       );
 
       repo.replaceFileSymbols(fileId, [
@@ -171,7 +186,10 @@ class InvoiceRepository {
         },
       ]);
 
-      const symRes = handleGetSymbol(repo, mockConfig, { symbol: "OrderRepository" , format: "json"});
+      const symRes = handleGetSymbol(repo, mockConfig, {
+        symbol: "OrderRepository",
+        format: "json",
+      });
       const symJson = JSON.parse(symRes.content[0].text);
 
       expect(symJson.sibling_methods).toBeDefined();
@@ -193,7 +211,7 @@ class InvoiceRepository {
         "hash_sym_def",
         200,
         Date.now(),
-        2000
+        2000,
       );
       repo.replaceFileSymbols(targetFileId, [
         {
@@ -215,17 +233,21 @@ class InvoiceRepository {
         "hash_caller_file",
         100,
         Date.now(),
-        1000
+        1000,
       );
       repo.replaceFileDependencies(callerFileId, [
         {
           target: "src/core/database/repositories/symbol.repository.ts",
-          statement: 'import { SymbolRepository } from "./repositories/symbol.repository.ts"',
+          statement:
+            'import { SymbolRepository } from "./repositories/symbol.repository.ts"',
           line_number: 12,
         },
       ]);
 
-      const impactRes = handleGetSymbolImpact(repo, mockConfig, { symbol: "SymbolRepository" , format: "json"});
+      const impactRes = await handleGetSymbolImpact(repo, mockConfig, {
+        symbol: "SymbolRepository",
+        format: "json",
+      });
       const impactBody = JSON.parse(impactRes.content[0].text);
 
       expect(impactBody.found_in_index).toBe(true);
@@ -233,7 +255,9 @@ class InvoiceRepository {
       expect(impactBody.impact_summary.total_dependents).toBeGreaterThan(0);
       expect(impactBody.inbound_callers.length).toBeGreaterThan(0);
       expect(
-        impactBody.inbound_callers.some((c: any) => c.file === "src/core/database/repository.ts")
+        impactBody.inbound_callers.some(
+          (c: any) => c.file === "src/core/database/repository.ts",
+        ),
       ).toBe(true);
     });
   });
@@ -249,7 +273,7 @@ class InvoiceRepository {
         "hash_repo",
         80,
         Date.now(),
-        800
+        800,
       );
       repo.replaceFileSymbols(repoFileId, [
         {
@@ -270,7 +294,7 @@ class InvoiceRepository {
         "hash_srv",
         120,
         Date.now(),
-        1200
+        1200,
       );
       repo.replaceFileSymbols(serviceFileId, [
         {
@@ -288,24 +312,54 @@ class InvoiceRepository {
       repo.replaceFileDependencies(serviceFileId, [
         {
           target: "src/core/database/repositories/user.repository.ts",
-          statement: 'import { UserRepository } from "../database/repositories/user.repository.ts"',
+          statement:
+            'import { UserRepository } from "../database/repositories/user.repository.ts"',
           line_number: 4,
         },
       ]);
 
-      catalogRoot = mkdtempSync(join(tmpdir(),"septum-catalog-evidence-"));
+      catalogRoot = mkdtempSync(join(tmpdir(), "septum-catalog-evidence-"));
       const repositorySource = "export class UserRepository {}";
-      const serviceSource = 'import { UserRepository } from "../database/repositories/user.repository.ts";\nexport class UserService {}';
-      mkdirSync(join(catalogRoot,"src/core/database/repositories"),{recursive:true});
-      mkdirSync(join(catalogRoot,"src/core/services"),{recursive:true});
-      writeFileSync(join(catalogRoot,"src/core/database/repositories/user.repository.ts"),repositorySource);
-      writeFileSync(join(catalogRoot,"src/core/services/user.service.ts"),serviceSource);
-      repo.upsertFile(coreDomainId,"src/core/database/repositories/user.repository.ts","repository",computeContentHash(repositorySource),1);
-      repo.upsertFile(coreDomainId,"src/core/services/user.service.ts","service",computeContentHash(serviceSource),2);
+      const serviceSource =
+        'import { UserRepository } from "../database/repositories/user.repository.ts";\nexport class UserService {}';
+      mkdirSync(join(catalogRoot, "src/core/database/repositories"), {
+        recursive: true,
+      });
+      mkdirSync(join(catalogRoot, "src/core/services"), { recursive: true });
+      writeFileSync(
+        join(catalogRoot, "src/core/database/repositories/user.repository.ts"),
+        repositorySource,
+      );
+      writeFileSync(
+        join(catalogRoot, "src/core/services/user.service.ts"),
+        serviceSource,
+      );
+      repo.upsertFile(
+        coreDomainId,
+        "src/core/database/repositories/user.repository.ts",
+        "repository",
+        computeContentHash(repositorySource),
+        1,
+      );
+      repo.upsertFile(
+        coreDomainId,
+        "src/core/services/user.service.ts",
+        "service",
+        computeContentHash(serviceSource),
+        2,
+      );
 
       // 1. Compact mode check
-      const parsedCompact = GetDomainCatalogSchema.parse({ domain: "core", detail_level: "compact" });
-      const compactRes = handleGetDomainCatalog(repo, mockConfig, { ...parsedCompact, format: "json" as const },catalogRoot);
+      const parsedCompact = GetDomainCatalogSchema.parse({
+        domain: "core",
+        detail_level: "compact",
+      });
+      const compactRes = handleGetDomainCatalog(
+        repo,
+        mockConfig,
+        { ...parsedCompact, format: "json" as const },
+        catalogRoot,
+      );
       const compactJson = JSON.parse(compactRes.content[0].text);
 
       expect(compactJson.schema).toBe("navigation/v1");
@@ -322,15 +376,29 @@ class InvoiceRepository {
         domain: "core",
         archetype_filter: "repository",
       });
-      const filteredRes = handleGetDomainCatalog(repo, mockConfig, { ...parsedFilter, format: "json" as const },catalogRoot);
+      const filteredRes = handleGetDomainCatalog(
+        repo,
+        mockConfig,
+        { ...parsedFilter, format: "json" as const },
+        catalogRoot,
+      );
       const filteredJson = JSON.parse(filteredRes.content[0].text);
 
       expect(filteredJson.accounting.returned_files).toBe(1);
-      expect(filteredJson.files.every((f: any) => f.archetype === "repository")).toBe(true);
-      expect(filteredJson.files[0].path).toBe("src/core/database/repositories/user.repository.ts");
+      expect(
+        filteredJson.files.every((f: any) => f.archetype === "repository"),
+      ).toBe(true);
+      expect(filteredJson.files[0].path).toBe(
+        "src/core/database/repositories/user.repository.ts",
+      );
 
       // 3. Bidirectional connections check
-      expect(filteredJson.dependencies).toContainEqual({ from: "src/core/services/user.service.ts", to: "src/core/database/repositories/user.repository.ts", relation: "imports", count: 1 });
+      expect(filteredJson.dependencies).toContainEqual({
+        from: "src/core/services/user.service.ts",
+        to: "src/core/database/repositories/user.repository.ts",
+        relation: "imports",
+        count: 1,
+      });
       expect(filteredJson.files[0].connections).toBeUndefined();
     });
   });
@@ -339,12 +407,29 @@ class InvoiceRepository {
     it("should perform repo-wide boundary audit when called with empty args", async () => {
       repo.upsertDomain("core", mockConfig.domains.core);
       repo.upsertDomain("types", mockConfig.domains.types);
-      repo.upsertFile(repo.getDomainByName("core")!.id, "src/core/index.ts", "service", "h1", 1);
-      repo.upsertFile(repo.getDomainByName("types")!.id, "src/types/index.ts", "model", "h2", 1);
+      repo.upsertFile(
+        repo.getDomainByName("core")!.id,
+        "src/core/index.ts",
+        "service",
+        "h1",
+        1,
+      );
+      repo.upsertFile(
+        repo.getDomainByName("types")!.id,
+        "src/types/index.ts",
+        "model",
+        "h2",
+        1,
+      );
       repo.setMeta("sync_state", "complete");
 
       const evaluator = new BoundaryEvaluator(repo);
-      const res = await handleCheckBoundary(evaluator, mockConfig, { format: "json" }, repo);
+      const res = await handleCheckBoundary(
+        evaluator,
+        mockConfig,
+        { format: "json" },
+        repo,
+      );
       const body = JSON.parse(res.content[0].text);
 
       expect(body.status).toBe("approved");
@@ -392,7 +477,7 @@ class InvoiceRepository {
         "h_alpha",
         50,
         Date.now(),
-        500
+        500,
       );
       const betaFileId = repo.upsertFile(
         betaId,
@@ -401,7 +486,7 @@ class InvoiceRepository {
         "h_beta",
         50,
         Date.now(),
-        500
+        500,
       );
 
       // Alpha imports Beta
@@ -423,7 +508,12 @@ class InvoiceRepository {
       ]);
 
       const evaluator = new BoundaryEvaluator(repo);
-      const res = await handleCheckBoundary(evaluator, circConfig, { format: "json" }, repo);
+      const res = await handleCheckBoundary(
+        evaluator,
+        circConfig,
+        { format: "json" },
+        repo,
+      );
       const body = JSON.parse(res.content[0].text);
 
       expect(body.status).toBe("rejected");
@@ -434,17 +524,26 @@ class InvoiceRepository {
   });
 
   describe("5. trace-vertical-slice max_depth Clamping [1, 8]", () => {
-    it("should clamp max_depth via TraceVerticalSliceSchema preprocessor", async () => {
-      const parsedZero = TraceVerticalSliceSchema.parse({ query: "test", max_depth: 0 });
+    it("should clamp max_depth via SliceToolSchema preprocessor", async () => {
+      const parsedZero = SliceToolSchema.parse({ query: "test", max_depth: 0 });
       expect(parsedZero.max_depth).toBe(1);
 
-      const parsedNegative = TraceVerticalSliceSchema.parse({ query: "test", max_depth: -99 });
+      const parsedNegative = SliceToolSchema.parse({
+        query: "test",
+        max_depth: -99,
+      });
       expect(parsedNegative.max_depth).toBe(1);
 
-      const parsedHuge = TraceVerticalSliceSchema.parse({ query: "test", max_depth: 100 });
+      const parsedHuge = SliceToolSchema.parse({
+        query: "test",
+        max_depth: 100,
+      });
       expect(parsedHuge.max_depth).toBe(8);
 
-      const parsedNormal = TraceVerticalSliceSchema.parse({ query: "test", max_depth: 6 });
+      const parsedNormal = SliceToolSchema.parse({
+        query: "test",
+        max_depth: 6,
+      });
       expect(parsedNormal.max_depth).toBe(6);
     });
 
@@ -453,7 +552,8 @@ class InvoiceRepository {
       const resMin = await handleTraceVerticalSlice(repo, mockConfig, {
         query: "GET /api/nonexistent",
         max_depth: 0,
-       format: "json"});
+        format: "json",
+      });
       const jsonMin = JSON.parse(resMin.content[0].text);
       expect(jsonMin.max_depth_applied).toBe(1);
 
@@ -461,7 +561,8 @@ class InvoiceRepository {
       const resMax = await handleTraceVerticalSlice(repo, mockConfig, {
         query: "GET /api/nonexistent",
         max_depth: 42,
-       format: "json"});
+        format: "json",
+      });
       const jsonMax = JSON.parse(resMax.content[0].text);
       expect(jsonMax.max_depth_applied).toBe(8);
 
@@ -469,7 +570,8 @@ class InvoiceRepository {
       const resMid = await handleTraceVerticalSlice(repo, mockConfig, {
         query: "GET /api/nonexistent",
         max_depth: 4,
-       format: "json"});
+        format: "json",
+      });
       const jsonMid = JSON.parse(resMid.content[0].text);
       expect(jsonMid.max_depth_applied).toBe(4);
     });
@@ -522,4 +624,3 @@ class InvoiceRepository {
     });
   });
 });
-

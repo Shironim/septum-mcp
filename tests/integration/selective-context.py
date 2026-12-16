@@ -83,14 +83,15 @@ def run(command, root):
             return result
         payload = json.loads(result['content'][0]['text'])
         if 'output_bytes' in payload:
-            assert payload['output_bytes'] == serialized_bytes(result), (payload['output_bytes'], serialized_bytes(result))
+            content_bytes = serialized_bytes({'content': result['content']})
+            assert payload['output_bytes'] == content_bytes, (payload['output_bytes'], content_bytes)
             assert payload['output_bytes'] <= payload['budget_bytes']
         return payload
 
     try:
         listing = request('tools/list', {})
         assert {tool['name'] for tool in listing['tools']} == {
-            'septum_map', 'septum_symbol', 'septum_slice', 'septum_boundary'}
+            'septum_map', 'septum_symbol', 'septum_slice', 'septum_boundary', 'septum_app'}
         for retired in ['septum_domain', 'septum_feature']:
             rejected = request('tools/call', {'name': retired, 'arguments': {'workspace_path': str(root)}})
             assert rejected.get('isError'), rejected

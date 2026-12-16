@@ -18,7 +18,10 @@ import { handleSymbolTool } from "../../src/mcp/tools/symbol.ts";
 
 const cleanupRoots: string[] = [];
 
-function createTempWorkspace(): { root: string; put: (rel: string, content: string) => void } {
+function createTempWorkspace(): {
+  root: string;
+  put: (rel: string, content: string) => void;
+} {
   const root = mkdtempSync(join(tmpdir(), "septum-audit060-"));
   cleanupRoots.push(root);
   const put = (rel: string, content: string) => {
@@ -50,11 +53,11 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
         "import { coreFn } from '../core/logic.ts';",
         "import { help } from '../extra/helper.ts';",
         "export const out = a + coreFn() + help();",
-      ].join("\n") + "\n"
+      ].join("\n") + "\n",
     );
     put(
       "src/app/second.ts",
-      "import { coreFn } from '../core/logic.ts';\nexport const out2 = coreFn();\n"
+      "import { coreFn } from '../core/logic.ts';\nexport const out2 = coreFn();\n",
     );
 
     const db = new SeptumDatabase(":memory:");
@@ -63,9 +66,24 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "strict";
       config.domains = {
-        shared: { root: "src/shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        extra: { root: "src/extra", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        shared: {
+          root: "src/shared",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        extra: {
+          root: "src/extra",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
         app: {
           root: "src/app",
           allowed_dependencies: ["shared"],
@@ -80,14 +98,25 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const summaryRes = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", dependency_granularity: "summary", include_analysis: true, format: "json" }),
-        root
+        MapToolSchema.parse({
+          action: "catalog",
+          dependency_granularity: "summary",
+          include_analysis: true,
+          format: "json",
+        }),
+        root,
       );
       const summary = JSON.parse(summaryRes.content[0]!.text);
 
-      const appToShared = summary.dependencies.find((d: any) => d.from === "app" && d.to === "shared");
-      const appToCore = summary.dependencies.find((d: any) => d.from === "app" && d.to === "core");
-      const appToExtra = summary.dependencies.find((d: any) => d.from === "app" && d.to === "extra");
+      const appToShared = summary.dependencies.find(
+        (d: any) => d.from === "app" && d.to === "shared",
+      );
+      const appToCore = summary.dependencies.find(
+        (d: any) => d.from === "app" && d.to === "core",
+      );
+      const appToExtra = summary.dependencies.find(
+        (d: any) => d.from === "app" && d.to === "extra",
+      );
 
       expect(appToShared).toMatchObject({
         from: "app",
@@ -131,7 +160,7 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
         `src/app/${sub}/f${i}.ts`,
         i === 0
           ? "import { secret } from '../../core/secret.ts';\nexport const val0 = secret;\n"
-          : `export const val${i} = ${i};\n`
+          : `export const val${i} = ${i};\n`,
       );
     }
 
@@ -140,8 +169,18 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: ["core"], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["core"],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
@@ -150,8 +189,13 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const res = await handleMapTool(
         repo,
         config,
-        MapToolSchema.parse({ action: "catalog", domain: "app", include_analysis: true, format: "json" }),
-        root
+        MapToolSchema.parse({
+          action: "catalog",
+          domain: "app",
+          include_analysis: true,
+          format: "json",
+        }),
+        root,
       );
       const payload = JSON.parse(res.content[0]!.text);
       expect(payload.submodules?.length).toBeGreaterThan(1);
@@ -168,7 +212,10 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
   it("3. septum_symbol(locate) returns unified items[] across exact, candidate, and suggestion results while keeping legacy fields", async () => {
     const { root, put } = createTempWorkspace();
     put("package.json", '{"name":"locate-items-fixture"}\n');
-    put("src/core/alpha.ts", "export function uniqueFinder() { return 1; }\nexport function duplicateFn() { return 1; }\n");
+    put(
+      "src/core/alpha.ts",
+      "export function uniqueFinder() { return 1; }\nexport function duplicateFn() { return 1; }\n",
+    );
     put("src/core/beta.ts", "export function duplicateFn() { return 2; }\n");
 
     const db = new SeptumDatabase(":memory:");
@@ -176,7 +223,12 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
@@ -186,9 +238,13 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const exactRes = await handleSymbolTool(
         repo,
         config,
-        SymbolToolSchema.parse({ action: "locate", query: "uniqueFinder", format: "json" }),
+        SymbolToolSchema.parse({
+          action: "locate",
+          query: "uniqueFinder",
+          format: "json",
+        }),
         pipeline,
-        root
+        root,
       );
       const exactPayload = JSON.parse(exactRes.content[0]!.text);
       expect(exactPayload.found).toBe(true);
@@ -208,28 +264,42 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const ambigRes = await handleSymbolTool(
         repo,
         config,
-        SymbolToolSchema.parse({ action: "locate", query: "duplicateFn", format: "json" }),
+        SymbolToolSchema.parse({
+          action: "locate",
+          query: "duplicateFn",
+          format: "json",
+        }),
         pipeline,
-        root
+        root,
       );
       const ambigPayload = JSON.parse(ambigRes.content[0]!.text);
       expect(ambigPayload.status).toBe("ambiguous");
       expect(ambigPayload.candidates).toHaveLength(2);
       expect(ambigPayload.items).toHaveLength(2);
-      expect(ambigPayload.items.every((i: any) => i.match_type === "candidate" && i.start_line >= 1)).toBe(true);
+      expect(
+        ambigPayload.items.every(
+          (i: any) => i.match_type === "candidate" && i.start_line >= 1,
+        ),
+      ).toBe(true);
 
       // Suggestion fallback on near miss
       const suggestRes = await handleSymbolTool(
         repo,
         config,
-        SymbolToolSchema.parse({ action: "locate", query: "uniqueFindr", format: "json" }),
+        SymbolToolSchema.parse({
+          action: "locate",
+          query: "uniqueFindr",
+          format: "json",
+        }),
         pipeline,
-        root
+        root,
       );
       const suggestPayload = JSON.parse(suggestRes.content[0]!.text);
       expect(suggestPayload.found).toBe(false);
       expect(suggestPayload.suggestions.length).toBeGreaterThan(0);
-      expect(suggestPayload.items.length).toBe(suggestPayload.suggestions.length);
+      expect(suggestPayload.items.length).toBe(
+        suggestPayload.suggestions.length,
+      );
       expect(suggestPayload.items[0].match_type).toBe("suggestion");
       expect(suggestPayload.items[0].file_path).toBe("src/core/alpha.ts");
 
@@ -237,9 +307,14 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const fileRes = await handleSymbolTool(
         repo,
         config,
-        SymbolToolSchema.parse({ action: "locate", query: "*", file_path: "src/core/alpha.ts", format: "json" }),
+        SymbolToolSchema.parse({
+          action: "locate",
+          query: "*",
+          file_path: "src/core/alpha.ts",
+          format: "json",
+        }),
         pipeline,
-        root
+        root,
       );
       const filePayload = JSON.parse(fileRes.content[0]!.text);
       expect(filePayload.found).toBe(true);
@@ -252,7 +327,10 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
 
   it("4. TopologyDetector detects sibling fullstack folders (server/, shared/) alongside src/ and evaluateBoundary surfaces unclassified_folders hints", async () => {
     const { root, put } = createTempWorkspace();
-    put("package.json", '{"name":"fullstack-sibling-fixture","dependencies":{"react":"^19.0.0"}}\n');
+    put(
+      "package.json",
+      '{"name":"fullstack-sibling-fixture","dependencies":{"react":"^19.0.0"}}\n',
+    );
     put("src/components/App.tsx", "export const App = () => null;\n");
     put("server/index.ts", "export const start = () => true;\n");
     put("shared/contract.ts", "export type SharedId = string;\n");
@@ -261,13 +339,18 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
     expect(topology.domains.components?.root).toBe("src/components");
     expect(topology.domains.server?.root).toBe("server");
     expect(topology.domains.shared?.root).toBe("shared");
-    expect(topology.domains.components?.allowed_dependencies).toContain("shared");
+    expect(topology.domains.components?.allowed_dependencies).toContain(
+      "shared",
+    );
     expect(topology.domains.server?.allowed_dependencies).toContain("shared");
 
     // Verify evaluateBoundary attaches unclassified_folders & actionable next hints when an uncovered folder exists
     const { root: bRoot, put: bPut } = createTempWorkspace();
     bPut("package.json", '{"name":"uncovered-hint-fixture"}\n');
-    bPut("src/app/main.ts", "import { SharedId } from '../../shared/contract.ts';\nexport const id: SharedId = '1';\n");
+    bPut(
+      "src/app/main.ts",
+      "import { SharedId } from '../../shared/contract.ts';\nexport const id: SharedId = '1';\n",
+    );
     bPut("shared/contract.ts", "export type SharedId = string;\n");
 
     const db = new SeptumDatabase(":memory:");
@@ -275,19 +358,39 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       const pipeline = new IngestionPipeline(repo, bRoot);
       await pipeline.run(config);
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(bRoot, repo));
-      const { payload } = await evaluateBoundary(evaluator, config, { scope: "all" }, repo, bRoot);
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(bRoot, repo),
+      );
+      const { payload } = await evaluateBoundary(
+        evaluator,
+        config,
+        { scope: "all" },
+        repo,
+        bRoot,
+      );
       expect(payload.status).toBe("unknown");
       const extended = payload as Record<string, any>;
       expect(extended.unclassified_folders).toEqual([
         expect.objectContaining({ path: "shared", file_count: 1 }),
       ]);
-      expect(extended.next.some((h: string) => h.includes("septum_map(action='register')") && h.includes("septum classify shared <label>"))).toBe(true);
+      expect(
+        extended.next.some(
+          (h: string) =>
+            h.includes("septum_map(action='register')") &&
+            h.includes("septum classify shared <label>"),
+        ),
+      ).toBe(true);
 
       // Modular-DDD layout (src/features/*) should also detect sibling server/ and shared/
       const { root: mRoot, put: mPut } = createTempWorkspace();
@@ -298,10 +401,14 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
 
       const modularTopology = TopologyDetector.detect(mRoot);
       expect(modularTopology.architectureStyle).toBe("modular-ddd");
-      expect(modularTopology.domains.billing?.root).toBe("src/features/billing");
+      expect(modularTopology.domains.billing?.root).toBe(
+        "src/features/billing",
+      );
       expect(modularTopology.domains.server?.root).toBe("server");
       expect(modularTopology.domains.shared?.root).toBe("shared");
-      expect(modularTopology.domains.server?.allowed_dependencies).toContain("shared");
+      expect(modularTopology.domains.server?.allowed_dependencies).toContain(
+        "shared",
+      );
     } finally {
       db.close();
     }
@@ -316,11 +423,28 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
       repo.setMeta("semantic_extractor_revision", SEMANTIC_FINGERPRINT);
       const ordersDomainId = repo.upsertDomain(
         "orders",
-        { root: "src/orders", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        root
+        {
+          root: "src/orders",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        root,
       );
-      repo.upsertFile(ordersDomainId, "src/orders/controller.ts", "controller", "h1", 10);
-      repo.upsertFile(ordersDomainId, "src/orders/service.ts", "service", "h2", 10);
+      repo.upsertFile(
+        ordersDomainId,
+        "src/orders/controller.ts",
+        "controller",
+        "h1",
+        10,
+      );
+      repo.upsertFile(
+        ordersDomainId,
+        "src/orders/service.ts",
+        "service",
+        "h2",
+        10,
+      );
 
       repo.upsertVerticalSlice({
         domain_id: ordersDomainId,
@@ -335,13 +459,26 @@ describe("0.6.0 Pre-Publish Audit Remediation", () => {
         architecture_style: "express",
         entry_kind: "http_route",
         execution_chain_json: JSON.stringify([
-          { stage: "controller", symbol: "OrderController::create", file: "src/orders/controller.ts", line: 12 },
-          { stage: "service", symbol: "OrderService::submit", file: "src/orders/service.ts", line: 27 },
+          {
+            stage: "controller",
+            symbol: "OrderController::create",
+            file: "src/orders/controller.ts",
+            line: 12,
+          },
+          {
+            stage: "service",
+            symbol: "OrderService::submit",
+            file: "src/orders/service.ts",
+            line: 27,
+          },
         ]),
       });
 
       const config = ConfigLoader.getDefaultConfig();
-      const res = await handleTraceVerticalSlice(repo, config, { query: "POST /orders", format: "json" });
+      const res = await handleTraceVerticalSlice(repo, config, {
+        query: "POST /orders",
+        format: "json",
+      });
       const payload = JSON.parse(res.content[0]!.text);
 
       expect(payload.status).toBe("success");

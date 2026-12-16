@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readSeptumResource } from "../../src/mcp/resources-and-prompts.ts";
-import { CheckBoundarySchema } from "../../src/mcp/schemas.ts";
+import { BoundaryToolSchema } from "../../src/mcp/schemas.ts";
 import { runWorkspaceBoundary } from "../../src/mcp/workspace-boundary.ts";
 import { WorkspaceManager } from "../../src/mcp/workspace-manager.ts";
 
@@ -18,34 +18,60 @@ test("reconciles a stale working-tree audit once with watcher notifications supp
     const file = join(root, "src/orders/Order.ts");
     const clean = "export const total = 1;";
     writeFileSync(file, clean);
-    writeFileSync(join(root, "src/billing/Invoice.ts"), "export const invoice = 1;");
+    writeFileSync(
+      join(root, "src/billing/Invoice.ts"),
+      "export const invoice = 1;",
+    );
     const lease = manager.acquire(root);
     try {
       await lease.context.ready;
-      lease.context.repo.upsertDomain("orders", { root: "src/orders", forbidden_dependencies: ["billing"] }, root);
+      lease.context.repo.upsertDomain(
+        "orders",
+        { root: "src/orders", forbidden_dependencies: ["billing"] },
+        root,
+      );
       lease.context.repo.upsertDomain("billing", { root: "src/billing" }, root);
       await lease.context.pipeline.run(
         {
           ...lease.context.config,
           domains: {
-            orders: { root: "src/orders", allowed_dependencies: [], forbidden_dependencies: ["billing"], archetypes: {} },
-            billing: { root: "src/billing", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+            orders: {
+              root: "src/orders",
+              allowed_dependencies: [],
+              forbidden_dependencies: ["billing"],
+              archetypes: {},
+            },
+            billing: {
+              root: "src/billing",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
           },
         },
-        { verifyContent: true }
+        { verifyContent: true },
       );
       const watcher = lease.context.watcher;
       const notify = spyOn(watcher, "notify").mockImplementation(() => {});
       const reconcile = spyOn(watcher, "reconcileForAudit");
       try {
-        const args = CheckBoundarySchema.parse({ scope: "all", format: "json" });
-        const readBoundary = async () => JSON.parse((await readSeptumResource(manager, "septum://boundaries")).contents[0]!.text);
+        const args = BoundaryToolSchema.parse({ scope: "all", format: "json" });
+        const readBoundary = async () =>
+          JSON.parse(
+            (await readSeptumResource(manager, "septum://boundaries"))
+              .contents[0]!.text,
+          );
         expect((await readBoundary()).status).toBe("approved");
         expect(reconcile).not.toHaveBeenCalled();
 
-        writeFileSync(file, 'import { invoice } from "../billing/Invoice"; export const total = invoice;');
+        writeFileSync(
+          file,
+          'import { invoice } from "../billing/Invoice"; export const total = invoice;',
+        );
         const result = await runWorkspaceBoundary(manager, lease.context, args);
-        expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: "rejected" });
+        expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+          status: "rejected",
+        });
         expect(reconcile).toHaveBeenCalledTimes(1);
 
         writeFileSync(file, clean);
@@ -71,8 +97,15 @@ test("reconciles a stale working-tree audit once with watcher notifications supp
           deadline.abort(new DOMException("deadline", "TimeoutError"));
           return shared.promise;
         });
-        const timedOut = await runWorkspaceBoundary(manager, lease.context, args, { signal: deadline.signal });
-        expect(JSON.parse(timedOut.content[0]!.text).message).toContain("deadline expired");
+        const timedOut = await runWorkspaceBoundary(
+          manager,
+          lease.context,
+          args,
+          { signal: deadline.signal },
+        );
+        expect(JSON.parse(timedOut.content[0]!.text).message).toContain(
+          "deadline expired",
+        );
         expect(reconcile).toHaveBeenCalledTimes(5);
         shared.resolve();
 

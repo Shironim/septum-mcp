@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ElysiaSemanticExtractor } from "../../src/core/parser/extractors/elysia-semantic.ts";
+import { ElysiaSemanticExtractor } from "../../src/core/slice/elysia-semantic.ts";
 
 describe("TS-Elysia — Elysia TypeBox Composition Extractor (L1-L5)", () => {
   let baseDir: string;
@@ -19,7 +19,7 @@ describe("TS-Elysia — Elysia TypeBox Composition Extractor (L1-L5)", () => {
     fs.mkdirSync(directAppDir, { recursive: true });
     fs.writeFileSync(
       path.join(directAppDir, "package.json"),
-      JSON.stringify({ dependencies: { elysia: "^1.0.0" } })
+      JSON.stringify({ dependencies: { elysia: "^1.0.0" } }),
     );
     const appFile = path.join(directAppDir, "src/index.ts");
     fs.mkdirSync(path.dirname(appFile), { recursive: true });
@@ -37,14 +37,14 @@ app.post("/items", ({ body }) => body, {
     price: t.Number()
   })
 });
-`
+`,
     );
 
     // 2. Fixture for grouped routes with imported controllers, services, and persistence
     fs.mkdirSync(groupedAppDir, { recursive: true });
     fs.writeFileSync(
       path.join(groupedAppDir, "package.json"),
-      JSON.stringify({ dependencies: { elysia: "^1.0.0" } })
+      JSON.stringify({ dependencies: { elysia: "^1.0.0" } }),
     );
     const srcDir = path.join(groupedAppDir, "src");
     fs.mkdirSync(path.join(srcDir, "controllers"), { recursive: true });
@@ -59,7 +59,7 @@ export class ProductService {
     return prisma.product.findMany();
   }
 }
-      `.trim()
+      `.trim(),
     );
 
     fs.writeFileSync(
@@ -71,7 +71,7 @@ const productService = new ProductService();
 export const getProducts = async () => {
   return productService.findProducts();
 };
-      `.trim()
+      `.trim(),
     );
 
     fs.writeFileSync(
@@ -84,7 +84,7 @@ const app = new Elysia();
 app.group("/api/v1", (api) =>
   api.get("/products", getProducts)
 );
-      `.trim()
+      `.trim(),
     );
   });
 
@@ -107,7 +107,11 @@ app.group("/api/v1", (api) =>
     expect(item?.http_method).toBe("POST");
 
     const itemChain = JSON.parse(item!.execution_chain_json);
-    expect(itemChain.some((c: any) => c.stage === "ingress" && c.symbol === "POST /items")).toBe(true);
+    expect(
+      itemChain.some(
+        (c: any) => c.stage === "ingress" && c.symbol === "POST /items",
+      ),
+    ).toBe(true);
     expect(itemChain.some((c: any) => c.stage === "validation")).toBe(true);
     expect(itemChain.some((c: any) => c.stage === "controller")).toBe(true);
   });
@@ -119,7 +123,9 @@ app.group("/api/v1", (api) =>
     const productSlice = slices[0];
     expect(productSlice.route_uri).toBe("/api/v1/products");
     expect(productSlice.http_method).toBe("GET");
-    expect(productSlice.controller_file).toBe("src/controllers/product.controller.ts");
+    expect(productSlice.controller_file).toBe(
+      "src/controllers/product.controller.ts",
+    );
 
     const chain = JSON.parse(productSlice.execution_chain_json);
 
@@ -143,4 +149,3 @@ app.group("/api/v1", (api) =>
     expect(entNode?.symbol).toBe("Product");
   });
 });
-

@@ -22,7 +22,10 @@ import (
 )
 `;
 
-    const ast = await extractor.extract("src/domains/billing/service.go", goCode);
+    const ast = await extractor.extract(
+      "src/domains/billing/service.go",
+      goCode,
+    );
 
     expect(ast.dependencies.length).toBe(5);
 
@@ -66,7 +69,10 @@ func unexportedHelper() {
 }
 `;
 
-    const ast = await extractor.extract("src/domains/billing/processor.go", goCode);
+    const ast = await extractor.extract(
+      "src/domains/billing/processor.go",
+      goCode,
+    );
 
     // Struct
     const structSym = ast.symbols.find((s) => s.name === "PaymentProcessor");
@@ -192,12 +198,33 @@ func Helper() {}
 
     // Extract using fallback directly
     // @ts-expect-error accessing private method for fallback verification
-    const fallbackAst = extractor.extractFallback("src/domains/billing/fallback.go", goCode);
+    const fallbackAst = extractor.extractFallback(
+      "src/domains/billing/fallback.go",
+      goCode,
+    );
 
-    expect(fallbackAst.symbols.some((s) => s.name === "FlagA" && s.kind === "constant")).toBe(true);
-    expect(fallbackAst.symbols.some((s) => s.name === "Config" && s.kind === "struct")).toBe(true);
-    expect(fallbackAst.symbols.some((s) => s.name === "Port" && s.kind === "type")).toBe(true);
-    expect(fallbackAst.symbols.some((s) => s.name === "Validate" && s.kind === "method")).toBe(true);
-    expect(fallbackAst.symbols.some((s) => s.name === "Helper" && s.kind === "function")).toBe(true);
+    expect(
+      fallbackAst.symbols.some(
+        (s) => s.name === "FlagA" && s.kind === "constant",
+      ),
+    ).toBe(true);
+    expect(
+      fallbackAst.symbols.some(
+        (s) => s.name === "Config" && s.kind === "struct",
+      ),
+    ).toBe(true);
+    expect(
+      fallbackAst.symbols.some((s) => s.name === "Port" && s.kind === "type"),
+    ).toBe(true);
+    expect(
+      fallbackAst.symbols.some(
+        (s) => s.name === "Validate" && s.kind === "method",
+      ),
+    ).toBe(true);
+    expect(
+      fallbackAst.symbols.some(
+        (s) => s.name === "Helper" && s.kind === "function",
+      ),
+    ).toBe(true);
   });
 });

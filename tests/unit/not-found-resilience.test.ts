@@ -49,7 +49,10 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
 
   describe("handleGetDomainCatalog Not-Found Protocol", () => {
     it("returns structured JSON with found: false, suggestions, and recovery action instead of throwing", async () => {
-      const result = handleGetDomainCatalog(repo, mockConfig, { domain: "order" , format: "json"});
+      const result = handleGetDomainCatalog(repo, mockConfig, {
+        domain: "order",
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -68,7 +71,8 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
     it("returns structured JSON with found: false, suggestions, and summary when symbol is not found", async () => {
       const result = await handleLocateSymbol(repo, mockConfig, {
         query: "UnknownPaymentProcessor",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -86,7 +90,8 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
     it("returns structured JSON with found: false and ranked suggestions", async () => {
       const result = handleGetSymbol(repo, mockConfig, {
         symbol: "MissingOrderHandler",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -94,7 +99,9 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
       expect(json.found).toBe(false);
       expect(json.symbol).toBe("MissingOrderHandler");
       expect(Array.isArray(json.suggestions)).toBe(true);
-      expect(json.message).toContain("was not found in the deterministic catalog");
+      expect(json.message).toContain(
+        "was not found in the deterministic catalog",
+      );
     });
   });
 
@@ -102,7 +109,8 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
     it("returns structured JSON with found: false and alternatives list", async () => {
       const result = await handleTraceVerticalSlice(repo, mockConfig, {
         query: "POST /unregistered/route",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -117,9 +125,10 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
 
   describe("handleGetSymbolImpact Not-Found Protocol", () => {
     it("returns structured JSON with found_in_index: false and zero dependents", async () => {
-      const result = handleGetSymbolImpact(repo, mockConfig, {
+      const result = await handleGetSymbolImpact(repo, mockConfig, {
         symbol: "GhostSymbol",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -131,4 +140,3 @@ describe("Unified Not-Found Protocol & Recovery Guidance Resilience", () => {
     });
   });
 });
-

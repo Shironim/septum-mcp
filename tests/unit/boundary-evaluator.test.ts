@@ -59,7 +59,7 @@ describe("BoundaryEvaluator", () => {
       const violations = evaluator.checkProposedChanges(
         "src/domains/billing/services/PaymentService.ts",
         ["../../orders/OrderProcessor"],
-        mockConfig
+        mockConfig,
       );
 
       expect(violations.length).toBe(1);
@@ -72,7 +72,7 @@ describe("BoundaryEvaluator", () => {
       const violations = evaluator.checkProposedChanges(
         "src/domains/identity/services/UserService.ts",
         ["../../billing/InvoiceService"],
-        mockConfig
+        mockConfig,
       );
 
       expect(violations.length).toBe(1);
@@ -85,7 +85,7 @@ describe("BoundaryEvaluator", () => {
       const violations = evaluator.checkProposedChanges(
         "src/domains/billing/services/PaymentService.ts",
         ["src/domains/identity/User"],
-        mockConfig
+        mockConfig,
       );
 
       expect(violations.length).toBe(0);
@@ -103,7 +103,8 @@ describe("BoundaryEvaluator", () => {
             source_domain: "billing",
             line_number: 1,
             target: "../services/PaymentService",
-            statement: "import { PaymentService } from '../services/PaymentService';",
+            statement:
+              "import { PaymentService } from '../services/PaymentService';",
             is_external: false,
           },
         ],
@@ -113,10 +114,12 @@ describe("BoundaryEvaluator", () => {
       const violations = cycleEvaluator.evaluate(
         "src/domains/billing/services/PaymentService.ts",
         ["../controllers/PaymentController"],
-        mockConfig
+        mockConfig,
       );
 
-      expect(violations.some((v) => v.rule === "circular_dependency")).toBe(true);
+      expect(violations.some((v) => v.rule === "circular_dependency")).toBe(
+        true,
+      );
     });
 
     it("should ignore same-directory barrel re-export cycles (shadcn-vue pattern) while catching cross-dir cycles", () => {
@@ -141,9 +144,11 @@ describe("BoundaryEvaluator", () => {
       const barrelViolations = barrelEvaluator.evaluate(
         "src/domains/billing/ui/button/Button.vue",
         ["."],
-        mockConfig
+        mockConfig,
       );
-      expect(barrelViolations.some((v) => v.rule === "circular_dependency")).toBe(false);
+      expect(
+        barrelViolations.some((v) => v.rule === "circular_dependency"),
+      ).toBe(false);
     });
 
     it("should honor config.settings.ignore_patterns when detecting file-level circular dependencies", () => {
@@ -154,7 +159,8 @@ describe("BoundaryEvaluator", () => {
         ],
         getAllDependenciesWithDomains: () => [
           {
-            source_file: "src/domains/billing/components/ui/card/CardHeader.vue",
+            source_file:
+              "src/domains/billing/components/ui/card/CardHeader.vue",
             source_domain: "billing",
             line_number: 1,
             target: "./Card.vue",
@@ -175,9 +181,11 @@ describe("BoundaryEvaluator", () => {
       const violations = uiEvaluator.evaluate(
         "src/domains/billing/components/ui/card/Card.vue",
         ["./CardHeader.vue"],
-        ignoreConfig
+        ignoreConfig,
       );
-      expect(violations.some((v) => v.rule === "circular_dependency")).toBe(false);
+      expect(violations.some((v) => v.rule === "circular_dependency")).toBe(
+        false,
+      );
     });
   });
 });

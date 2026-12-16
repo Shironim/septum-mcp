@@ -9,7 +9,10 @@ import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
 import { ImportResolver } from "../../src/core/resolver/import-resolver.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
-import { findRepresentativeCycleInScc, findStronglyConnectedComponents } from "../../src/core/resolver/graph-analysis.ts";
+import {
+  findRepresentativeCycleInScc,
+  findStronglyConnectedComponents,
+} from "../../src/core/resolver/graph-analysis.ts";
 
 const cleanupRoots: string[] = [];
 
@@ -38,29 +41,54 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
     const { root, put } = createTempWorkspace("septum-scc-");
     put("package.json", '{"name":"scc-fixture"}\n');
     // Overlapping SCC: a -> b -> c -> a AND b -> a
-    put("src/core/a.ts", "import { b } from './b';\nexport const a = () => b;\n");
-    put("src/core/b.ts", "import { a } from './a';\nimport { c } from './c';\nexport const b = () => a + c;\n");
-    put("src/core/c.ts", "import { a } from './a';\nexport const c = () => a;\n");
+    put(
+      "src/core/a.ts",
+      "import { b } from './b';\nexport const a = () => b;\n",
+    );
+    put(
+      "src/core/b.ts",
+      "import { a } from './a';\nimport { c } from './c';\nexport const b = () => a + c;\n",
+    );
+    put(
+      "src/core/c.ts",
+      "import { a } from './a';\nexport const c = () => a;\n",
+    );
 
     const db = new SeptumDatabase(":memory:");
     try {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       await new IngestionPipeline(repo, root).run(config);
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const auditViolations = evaluator.auditCodebase(config);
-      const fileCycles = auditViolations.filter((v) => v.rule === "circular_dependency");
+      const fileCycles = auditViolations.filter(
+        (v) => v.rule === "circular_dependency",
+      );
       expect(fileCycles).toHaveLength(1);
-      expect(fileCycles[0]!.message).toContain("Circular file dependency detected:");
-      expect(fileCycles[0]!.message).toContain("(SCC of 3 files: src/core/a.ts, src/core/b.ts, src/core/c.ts)");
+      expect(fileCycles[0]!.message).toContain(
+        "Circular file dependency detected:",
+      );
+      expect(fileCycles[0]!.message).toContain(
+        "(SCC of 3 files: src/core/a.ts, src/core/b.ts, src/core/c.ts)",
+      );
 
       // Proposing an import inside src/core/c.ts starts the representative cycle at src/core/c.ts
       const proposal = evaluator.evaluate("src/core/c.ts", ["./b"], config);
-      const cycleProposal = proposal.filter((v) => v.rule === "circular_dependency");
+      const cycleProposal = proposal.filter(
+        (v) => v.rule === "circular_dependency",
+      );
       expect(cycleProposal).toHaveLength(1);
       expect(cycleProposal[0]!.pre_existing).toBe(true);
       expect(cycleProposal[0]!.file).toBe("src/core/c.ts");
@@ -93,9 +121,17 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
         require: { "laravel/framework": "^11.0" },
       }),
     );
-    put("composer.lock", JSON.stringify({ packages: [{ autoload: { "psr-4": { "VendorPkg\\": "src/" } } }] }));
+    put(
+      "composer.lock",
+      JSON.stringify({
+        packages: [{ autoload: { "psr-4": { "VendorPkg\\": "src/" } } }],
+      }),
+    );
     put("app/Services/BillingService.php", "<?php\nnamespace App\\Services;\n");
-    put("app/Http/Controller.php", "<?php\nnamespace App\\Http;\nuse App\\Services\\BillingService;\n");
+    put(
+      "app/Http/Controller.php",
+      "<?php\nnamespace App\\Http;\nuse App\\Services\\BillingService;\n",
+    );
 
     put(
       "package.json",
@@ -105,9 +141,20 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
         dependencies: { zod: "^3.0.0" },
       }),
     );
-    put("tsconfig.base.json", JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@app/*": ["src/app/*"] } } }));
+    put(
+      "tsconfig.base.json",
+      JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@app/*": ["src/app/*"] } },
+      }),
+    );
     put("tsconfig.json", JSON.stringify({ extends: "./tsconfig.base.json" }));
-    put("packages/shared/package.json", JSON.stringify({ name: "@acme/shared", exports: { ".": "./src/index.ts" } }));
+    put(
+      "packages/shared/package.json",
+      JSON.stringify({
+        name: "@acme/shared",
+        exports: { ".": "./src/index.ts" },
+      }),
+    );
     put("packages/shared/src/index.ts", "export const shared = 1;\n");
     put("src/app/util.ts", "export const util = 1;\n");
     put("src/app/styles.css", "body {}\n");
@@ -116,16 +163,25 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
     const resolver = new ImportResolver(root, [], { batchCache: true });
 
     // PHP strategy assertions
-    expect(resolver.resolve("DateTimeImmutable", "app/Http/Controller.php")).toMatchObject({
+    expect(
+      resolver.resolve("DateTimeImmutable", "app/Http/Controller.php"),
+    ).toMatchObject({
       status: "external",
       reason: "php_standard_library",
     });
-    expect(resolver.resolve("App\\Services\\BillingService", "app/Http/Controller.php")).toMatchObject({
+    expect(
+      resolver.resolve(
+        "App\\Services\\BillingService",
+        "app/Http/Controller.php",
+      ),
+    ).toMatchObject({
       status: "resolved",
       reason: "composer_psr4",
       targets: [{ kind: "file", files: ["app/Services/BillingService.php"] }],
     });
-    expect(resolver.resolve("VendorPkg\\Client", "app/Http/Controller.php")).toMatchObject({
+    expect(
+      resolver.resolve("VendorPkg\\Client", "app/Http/Controller.php"),
+    ).toMatchObject({
       status: "external",
       reason: "composer_lock_package",
     });
@@ -154,7 +210,9 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
       status: "external",
       reason: "package_manifest_dependency",
     });
-    expect(resolver.resolve("../../../etc/passwd", "src/app/main.ts")).toMatchObject({
+    expect(
+      resolver.resolve("../../../etc/passwd", "src/app/main.ts"),
+    ).toMatchObject({
       status: "unsupported",
       reason: "outside_workspace",
     });

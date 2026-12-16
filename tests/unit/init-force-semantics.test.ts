@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -37,7 +44,7 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       fs.writeFileSync(
         preCommitHook,
         `#!/usr/bin/env sh\n# Septum deterministic boundary pre-commit hook\necho "CUSTOM_SEPTUM_TWEAK"\nseptum check --staged\n`,
-        { mode: 0o755, encoding: "utf-8" }
+        { mode: 0o755, encoding: "utf-8" },
       );
 
       // Without force: stays updated or already_installed
@@ -58,8 +65,12 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       expect(stat.mode & 0o777).toBe(0o755);
 
       // 2. Non-Septum user hook must NOT be overwritten even with --force
-      const userHookContent = "#!/bin/bash\necho USER_INTEGRITY_CHECK\nexit 42\n";
-      fs.writeFileSync(preCommitHook, userHookContent, { mode: 0o700, encoding: "utf-8" });
+      const userHookContent =
+        "#!/bin/bash\necho USER_INTEGRITY_CHECK\nexit 42\n";
+      fs.writeFileSync(preCommitHook, userHookContent, {
+        mode: 0o700,
+        encoding: "utf-8",
+      });
       fs.chmodSync(preCommitHook, 0o700);
 
       const userHookForceRes = installGitHook(tmpDir, true);
@@ -72,7 +83,9 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
   });
 
   it("should force-regenerate Septum block in .husky/pre-commit while preserving user commands", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-force-husky-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-force-husky-"),
+    );
     try {
       const gitDir = path.join(tmpDir, ".git");
       const huskyDir = path.join(tmpDir, ".husky");
@@ -98,7 +111,9 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
   });
 
   it("should force-regenerate shared hook scripts and agent templates", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-force-agent-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-force-agent-"),
+    );
     try {
       const geminiDir = path.join(tmpDir, ".agents");
       const skillDir = path.join(geminiDir, "skills", "use-septum");
@@ -125,17 +140,25 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
 
       // Overwrites Septum-owned templates and hook scripts by default without requiring --force
       scaffoldAgentCustomizations(tmpDir, false);
-      expect(fs.readFileSync(skillFile, "utf-8")).toBe(SEPTUM_MAP_SKILL_TEMPLATE);
+      expect(fs.readFileSync(skillFile, "utf-8")).toBe(
+        SEPTUM_MAP_SKILL_TEMPLATE,
+      );
       expect(fs.readFileSync(ruleFile, "utf-8")).toBe(SEPTUM_RULES_TEMPLATE);
-      expect(fs.readFileSync(preWriteFile, "utf-8")).toBe(SEPTUM_PRE_WRITE_SCRIPT);
-      expect(fs.readFileSync(postWriteFile, "utf-8")).toBe(SEPTUM_POST_WRITE_SCRIPT);
+      expect(fs.readFileSync(preWriteFile, "utf-8")).toBe(
+        SEPTUM_PRE_WRITE_SCRIPT,
+      );
+      expect(fs.readFileSync(postWriteFile, "utf-8")).toBe(
+        SEPTUM_POST_WRITE_SCRIPT,
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   it("should force-regenerate Septum PreToolUse hooks in Claude Code while preserving user hooks", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-force-claude-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-force-claude-"),
+    );
     try {
       const claudeDir = path.join(tmpDir, ".claude");
       fs.mkdirSync(claudeDir, { recursive: true });
@@ -147,17 +170,26 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       };
       const oldSeptumHook = {
         matcher: "Write|Edit",
-        hooks: [{ type: "command", command: "sh -c 'OLD_SEPTUM_COMMAND septum-pre-write.sh'" }],
+        hooks: [
+          {
+            type: "command",
+            command: "sh -c 'OLD_SEPTUM_COMMAND septum-pre-write.sh'",
+          },
+        ],
       };
       fs.writeFileSync(
         settingsPath,
-        JSON.stringify({
-          user_preference: "dark_mode",
-          hooks: {
-            PreToolUse: [userHook, oldSeptumHook],
+        JSON.stringify(
+          {
+            user_preference: "dark_mode",
+            hooks: {
+              PreToolUse: [userHook, oldSeptumHook],
+            },
           },
-        }, null, 2),
-        "utf-8"
+          null,
+          2,
+        ),
+        "utf-8",
       );
 
       // Updates Septum hook to canonical by default without requiring --force, keeping user hook and preferences intact
@@ -166,9 +198,15 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       expect(afterDefault.user_preference).toBe("dark_mode");
       expect(afterDefault.hooks.PreToolUse).toHaveLength(2);
       expect(afterDefault.hooks.PreToolUse[0]).toEqual(userHook);
-      expect(afterDefault.hooks.PreToolUse[1].matcher).toBe("Write|Edit|MultiEdit|NotebookEdit");
-      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).toContain("--claude");
-      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).not.toContain("OLD_SEPTUM_COMMAND");
+      expect(afterDefault.hooks.PreToolUse[1].matcher).toBe(
+        "Write|Edit|MultiEdit|NotebookEdit",
+      );
+      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).toContain(
+        "--claude",
+      );
+      expect(afterDefault.hooks.PreToolUse[1].hooks[0].command).not.toContain(
+        "OLD_SEPTUM_COMMAND",
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -180,54 +218,112 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       const codexDir = path.join(tmpDir, ".codex");
       fs.mkdirSync(codexDir, { recursive: true });
       const codexHooksPath = path.join(codexDir, "hooks.json");
-      const codexUserHook = { matcher: "Bash", hooks: [{ type: "command", command: "echo USER_CODEX" }] };
-      const codexOldSeptum = { matcher: "Write", hooks: [{ type: "command", command: "OLD_CODEX_SEPTUM septum-pre-write.sh" }] };
+      const codexUserHook = {
+        matcher: "Bash",
+        hooks: [{ type: "command", command: "echo USER_CODEX" }],
+      };
+      const codexOldSeptum = {
+        matcher: "Write",
+        hooks: [
+          { type: "command", command: "OLD_CODEX_SEPTUM septum-pre-write.sh" },
+        ],
+      };
       fs.writeFileSync(
         codexHooksPath,
-        JSON.stringify({
-          hooks: {
-            PreToolUse: [codexUserHook, codexOldSeptum],
+        JSON.stringify(
+          {
+            hooks: {
+              PreToolUse: [codexUserHook, codexOldSeptum],
+            },
           },
-        }, null, 2),
-        "utf-8"
+          null,
+          2,
+        ),
+        "utf-8",
       );
 
       configureHarness("codex", tmpDir, true);
       const codexAfter = JSON.parse(fs.readFileSync(codexHooksPath, "utf-8"));
       expect(codexAfter.hooks.PreToolUse).toHaveLength(2);
       expect(codexAfter.hooks.PreToolUse[0]).toEqual(codexUserHook);
-      expect(codexAfter.hooks.PreToolUse[1].hooks[0].command).toContain("--codex");
-      expect(codexAfter.hooks.PreToolUse[1].hooks[0].command).not.toContain("OLD_CODEX_SEPTUM");
+      expect(codexAfter.hooks.PreToolUse[1].hooks[0].command).toContain(
+        "--codex",
+      );
+      expect(codexAfter.hooks.PreToolUse[1].hooks[0].command).not.toContain(
+        "OLD_CODEX_SEPTUM",
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
   it("migrates Codex namespace pollution and flat hooks without dropping user handlers", () => {
-    const tmpDir = fs.mkdtempSync(path.join(baseDir, "codex-schema-migration-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(baseDir, "codex-schema-migration-"),
+    );
     const hookPath = path.join(tmpDir, ".codex/hooks.json");
-    const user = { matcher: "Bash", hooks: [{ type: "command", command: "echo USER" }] };
-    const strata = { type: "command", matcher: "write|edit", command: ".codex/hooks/strata-post-write.sh" };
+    const user = {
+      matcher: "Bash",
+      hooks: [{ type: "command", command: "echo USER" }],
+    };
+    const strata = {
+      type: "command",
+      matcher: "write|edit",
+      command: ".codex/hooks/strata-post-write.sh",
+    };
     fs.mkdirSync(path.dirname(hookPath), { recursive: true });
-    fs.writeFileSync(hookPath, JSON.stringify({ description: "User description", "septum-boundary-guard": {
-      PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "old septum-pre-write.sh" }, { type: "command", command: "echo LEGACY_USER" }] }],
-      PostToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "septum-post-write.sh" }] }],
-    }, hooks: { PreToolUse: [user], PostToolUse: [strata] } }));
+    fs.writeFileSync(
+      hookPath,
+      JSON.stringify({
+        description: "User description",
+        "septum-boundary-guard": {
+          PreToolUse: [
+            {
+              matcher: "Write",
+              hooks: [
+                { type: "command", command: "old septum-pre-write.sh" },
+                { type: "command", command: "echo LEGACY_USER" },
+              ],
+            },
+          ],
+          PostToolUse: [
+            {
+              matcher: "Write",
+              hooks: [{ type: "command", command: "septum-post-write.sh" }],
+            },
+          ],
+        },
+        hooks: { PreToolUse: [user], PostToolUse: [strata] },
+      }),
+    );
     configureHarness("codex", tmpDir, false);
     const result = JSON.parse(fs.readFileSync(hookPath, "utf8"));
     expect(Object.keys(result).sort()).toEqual(["description", "hooks"]);
     expect(result.description).toBe("User description");
     expect(result.hooks.PreToolUse).toContainEqual(user);
-    expect(result.hooks.PreToolUse.some((entry: any) => entry.hooks.some((h: any) => h.command === "echo LEGACY_USER"))).toBe(true);
-    expect(result.hooks.PreToolUse.flatMap((entry: any) => entry.hooks).filter((h: any) => h.command.includes("septum-pre-write"))).toHaveLength(1);
-    expect(result.hooks.PostToolUse[0]).toEqual({ matcher: strata.matcher, hooks: [{ type: "command", command: strata.command }] });
+    expect(
+      result.hooks.PreToolUse.some((entry: any) =>
+        entry.hooks.some((h: any) => h.command === "echo LEGACY_USER"),
+      ),
+    ).toBe(true);
+    expect(
+      result.hooks.PreToolUse.flatMap((entry: any) => entry.hooks).filter(
+        (h: any) => h.command.includes("septum-pre-write"),
+      ),
+    ).toHaveLength(1);
+    expect(result.hooks.PostToolUse[0]).toEqual({
+      matcher: strata.matcher,
+      hooks: [{ type: "command", command: strata.command }],
+    });
     const once = fs.readFileSync(hookPath, "utf8");
     configureHarness("codex", tmpDir, false);
     expect(fs.readFileSync(hookPath, "utf8")).toBe(once);
   });
 
   it("should update [mcp_servers.septum] in .codex/config.toml on --force while preserving other tables", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-force-codex-toml-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-force-codex-toml-"),
+    );
     try {
       const codexDir = path.join(tmpDir, ".codex");
       fs.mkdirSync(codexDir, { recursive: true });
@@ -239,7 +335,9 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
       configureHarness("codex", tmpDir, false);
       const updatedToml = fs.readFileSync(tomlPath, "utf-8");
       expect(updatedToml).toContain('[general]\nmodel = "o3"');
-      expect(updatedToml).toContain('[mcp_servers.other]\ncommand = "other_tool"');
+      expect(updatedToml).toContain(
+        '[mcp_servers.other]\ncommand = "other_tool"',
+      );
       expect(updatedToml).toContain('command = "septum"\nargs = ["serve"]');
       expect(updatedToml).not.toContain("old_septum");
     } finally {
@@ -247,4 +345,3 @@ describe("F2-07: Narrow --force Semantics on Init", () => {
     }
   });
 });
-

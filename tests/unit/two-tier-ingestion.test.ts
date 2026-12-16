@@ -52,7 +52,7 @@ describe("Two-Tier Ingestion & Reconciliation Pipeline", () => {
       fileA,
       `export class InvoiceService {
         calculateTotal(): number { return 100; }
-      }`
+      }`,
     );
 
     const metrics = await pipeline.run(mockConfig);
@@ -106,7 +106,9 @@ describe("Two-Tier Ingestion & Reconciliation Pipeline", () => {
     writeFileSync(fileB, "export class TaxService {}");
 
     await pipeline.run(mockConfig);
-    expect(repo.getFileByPath("billing/services/InvoiceService.ts")).not.toBeNull();
+    expect(
+      repo.getFileByPath("billing/services/InvoiceService.ts"),
+    ).not.toBeNull();
     expect(repo.getFileByPath("billing/services/TaxService.ts")).not.toBeNull();
 
     // Delete fileB from disk
@@ -114,7 +116,9 @@ describe("Two-Tier Ingestion & Reconciliation Pipeline", () => {
 
     await pipeline.run(mockConfig);
 
-    expect(repo.getFileByPath("billing/services/InvoiceService.ts")).not.toBeNull();
+    expect(
+      repo.getFileByPath("billing/services/InvoiceService.ts"),
+    ).not.toBeNull();
     expect(repo.getFileByPath("billing/services/TaxService.ts")).toBeNull();
   });
 });

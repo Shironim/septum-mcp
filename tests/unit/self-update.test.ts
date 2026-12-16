@@ -12,22 +12,50 @@ import {
 
 describe("septum self-update", () => {
   it("detects standalone, bun-global, and npm-global install channels", () => {
-    expect(detectInstallChannel("/home/user/.local/bin/septum", "/$bunfs/root/septum")).toBe("standalone");
-    expect(detectInstallChannel("/usr/local/bin/bun", "/home/user/.bun/install/global/node_modules/@dimassetoid/septum-mcp/dist/septum.js")).toBe("bun-global");
-    expect(detectInstallChannel("/usr/bin/node", "/usr/lib/node_modules/@dimassetoid/septum-mcp/dist/septum.js")).toBe("npm-global");
+    expect(
+      detectInstallChannel(
+        "/home/user/.local/bin/septum",
+        "/$bunfs/root/septum",
+      ),
+    ).toBe("standalone");
+    expect(
+      detectInstallChannel(
+        "/usr/local/bin/bun",
+        "/home/user/.bun/install/global/node_modules/@dimassetoid/septum-mcp/dist/septum.js",
+      ),
+    ).toBe("bun-global");
+    expect(
+      detectInstallChannel(
+        "/usr/bin/node",
+        "/usr/lib/node_modules/@dimassetoid/septum-mcp/dist/septum.js",
+      ),
+    ).toBe("npm-global");
   });
 
   it("resolves release asset names and parses checksums", () => {
-    expect(resolveReleaseAssetName("septum", "linux", "x64")).toBe("septum-linux-x64");
-    expect(resolveReleaseAssetName("septum", "win32", "x64")).toBe("septum-windows-x64.exe");
+    expect(resolveReleaseAssetName("septum", "linux", "x64")).toBe(
+      "septum-linux-x64",
+    );
+    expect(resolveReleaseAssetName("septum", "win32", "x64")).toBe(
+      "septum-windows-x64.exe",
+    );
 
     const sum = "a".repeat(64);
-    expect(parseChecksumForAsset(`${sum}  dist/septum-linux-x64\n`, "septum-linux-x64")).toBe(sum);
-    expect(parseChecksumForAsset(`${sum}  other\n`, "septum-linux-x64")).toBeNull();
+    expect(
+      parseChecksumForAsset(
+        `${sum}  dist/septum-linux-x64\n`,
+        "septum-linux-x64",
+      ),
+    ).toBe(sum);
+    expect(
+      parseChecksumForAsset(`${sum}  other\n`, "septum-linux-x64"),
+    ).toBeNull();
   });
 
   it("performs verified standalone binary replacement using SHA-256 checksum", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-update-test-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-update-test-"),
+    );
     const binPath = path.join(tmpDir, "septum");
     fs.writeFileSync(binPath, "old-binary");
 
@@ -36,10 +64,14 @@ describe("septum self-update", () => {
     const mockFetch = (async (url: string | URL | Request) => {
       const u = String(url);
       if (u.endsWith("/releases/latest")) {
-        return new Response(JSON.stringify({ tag_name: "v9.9.9" }), { status: 200 });
+        return new Response(JSON.stringify({ tag_name: "v9.9.9" }), {
+          status: 200,
+        });
       }
       if (u.endsWith("/checksums.txt")) {
-        return new Response(`${expectedHash}  septum-linux-x64\n`, { status: 200 });
+        return new Response(`${expectedHash}  septum-linux-x64\n`, {
+          status: 200,
+        });
       }
       if (u.endsWith("/septum-linux-x64")) {
         return new Response(newBytes, { status: 200 });
@@ -55,7 +87,7 @@ describe("septum self-update", () => {
         platform: "linux",
         arch: "x64",
         fetchFn: mockFetch,
-      }
+      },
     );
 
     expect(result.updated).toBe(true);
@@ -66,14 +98,18 @@ describe("septum self-update", () => {
   });
 
   it("fails closed on SHA-256 checksum mismatch without overwriting binary", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-update-badhash-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-update-badhash-"),
+    );
     const binPath = path.join(tmpDir, "septum");
     fs.writeFileSync(binPath, "original-binary");
 
     const mockFetch = (async (url: string | URL | Request) => {
       const u = String(url);
       if (u.endsWith("/checksums.txt")) {
-        return new Response(`${"b".repeat(64)}  septum-linux-x64\n`, { status: 200 });
+        return new Response(`${"b".repeat(64)}  septum-linux-x64\n`, {
+          status: 200,
+        });
       }
       if (u.endsWith("/septum-linux-x64")) {
         return new Response(Buffer.from("tampered-bytes"), { status: 200 });
@@ -90,8 +126,8 @@ describe("septum self-update", () => {
           platform: "linux",
           arch: "x64",
           fetchFn: mockFetch,
-        }
-      )
+        },
+      ),
     ).rejects.toThrow("SHA-256 checksum mismatch");
     expect(fs.readFileSync(binPath, "utf8")).toBe("original-binary");
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -103,16 +139,19 @@ describe("septum self-update", () => {
       { version: "9.9.9" },
       {
         execPath: "/usr/local/bin/bun",
-        entryPath: "/home/user/.bun/install/global/node_modules/@dimassetoid/septum-mcp/dist/septum.js",
+        entryPath:
+          "/home/user/.bun/install/global/node_modules/@dimassetoid/septum-mcp/dist/septum.js",
         runCommandFn: (bin, args) => {
           calls.push({ bin, args });
           return { status: 0 };
         },
-      }
+      },
     );
 
     expect(result.updated).toBe(true);
     expect(result.channel).toBe("bun-global");
-    expect(calls).toEqual([{ bin: "bun", args: ["add", "-g", "@dimassetoid/septum-mcp@9.9.9"] }]);
+    expect(calls).toEqual([
+      { bin: "bun", args: ["add", "-g", "@dimassetoid/septum-mcp@9.9.9"] },
+    ]);
   });
 });

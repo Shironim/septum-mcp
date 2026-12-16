@@ -43,7 +43,8 @@ describe("Unified 4 MCP Tools Suite", () => {
         action: "register",
         domain: "orders",
         root: "src/orders",
-       format: "json"});
+        format: "json",
+      });
       expect(res.content[0].text).toContain('"status": "success"');
       expect(res.content[0].text).toContain('"domain": "orders"');
     });
@@ -52,7 +53,8 @@ describe("Unified 4 MCP Tools Suite", () => {
       const res = await handleMapTool(repo, config, {
         action: "catalog",
         domain: "orders",
-       format: "json"});
+        format: "json",
+      });
       expect(res.content[0].text).toBeDefined();
     });
   });
@@ -65,24 +67,38 @@ describe("Unified 4 MCP Tools Suite", () => {
     });
 
     it("normalizes inspect to context without inventing manual source bounds", () => {
-      const parsed = SymbolToolSchema.parse({ action: "inspect", query: "OrderService" });
+      const parsed = SymbolToolSchema.parse({
+        action: "inspect",
+        query: "OrderService",
+      });
       expect(parsed.action).toBe("context");
       expect(parsed.source_line_limit).toBeUndefined();
-      expect(SymbolToolSchema.parse({ action: "inspect", query: "OrderService", budget_bytes: 4096 }).action).toBe("context");
-      expect(SymbolToolSchema.parse({ query: "OrderService", source_line_limit: 1 }).action).toBe("context");
+      expect(
+        SymbolToolSchema.parse({
+          action: "inspect",
+          query: "OrderService",
+          budget_bytes: 4096,
+        }).action,
+      ).toBe("context");
+      expect(
+        SymbolToolSchema.parse({ query: "OrderService", source_line_limit: 1 })
+          .action,
+      ).toBe("context");
     });
 
     it("should execute locate and impact via handleSymbolTool", async () => {
       const locateRes = await handleSymbolTool(repo, config, {
         action: "locate",
         query: "calculateTotal",
-       format: "json"});
+        format: "json",
+      });
       expect(locateRes.content[0].text).toBeDefined();
 
       const impactRes = await handleSymbolTool(repo, config, {
         action: "impact",
         query: "calculateTotal",
-       format: "json"});
+        format: "json",
+      });
       expect(impactRes.content[0].text).toBeDefined();
     });
   });
@@ -100,7 +116,8 @@ describe("Unified 4 MCP Tools Suite", () => {
     it("should execute trace slice via handleSliceTool", async () => {
       const res = await handleSliceTool(repo, config, {
         query: "POST /api/orders",
-       format: "json"});
+        format: "json",
+      });
       expect(res.content[0].text).toBeDefined();
       const parsed = JSON.parse(res.content[0].text);
       expect(parsed.query).toBe("POST /api/orders");
@@ -118,10 +135,16 @@ describe("Unified 4 MCP Tools Suite", () => {
     });
 
     it("should audit boundaries via handleBoundaryTool", async () => {
-      const res = await handleBoundaryTool(evaluator, config, {
-        file_path: "src/orders/service.ts",
-        proposed_imports: [],
-       format: "json"}, repo);
+      const res = await handleBoundaryTool(
+        evaluator,
+        config,
+        {
+          file_path: "src/orders/service.ts",
+          proposed_imports: [],
+          format: "json",
+        },
+        repo,
+      );
       expect(res.content[0].text).toBeDefined();
     });
   });

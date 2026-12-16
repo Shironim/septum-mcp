@@ -14,7 +14,9 @@ describe("Rust symbol inspection metadata", () => {
     repo = new SeptumRepository(db.raw);
     const domain = repo.upsertDomain("billing", { root: "src" });
     const file = repo.upsertFile(domain, "src/lib.rs", "model", "fixture", 1);
-    const ast = await new ASTParserEngine().parseFile("src/lib.rs", `mod billing {
+    const ast = await new ASTParserEngine().parseFile(
+      "src/lib.rs",
+      `mod billing {
     pub struct Invoice;
     pub struct InvoiceExtra;
     pub trait Billable {
@@ -38,7 +40,8 @@ pub struct Order_Item;
 impl Order_Item { pub fn own(&self) {} }
 pub struct OrderXItem;
 impl OrderXItem { pub fn foreign(&self) {} }
-`);
+`,
+    );
     expect(ast.status).toBe("parsed");
     repo.replaceFileSymbols(file, ast.symbols);
   });
@@ -46,7 +49,10 @@ impl OrderXItem { pub fn foreign(&self) {} }
 
   async function inspect(query: string, includeDependencies = true) {
     const result = handleGetSymbol(repo, ConfigLoader.getDefaultConfig(), {
-      symbol: query, file_path: "src/lib.rs", include_dependencies: includeDependencies, format: "json",
+      symbol: query,
+      file_path: "src/lib.rs",
+      include_dependencies: includeDependencies,
+      format: "json",
     });
     return JSON.parse(result.content[0].text);
   }
@@ -62,14 +68,23 @@ impl OrderXItem { pub fn foreign(&self) {} }
   });
 
   it("keeps trait methods separate from impl methods", async () => {
-    expect((await inspect("billing::Billable")).sibling_methods).toEqual(["bill", "ready"]);
-    expect((await inspect("billing::Billable::bill")).sibling_methods).toEqual(["ready"]);
+    expect((await inspect("billing::Billable")).sibling_methods).toEqual([
+      "bill",
+      "ready",
+    ]);
+    expect((await inspect("billing::Billable::bill")).sibling_methods).toEqual([
+      "ready",
+    ]);
   });
 
   it("supports nested modules and top-level enum impls", async () => {
-    expect((await inspect("billing::nested::Invoice")).sibling_methods).toEqual(["nested_only"]);
+    expect((await inspect("billing::nested::Invoice")).sibling_methods).toEqual(
+      ["nested_only"],
+    );
     expect((await inspect("Status")).sibling_methods).toEqual(["label"]);
-    expect((await inspect("billing::standalone")).sibling_methods).toBeUndefined();
+    expect(
+      (await inspect("billing::standalone")).sibling_methods,
+    ).toBeUndefined();
   });
 
   it("does not interpret underscores in type names as SQL wildcards", async () => {
@@ -77,9 +92,16 @@ impl OrderXItem { pub fn foreign(&self) {} }
   });
 
   it("does not label Rust values or borrowed services as injected dependencies", async () => {
-    for (const query of ["billing::Billable::bill", "billing::Invoice::total", "billing::Invoice::submit", "billing::standalone"]) {
+    for (const query of [
+      "billing::Billable::bill",
+      "billing::Invoice::total",
+      "billing::Invoice::submit",
+      "billing::standalone",
+    ]) {
       expect((await inspect(query)).dependencies_injected).toEqual([]);
     }
-    expect((await inspect("billing::Invoice::total", false)).dependencies_injected).toEqual([]);
+    expect(
+      (await inspect("billing::Invoice::total", false)).dependencies_injected,
+    ).toEqual([]);
   });
 });

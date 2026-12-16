@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import {
-  CheckBoundarySchema,
+  BoundaryToolSchema,
   GetDomainCatalogSchema,
   GetSymbolImpactSchema,
   GetSymbolSchema,
   LocateSymbolSchema,
-  TraceVerticalSliceSchema,
+  SliceToolSchema,
 } from "../../src/mcp/schemas.ts";
 
 describe("Universal Single-Arity Schema Coercion", () => {
@@ -20,7 +20,9 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
 
     it("coerces a single-element string array into query", () => {
-      const parsed = LocateSymbolSchema.safeParse(["OrderService::cancelOrder"]);
+      const parsed = LocateSymbolSchema.safeParse([
+        "OrderService::cancelOrder",
+      ]);
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("OrderService::cancelOrder");
@@ -28,7 +30,9 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
 
     it("coerces a single unknown string property object into query", () => {
-      const parsed = LocateSymbolSchema.safeParse({ method_name: "calculateTotal" });
+      const parsed = LocateSymbolSchema.safeParse({
+        method_name: "calculateTotal",
+      });
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("calculateTotal");
@@ -75,9 +79,9 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
   });
 
-  describe("TraceVerticalSliceSchema Coercion", () => {
+  describe("SliceToolSchema Coercion", () => {
     it("coerces a bare route URI string into query", () => {
-      const parsed = TraceVerticalSliceSchema.safeParse("POST /api/orders");
+      const parsed = SliceToolSchema.safeParse("POST /api/orders");
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("POST /api/orders");
@@ -86,7 +90,7 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
 
     it("coerces a single-element array with action string into query", () => {
-      const parsed = TraceVerticalSliceSchema.safeParse(["OrderController@store"]);
+      const parsed = SliceToolSchema.safeParse(["OrderController@store"]);
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("OrderController@store");
@@ -113,9 +117,9 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
   });
 
-  describe("CheckBoundarySchema Coercion", () => {
+  describe("BoundaryToolSchema Coercion", () => {
     it("coerces a bare file path string into file_path", () => {
-      const parsed = CheckBoundarySchema.safeParse("app/Models/Order.php");
+      const parsed = BoundaryToolSchema.safeParse("app/Models/Order.php");
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.file_path).toBe("app/Models/Order.php");
@@ -124,7 +128,7 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
 
     it("coerces a single-element array into file_paths", () => {
-      const parsed = CheckBoundarySchema.safeParse(["app/Models/Order.php"]);
+      const parsed = BoundaryToolSchema.safeParse(["app/Models/Order.php"]);
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.file_path).toBe("app/Models/Order.php");
@@ -132,4 +136,3 @@ describe("Universal Single-Arity Schema Coercion", () => {
     });
   });
 });
-

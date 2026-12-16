@@ -13,15 +13,24 @@ import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
-import { ReadWriteWorkQueue, SerialWorkQueue } from "../../src/core/resources/work-queue.ts";
+import {
+  ReadWriteWorkQueue,
+  SerialWorkQueue,
+} from "../../src/core/resources/work-queue.ts";
 import { createSeptumEngine } from "../../src/engine.ts";
 import { createMcpServer } from "../../src/mcp/server.ts";
 import { WorkspaceManager } from "../../src/mcp/workspace-manager.ts";
-import { WatchBudget, WorkspaceWatcher } from "../../src/mcp/workspace-watcher.ts";
+import {
+  WatchBudget,
+  WorkspaceWatcher,
+} from "../../src/mcp/workspace-watcher.ts";
 
 const cleanupDirs: string[] = [];
 
-function makeWorkspace(prefix: string, withGit = false): {
+function makeWorkspace(
+  prefix: string,
+  withGit = false,
+): {
   root: string;
   put: (rel: string, content: string) => void;
 } {
@@ -29,8 +38,14 @@ function makeWorkspace(prefix: string, withGit = false): {
   cleanupDirs.push(root);
   if (withGit) {
     execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "Test"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["config", "user.name", "Test"], {
+      cwd: root,
+      stdio: "ignore",
+    });
   }
   const put = (rel: string, content: string) => {
     const full = join(root, rel);
@@ -52,14 +67,19 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     put("package.json", '{"name":"slice-write-lane"}\n');
     put(
       "src/app/routes.ts",
-      `export function registerRoutes(app: { get: (p: string, h: () => string) => void }) {\n  app.get("/health", () => "ok");\n}\n`
+      `export function registerRoutes(app: { get: (p: string, h: () => string) => void }) {\n  app.get("/health", () => "ok");\n}\n`,
     );
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     const repo = new SeptumRepository(db.raw);
     const config = ConfigLoader.getDefaultConfig();
     config.domains = {
-      app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      app: {
+        root: "src/app",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
     await new IngestionPipeline(repo, root).run(config);
     db.close();
@@ -67,7 +87,8 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     const manager = new WorkspaceManager();
     manager.initialRoot = root;
     const server = createMcpServer(manager, { initialRoot: root });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "p1-test-client", version: "1.0.0" });
 
     const runInWorkspaceSpy = spyOn(manager, "runInWorkspace");
@@ -75,14 +96,20 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     const runReadSpy = spyOn(ReadWriteWorkQueue.prototype, "runRead");
 
     try {
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
 
       const lease = manager.acquire(root, { watch: false });
       try {
         await lease.context.ready;
         // Simulate stale semantic inputs while slices_dirty is unset ("")
         expect(lease.context.repo.getMeta("slices_dirty")).not.toBe("1");
-        lease.context.repo.setMeta("semantic_extractor_revision", "stale-revision");
+        lease.context.repo.setMeta(
+          "semantic_extractor_revision",
+          "stale-revision",
+        );
       } finally {
         lease.release();
       }
@@ -106,7 +133,9 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
       // Verify rebuildSliceCatalog actually refreshed SQLite under the write lane
       const verifyLease = manager.acquire(root, { watch: false });
       try {
-        expect(verifyLease.context.repo.getMeta("semantic_extractor_revision")).not.toBe("stale-revision");
+        expect(
+          verifyLease.context.repo.getMeta("semantic_extractor_revision"),
+        ).not.toBe("stale-revision");
         expect(verifyLease.context.repo.getMeta("slices_dirty")).toBe("");
       } finally {
         verifyLease.release();
@@ -130,13 +159,21 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     const repo = new SeptumRepository(db.raw);
     const config = ConfigLoader.getDefaultConfig();
     config.domains = {
-      app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      app: {
+        root: "src/app",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
     await new IngestionPipeline(repo, root).run(config);
     db.close();
 
     const engine = createSeptumEngine({ workspacePath: root, watch: false });
-    const runInWorkspaceSpy = spyOn(WorkspaceManager.prototype, "runInWorkspace");
+    const runInWorkspaceSpy = spyOn(
+      WorkspaceManager.prototype,
+      "runInWorkspace",
+    );
     const runWriteSpy = spyOn(ReadWriteWorkQueue.prototype, "runWrite");
     const runReadSpy = spyOn(ReadWriteWorkQueue.prototype, "runRead");
 
@@ -179,14 +216,33 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     const repo = new SeptumRepository(db.raw);
     const config = ConfigLoader.getDefaultConfig();
     config.domains = {
-      a: { root: "src/a", allowed_dependencies: ["b"], forbidden_dependencies: [], archetypes: {} },
-      b: { root: "src/b", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      a: {
+        root: "src/a",
+        allowed_dependencies: ["b"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      b: {
+        root: "src/b",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
     const pipeline = new IngestionPipeline(repo, root);
     const queue = new SerialWorkQueue();
     const budget = new WatchBudget(256);
     const ready = pipeline.run(config).then(() => {});
-    const watcher = new WorkspaceWatcher(root, repo, pipeline, ready, queue, budget, () => config, false);
+    const watcher = new WorkspaceWatcher(
+      root,
+      repo,
+      pipeline,
+      ready,
+      queue,
+      budget,
+      () => config,
+      false,
+    );
     // Keep watcher in native-style incremental mode so flush(false) exercises pending sourceEvents directly
     watcher.mode = "native";
 
@@ -233,28 +289,48 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     put("src/a/a.ts", "import { b } from '../b/b.ts';\nexport const a = b;\n");
     mkdirSync(join(root, "src/b"), { recursive: true });
     execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], {
+      cwd: root,
+      stdio: "ignore",
+    });
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     const repo = new SeptumRepository(db.raw);
     const config = ConfigLoader.getDefaultConfig();
     config.domains = {
-      a: { root: "src/a", allowed_dependencies: ["b"], forbidden_dependencies: [], archetypes: {} },
-      b: { root: "src/b", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+      a: {
+        root: "src/a",
+        allowed_dependencies: ["b"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      b: {
+        root: "src/b",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
     const pipeline = new IngestionPipeline(repo, root);
     try {
       await pipeline.run(config);
-      expect(repo.getDependencyResolutionRows()[0]!.resolved_target_file).toBeNull();
+      expect(
+        repo.getDependencyResolutionRows()[0]!.resolved_target_file,
+      ).toBeNull();
 
       put("src/b/b.ts", "export const b = 7;\n");
-      const changed = await pipeline.ingestFile(join(root, "src/b/b.ts"), config);
+      const changed = await pipeline.ingestFile(
+        join(root, "src/b/b.ts"),
+        config,
+      );
       expect(changed).toBe(true);
       expect(repo.getMeta("resolved_targets_dirty")).toBe("1");
 
       // Subsequent pipeline.run (delta or full) must still refresh a.ts's resolved_target_file
       await pipeline.run(config);
-      expect(repo.getDependencyResolutionRows()[0]!.resolved_target_file).toBe("src/b/b.ts");
+      expect(repo.getDependencyResolutionRows()[0]!.resolved_target_file).toBe(
+        "src/b/b.ts",
+      );
       expect(repo.getMeta("resolved_targets_dirty")).toBe("");
     } finally {
       db.close();
@@ -267,13 +343,26 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     put("src/a/a.ts", "import { b } from '../b/b.ts';\nexport const a = b;\n");
     put("src/b/b.ts", "import { a } from '../a/a.ts';\nexport const b = a;\n");
     execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "c0-cycle"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "c0-cycle"], {
+      cwd: root,
+      stdio: "ignore",
+    });
 
     const config = ConfigLoader.getDefaultConfig();
     config.settings.enforcement = "strict";
     config.domains = {
-      a: { root: "src/a", allowed_dependencies: ["b"], forbidden_dependencies: [], archetypes: {} },
-      b: { root: "src/b", allowed_dependencies: ["a"], forbidden_dependencies: [], archetypes: {} },
+      a: {
+        root: "src/a",
+        allowed_dependencies: ["b"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      b: {
+        root: "src/b",
+        allowed_dependencies: ["a"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
@@ -282,13 +371,21 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
       await new IngestionPipeline(repo, root).run(config);
 
       // Break the cycle by deleting b.ts with `git rm` and removing the import from a.ts
-      execFileSync("git", ["rm", "-f", "src/b/b.ts"], { cwd: root, stdio: "ignore" });
+      execFileSync("git", ["rm", "-f", "src/b/b.ts"], {
+        cwd: root,
+        stdio: "ignore",
+      });
       put("src/a/a.ts", "export const a = 1;\n");
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const res = await auditWorkingTreeFiles(evaluator, config, root, repo);
       expect(res.files).toEqual(["src/a/a.ts", "src/b/b.ts"]);
-      expect(res.violations.filter((v) => v.rule === "circular_dependency")).toEqual([]);
+      expect(
+        res.violations.filter((v) => v.rule === "circular_dependency"),
+      ).toEqual([]);
       expect(res.violations).toEqual([]);
     } finally {
       db.close();
@@ -302,14 +399,32 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     put("src/b/b.ts", "import { c } from '../c/c.ts';\nexport const b = c;\n");
     put("src/c/c.ts", "import { a } from '../a/a.ts';\nexport const c = a;\n");
     execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "c0-3cycle"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "c0-3cycle"], {
+      cwd: root,
+      stdio: "ignore",
+    });
 
     const config = ConfigLoader.getDefaultConfig();
     config.settings.enforcement = "strict";
     config.domains = {
-      a: { root: "src/a", allowed_dependencies: ["b"], forbidden_dependencies: [], archetypes: {} },
-      b: { root: "src/b", allowed_dependencies: ["c"], forbidden_dependencies: [], archetypes: {} },
-      c: { root: "src/c", allowed_dependencies: ["a"], forbidden_dependencies: [], archetypes: {} },
+      a: {
+        root: "src/a",
+        allowed_dependencies: ["b"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      b: {
+        root: "src/b",
+        allowed_dependencies: ["c"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      c: {
+        root: "src/c",
+        allowed_dependencies: ["a"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
@@ -319,12 +434,20 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
 
       // Unstaged deletion of b.ts while modifying c.ts (a.ts untouched)
       rmSync(join(root, "src/b/b.ts"));
-      put("src/c/c.ts", "import { a } from '../a/a.ts';\nexport const c = a + 1;\n");
+      put(
+        "src/c/c.ts",
+        "import { a } from '../a/a.ts';\nexport const c = a + 1;\n",
+      );
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const res = await auditWorkingTreeFiles(evaluator, config, root, repo);
       expect(res.files).toEqual(["src/b/b.ts", "src/c/c.ts"]);
-      expect(res.violations.filter((v) => v.rule === "circular_dependency")).toEqual([]);
+      expect(
+        res.violations.filter((v) => v.rule === "circular_dependency"),
+      ).toEqual([]);
       expect(res.violations).toEqual([]);
     } finally {
       db.close();
@@ -337,13 +460,26 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
     put("src/a/a.ts", "export const a = 1;\n");
     put("src/b/b.ts", "import { a } from '../a/a.ts';\nexport const b = a;\n");
     execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], {
+      cwd: root,
+      stdio: "ignore",
+    });
 
     const config = ConfigLoader.getDefaultConfig();
     config.settings.enforcement = "strict";
     config.domains = {
-      a: { root: "src/a", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-      b: { root: "src/b", allowed_dependencies: ["a"], forbidden_dependencies: [], archetypes: {} },
+      a: {
+        root: "src/a",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+      b: {
+        root: "src/b",
+        allowed_dependencies: ["a"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
@@ -353,7 +489,10 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
 
       rmSync(join(root, "src/b/b.ts"));
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const rawRes = await auditWorkingTreeFiles(evaluator, config, root, repo);
       expect(rawRes).toEqual({
         files: ["src/b/b.ts"],
@@ -362,13 +501,20 @@ describe("septum P1 server, watcher, and working-tree boundary regressions", () 
         resolution_issues: [],
       });
 
-      const boundaryRes = (await evaluateBoundary(
-        evaluator,
-        config,
-        { scope: "working_tree" },
-        repo,
-        root
-      )).payload as { status: string; total_checked: number; changed_files: string[]; total_violations: number };
+      const boundaryRes = (
+        await evaluateBoundary(
+          evaluator,
+          config,
+          { scope: "working_tree" },
+          repo,
+          root,
+        )
+      ).payload as {
+        status: string;
+        total_checked: number;
+        changed_files: string[];
+        total_violations: number;
+      };
       expect(boundaryRes.status).toBe("approved");
       expect(boundaryRes.total_checked).toBe(1);
       expect(boundaryRes.changed_files).toEqual(["src/b/b.ts"]);

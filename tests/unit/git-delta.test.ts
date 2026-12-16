@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SeptumConfigSchema } from "../../src/core/config/schema.ts";
@@ -16,11 +22,20 @@ function createGitFixture() {
   cleanupRoots.push(root);
   mkdirSync(join(root, "src/core"), { recursive: true });
   writeFileSync(join(root, "package.json"), "{}");
-  writeFileSync(join(root, "src/core/a.ts"), "export function alpha() { return 1; }\n");
-  writeFileSync(join(root, "src/core/b.ts"), "export function beta() { return 2; }\n");
+  writeFileSync(
+    join(root, "src/core/a.ts"),
+    "export function alpha() { return 1; }\n",
+  );
+  writeFileSync(
+    join(root, "src/core/b.ts"),
+    "export function beta() { return 2; }\n",
+  );
 
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] }).toString("utf8");
+    execFileSync("git", args, {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+    }).toString("utf8");
   git("init", "-q");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test User");
@@ -43,7 +58,8 @@ function createGitFixture() {
 
 afterEach(() => {
   for (const db of cleanupDbs.splice(0)) db.close();
-  for (const r of cleanupRoots.splice(0)) rmSync(r, { recursive: true, force: true });
+  for (const r of cleanupRoots.splice(0))
+    rmSync(r, { recursive: true, force: true });
 });
 
 describe("septum O(ΔF) git-delta ingestion", () => {
@@ -60,8 +76,14 @@ describe("septum O(ΔF) git-delta ingestion", () => {
     expect(zeroDelta.parser_invocations).toBe(0);
 
     // Modify a.ts, add c.ts, delete b.ts
-    writeFileSync(join(root, "src/core/a.ts"), "export function alphaRenamed() { return 10; }\n");
-    writeFileSync(join(root, "src/core/c.ts"), "export function gamma() { return 3; }\n");
+    writeFileSync(
+      join(root, "src/core/a.ts"),
+      "export function alphaRenamed() { return 10; }\n",
+    );
+    writeFileSync(
+      join(root, "src/core/c.ts"),
+      "export function gamma() { return 3; }\n",
+    );
     unlinkSync(join(root, "src/core/b.ts"));
 
     const delta1 = await pipeline.run(config);
@@ -89,7 +111,10 @@ describe("septum O(ΔF) git-delta ingestion", () => {
     const { root, pipeline, config } = createGitFixture();
     await pipeline.run(config);
 
-    writeFileSync(join(root, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true } }));
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { strict: true } }),
+    );
     const res = await pipeline.run(config);
     expect(res.files_scanned).toBe(2); // full workspace scan restored
   });

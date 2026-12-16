@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { findBraceBlockEnd, findPythonBlockEnd } from "../../src/core/parser/boundary-tracker.ts";
+import {
+  findBraceBlockEnd,
+  findPythonBlockEnd,
+} from "../../src/core/parser/boundary-tracker.ts";
 import { GoExtractor } from "../../src/core/parser/extractors/go.ts";
 import { PHPExtractor } from "../../src/core/parser/extractors/php.ts";
 import { PythonExtractor } from "../../src/core/parser/extractors/python.ts";
@@ -9,13 +12,13 @@ describe("Boundary Tracker - findBraceBlockEnd", () => {
   it("should accurately determine boundaries for a multi-line function", () => {
     const code = [
       "function calculateTotal(items: number[]): number {", // line 1 (idx 0)
-      "  let total = 0;",                                  // line 2 (idx 1)
-      "  for (const item of items) {",                     // line 3 (idx 2)
-      "    total += item;",                                // line 4 (idx 3)
-      "  }",                                               // line 5 (idx 4)
-      "  return total;",                                   // line 6 (idx 5)
-      "}",                                                 // line 7 (idx 6)
-      "",                                                  // line 8 (idx 7)
+      "  let total = 0;", // line 2 (idx 1)
+      "  for (const item of items) {", // line 3 (idx 2)
+      "    total += item;", // line 4 (idx 3)
+      "  }", // line 5 (idx 4)
+      "  return total;", // line 6 (idx 5)
+      "}", // line 7 (idx 6)
+      "", // line 8 (idx 7)
     ];
 
     const endLine = findBraceBlockEnd(code, 0);
@@ -24,12 +27,12 @@ describe("Boundary Tracker - findBraceBlockEnd", () => {
 
   it("should ignore braces inside single quotes, double quotes, and template literals", () => {
     const code = [
-      "function renderTemplate(): string {",               // line 1 (idx 0)
-      "  const a = '{not a real block}';",                 // line 2 (idx 1)
-      "  const b = \"{also not a block}\";",               // line 3 (idx 2)
-      "  const c = `{nested ${'{fake}'}}`;",               // line 4 (idx 3)
-      "  return a + b + c;",                               // line 5 (idx 4)
-      "}",                                                 // line 6 (idx 5)
+      "function renderTemplate(): string {", // line 1 (idx 0)
+      "  const a = '{not a real block}';", // line 2 (idx 1)
+      '  const b = "{also not a block}";', // line 3 (idx 2)
+      "  const c = `{nested ${'{fake}'}}`;", // line 4 (idx 3)
+      "  return a + b + c;", // line 5 (idx 4)
+      "}", // line 6 (idx 5)
     ];
 
     const endLine = findBraceBlockEnd(code, 0);
@@ -38,13 +41,13 @@ describe("Boundary Tracker - findBraceBlockEnd", () => {
 
   it("should ignore braces inside comments", () => {
     const code = [
-      "function doWork(): void {",                         // line 1 (idx 0)
-      "  // { this comment should be ignored",             // line 2 (idx 1)
-      "  /*",                                              // line 3 (idx 2)
-      "     } this multi-line comment should be ignored",  // line 4 (idx 3)
-      "  */",                                              // line 5 (idx 4)
-      "  console.log('done');",                            // line 6 (idx 5)
-      "}",                                                 // line 7 (idx 6)
+      "function doWork(): void {", // line 1 (idx 0)
+      "  // { this comment should be ignored", // line 2 (idx 1)
+      "  /*", // line 3 (idx 2)
+      "     } this multi-line comment should be ignored", // line 4 (idx 3)
+      "  */", // line 5 (idx 4)
+      "  console.log('done');", // line 6 (idx 5)
+      "}", // line 7 (idx 6)
     ];
 
     const endLine = findBraceBlockEnd(code, 0);
@@ -55,14 +58,14 @@ describe("Boundary Tracker - findBraceBlockEnd", () => {
 describe("Boundary Tracker - findPythonBlockEnd", () => {
   it("should accurately determine indentation boundaries for Python functions", () => {
     const code = [
-      "def process_data(data):",      // line 1 (idx 0)
-      "    total = 0",                // line 2 (idx 1)
-      "    for item in data:",        // line 3 (idx 2)
-      "        total += item",        // line 4 (idx 3)
-      "    return total",             // line 5 (idx 4)
-      "",                             // line 6 (idx 5)
-      "def next_function():",         // line 7 (idx 6)
-      "    pass",                     // line 8 (idx 7)
+      "def process_data(data):", // line 1 (idx 0)
+      "    total = 0", // line 2 (idx 1)
+      "    for item in data:", // line 3 (idx 2)
+      "        total += item", // line 4 (idx 3)
+      "    return total", // line 5 (idx 4)
+      "", // line 6 (idx 5)
+      "def next_function():", // line 7 (idx 6)
+      "    pass", // line 8 (idx 7)
     ];
 
     const endLine = findPythonBlockEnd(code, 0);
@@ -101,7 +104,9 @@ export function helperFunction(): string {
 
     const symbols = result.symbols;
 
-    const classSymbol = symbols.find((s) => s.name === "OrderService" && s.kind === "class");
+    const classSymbol = symbols.find(
+      (s) => s.name === "OrderService" && s.kind === "class",
+    );
     expect(classSymbol).toBeDefined();
     expect(classSymbol!.line_start).toBe(1);
     expect(classSymbol!.line_end).toBe(16);
@@ -147,7 +152,9 @@ def standalone_helper(x: int) -> int:
     const extractor = new PythonExtractor();
     const result = await extractor.extract("user_service.py", code);
 
-    const classSymbol = result.symbols.find((s) => s.name === "UserService" && s.kind === "class");
+    const classSymbol = result.symbols.find(
+      (s) => s.name === "UserService" && s.kind === "class",
+    );
     expect(classSymbol).toBeDefined();
     expect(classSymbol!.line_start).toBe(1);
     expect(classSymbol!.line_end).toBe(8);
@@ -159,7 +166,9 @@ def standalone_helper(x: int) -> int:
     expect(initMethod!.line_end).toBe(3);
     expect(initMethod!.line_count).toBe(2);
 
-    const getUserMethod = result.symbols.find((s) => s.name.endsWith("get_user"));
+    const getUserMethod = result.symbols.find((s) =>
+      s.name.endsWith("get_user"),
+    );
     expect(getUserMethod).toBeDefined();
     expect(getUserMethod!.line_start).toBe(5);
     expect(getUserMethod!.line_end).toBe(8);
@@ -203,13 +212,17 @@ func ValidateOrder(id string) bool {
     expect(structSymbol!.line_end).toBe(5);
     expect(structSymbol!.line_count).toBe(3);
 
-    const methodSymbol = result.symbols.find((s) => s.name === "FindOrder" && s.kind === "method");
+    const methodSymbol = result.symbols.find(
+      (s) => s.name === "FindOrder" && s.kind === "method",
+    );
     expect(methodSymbol).toBeDefined();
     expect(methodSymbol!.line_start).toBe(7);
     expect(methodSymbol!.line_end).toBe(12);
     expect(methodSymbol!.line_count).toBe(6);
 
-    const funcSymbol = result.symbols.find((s) => s.name === "ValidateOrder" && s.kind === "function");
+    const funcSymbol = result.symbols.find(
+      (s) => s.name === "ValidateOrder" && s.kind === "function",
+    );
     expect(funcSymbol).toBeDefined();
     expect(funcSymbol!.line_start).toBe(14);
     expect(funcSymbol!.line_end).toBe(16);
@@ -238,7 +251,9 @@ function formatCurrency(float $val): string {
     const extractor = new PHPExtractor();
     const result = await extractor.extract("PaymentGateway.php", code);
 
-    const classSymbol = result.symbols.find((s) => s.name === "PaymentGateway" && s.kind === "class");
+    const classSymbol = result.symbols.find(
+      (s) => s.name === "PaymentGateway" && s.kind === "class",
+    );
     expect(classSymbol).toBeDefined();
     expect(classSymbol!.line_start).toBe(3);
     expect(classSymbol!.line_end).toBe(10);

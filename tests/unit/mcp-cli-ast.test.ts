@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { McpCliSemanticExtractor } from "../../src/core/parser/extractors/mcp-cli-semantic.ts";
+import { McpCliSemanticExtractor } from "../../src/core/slice/mcp-cli-semantic.ts";
 
 function extract(files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), "septum-mcp-cli-ast-"));
@@ -41,15 +41,28 @@ server.setRequestHandler(Call, ({ params }) => {
 other.setRequestHandler(Call, request => {
   switch (request.params.name) { case 'test_public': return decoy(); }
 });`,
-    "src/mcp/tools/real.ts": "export function unrelated() {}\n\nexport function run() {}",
+    "src/mcp/tools/real.ts":
+      "export function unrelated() {}\n\nexport function run() {}",
     "src/mcp/tools/public.ts": "export function run() {}",
   });
-  expect(slices.map(({route_name, action_name, controller_file, controller_line}) =>
-    [route_name, action_name, controller_file, controller_line])).toEqual([
+  expect(
+    slices.map(
+      ({ route_name, action_name, controller_file, controller_line }) => [
+        route_name,
+        action_name,
+        controller_file,
+        controller_line,
+      ],
+    ),
+  ).toEqual([
     ["test_public", "run", "src/mcp/tools/real.ts", 3],
     ["test_dynamic", "unresolved_handler", null, 0],
   ]);
-  expect(JSON.parse(slices[1]!.execution_chain_json).map((node: { stage: string }) => node.stage)).toEqual(["ingress"]);
+  expect(
+    JSON.parse(slices[1]!.execution_chain_json).map(
+      (node: { stage: string }) => node.stage,
+    ),
+  ).toEqual(["ingress"]);
 });
 
 test("MCP registerTool binds aliases while ignoring fake receivers and computed names", () => {
@@ -67,13 +80,18 @@ const TOOL_SCHEMAS = { unregistered: {} };`,
     "src/mcp/tools/real.ts": "export const run = () => 1;",
   });
   expect(slices).toHaveLength(1);
-  expect(slices[0]).toMatchObject({route_name: "actual", controller_file: "src/mcp/tools/real.ts", action_name: "run"});
+  expect(slices[0]).toMatchObject({
+    route_name: "actual",
+    controller_file: "src/mcp/tools/real.ts",
+    action_name: "run",
+  });
 });
 
 test("CLI follows the manifest bin to the argv dispatch and binds literal dynamic imports", () => {
   const slices = extract({
     "package.json": '{"bin":{"demo":"./bin/run.ts"}}',
-    "bin/run.ts": "import { main } from '../src/cli/main';\nmain(process.argv);",
+    "bin/run.ts":
+      "import { main } from '../src/cli/main';\nmain(process.argv);",
     "src/cli/main.ts": `import { parseArgs as parse } from 'node:util';
 export async function main(args: string[]) {
   const { positionals } = parse({ args: args.slice(2), allowPositionals: true });
@@ -91,12 +109,21 @@ export async function main(args: string[]) {
     }
   }
 }`,
-    "src/cli/commands/real.ts": "export function other() {}\nexport async function run() {}",
+    "src/cli/commands/real.ts":
+      "export function other() {}\nexport async function run() {}",
     "src/cli/commands/actual.ts": "export function run() {}",
     "src/cli/commands/unregistered.ts": "export function run() {}",
   });
-  expect(slices.map(({route_name, action_name, controller_file, controller_line}) =>
-    [route_name, action_name, controller_file, controller_line])).toEqual([
+  expect(
+    slices.map(
+      ({ route_name, action_name, controller_file, controller_line }) => [
+        route_name,
+        action_name,
+        controller_file,
+        controller_line,
+      ],
+    ),
+  ).toEqual([
     ["demo actual", "run", "src/cli/commands/real.ts", 2],
     ["demo dynamic", "unresolved_handler", null, 0],
   ]);

@@ -52,14 +52,14 @@ export class PaymentService {
 `;
     const parsed = await astEngine.parseFile(
       "src/domains/billing/services/PaymentService.ts",
-      proposedCode
+      proposedCode,
     );
     const proposedImports = parsed.dependencies.map((d) => d.target);
 
     const violations = evaluator.checkProposedChanges(
       "src/domains/billing/services/PaymentService.ts",
       proposedImports,
-      mockConfig
+      mockConfig,
     );
 
     expect(violations.length).toBe(1);
@@ -77,14 +77,14 @@ export class PaymentService {
 `;
     const parsed = await astEngine.parseFile(
       "src/domains/billing/services/PaymentService.ts",
-      proposedCode
+      proposedCode,
     );
     const proposedImports = parsed.dependencies.map((d) => d.target);
 
     const violations = evaluator.checkProposedChanges(
       "src/domains/billing/services/PaymentService.ts",
       proposedImports,
-      mockConfig
+      mockConfig,
     );
 
     expect(violations.length).toBe(0);
@@ -93,7 +93,7 @@ export class PaymentService {
   it("should resolve source domain correctly", () => {
     const domain = evaluator.resolveSourceDomain(
       "src/domains/billing/services/PaymentService.ts",
-      mockConfig
+      mockConfig,
     );
     expect(domain).toBe("billing");
   });
@@ -105,7 +105,8 @@ export class PaymentService {
         source_domain: "billing",
         line_number: 1,
         target: "./services/PaymentService",
-        statement: "import type { PaymentService } from './services/PaymentService';",
+        statement:
+          "import type { PaymentService } from './services/PaymentService';",
         is_external: false,
       },
       {
@@ -119,7 +120,9 @@ export class PaymentService {
     ];
 
     const violations = evaluator.detectCircularDependencies(mockConfig, deps);
-    expect(violations.filter(v => v.rule === "circular_dependency")).toHaveLength(0);
+    expect(
+      violations.filter((v) => v.rule === "circular_dependency"),
+    ).toHaveLength(0);
   });
 
   it("should ignore virtual top-level root domain during domain-to-domain cycle detection", () => {
@@ -143,7 +146,8 @@ export class PaymentService {
         source_domain: "root",
         line_number: 1,
         target: "./domains/billing/service",
-        statement: "import { BillingService } from './domains/billing/service';",
+        statement:
+          "import { BillingService } from './domains/billing/service';",
         is_external: false,
       },
       {
@@ -156,8 +160,15 @@ export class PaymentService {
       },
     ];
 
-    const violations = evaluator.detectCircularDependencies(configWithRoot, deps);
-    const domainCycles = violations.filter(v => v.rule === "circular_dependency" && v.message.includes("Circular domain"));
+    const violations = evaluator.detectCircularDependencies(
+      configWithRoot,
+      deps,
+    );
+    const domainCycles = violations.filter(
+      (v) =>
+        v.rule === "circular_dependency" &&
+        v.message.includes("Circular domain"),
+    );
     expect(domainCycles).toHaveLength(0);
   });
 
@@ -166,13 +177,13 @@ export class PaymentService {
     const proposedCode = `import { OrderProcessor } from "../../orders/processor";\n`;
     const parsed = await astEngine.parseFile(
       "src/domains/billing/services/PaymentService.ts",
-      proposedCode
+      proposedCode,
     );
     const violations = statelessEvaluator.checkProposedChanges(
       "src/domains/billing/services/PaymentService.ts",
       parsed.dependencies.map((d) => d.target),
       mockConfig,
-      parsed.dependencies.map((d) => d.statement)
+      parsed.dependencies.map((d) => d.statement),
     );
     expect(violations).toHaveLength(1);
     expect(violations[0].rule).toBe("forbidden_dependency");

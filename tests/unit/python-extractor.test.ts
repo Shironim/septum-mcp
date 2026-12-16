@@ -21,7 +21,10 @@ from ..billing.services import PaymentService
 from .helper import format_currency
 `;
 
-    const ast = await extractor.extract("src/domains/billing/main.py", pythonCode);
+    const ast = await extractor.extract(
+      "src/domains/billing/main.py",
+      pythonCode,
+    );
 
     expect(ast.dependencies.length).toBe(7);
 
@@ -33,10 +36,14 @@ from .helper import format_currency
     expect(pydanticDep?.is_external).toBe(true);
 
     // Internal imports should not be external
-    const ordersDep = ast.dependencies.find((d) => d.target === "src.domains.orders.service");
+    const ordersDep = ast.dependencies.find(
+      (d) => d.target === "src.domains.orders.service",
+    );
     expect(ordersDep?.is_external).toBe(false);
 
-    const relBillingDep = ast.dependencies.find((d) => d.target === "..billing.services");
+    const relBillingDep = ast.dependencies.find(
+      (d) => d.target === "..billing.services",
+    );
     expect(relBillingDep?.is_external).toBe(false);
   });
 
@@ -62,7 +69,10 @@ async def async_dispatch_event():
     pass
 `;
 
-    const ast = await extractor.extract("src/domains/billing/processor.py", pythonCode);
+    const ast = await extractor.extract(
+      "src/domains/billing/processor.py",
+      pythonCode,
+    );
 
     // Class
     const classSym = ast.symbols.find((s) => s.name === "InvoiceProcessor");
@@ -70,25 +80,35 @@ async def async_dispatch_event():
     expect(classSym?.visibility).toBe("public");
 
     // Methods
-    const initMethod = ast.symbols.find((s) => s.name === "InvoiceProcessor::__init__");
+    const initMethod = ast.symbols.find(
+      (s) => s.name === "InvoiceProcessor::__init__",
+    );
     expect(initMethod?.kind).toBe("method");
     expect(initMethod?.visibility).toBe("public");
 
-    const calcMethod = ast.symbols.find((s) => s.name === "InvoiceProcessor::calculate_total");
+    const calcMethod = ast.symbols.find(
+      (s) => s.name === "InvoiceProcessor::calculate_total",
+    );
     expect(calcMethod?.kind).toBe("method");
     expect(calcMethod?.visibility).toBe("public");
 
-    const protectedMethod = ast.symbols.find((s) => s.name === "InvoiceProcessor::_internal_helper");
+    const protectedMethod = ast.symbols.find(
+      (s) => s.name === "InvoiceProcessor::_internal_helper",
+    );
     expect(protectedMethod?.visibility).toBe("protected");
 
-    const privateMethod = ast.symbols.find((s) => s.name === "InvoiceProcessor::__private_method");
+    const privateMethod = ast.symbols.find(
+      (s) => s.name === "InvoiceProcessor::__private_method",
+    );
     expect(privateMethod?.visibility).toBe("private");
 
     // Standalone functions
     const standalone = ast.symbols.find((s) => s.name === "standalone_helper");
     expect(standalone?.kind).toBe("function");
 
-    const asyncFunc = ast.symbols.find((s) => s.name === "async_dispatch_event");
+    const asyncFunc = ast.symbols.find(
+      (s) => s.name === "async_dispatch_event",
+    );
     expect(asyncFunc?.kind).toBe("function");
   });
 
@@ -110,14 +130,20 @@ class ServiceContainer:
 
     const ast = await extractor.extract("src/container.py", pythonCode);
 
-    const innerClass = ast.symbols.find((s) => s.name === "ServiceContainer::Config");
+    const innerClass = ast.symbols.find(
+      (s) => s.name === "ServiceContainer::Config",
+    );
     expect(innerClass?.kind).toBe("class");
 
-    const propSym = ast.symbols.find((s) => s.name === "ServiceContainer::is_ready");
+    const propSym = ast.symbols.find(
+      (s) => s.name === "ServiceContainer::is_ready",
+    );
     expect(propSym?.kind).toBe("property");
     expect(propSym?.signature).toContain("@property");
 
-    const closureSym = ast.symbols.find((s) => s.name === "ServiceContainer::run_job::inner_worker");
+    const closureSym = ast.symbols.find(
+      (s) => s.name === "ServiceContainer::run_job::inner_worker",
+    );
     expect(closureSym?.kind).toBe("function");
   });
 });

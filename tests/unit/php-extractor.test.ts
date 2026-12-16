@@ -20,21 +20,30 @@ class OrderController {
 `;
       const ast = await extractor.extract("OrderController.php", phpCode);
 
-      const classSym = ast.symbols.find((s) => s.name === "App\\Http\\Controllers\\OrderController");
+      const classSym = ast.symbols.find(
+        (s) => s.name === "App\\Http\\Controllers\\OrderController",
+      );
       expect(classSym).toBeDefined();
       expect(classSym?.kind).toBe("class");
       expect(classSym?.visibility).toBe("public");
 
-      const constSym = ast.symbols.find((s) => s.name === "App\\Http\\Controllers\\OrderController::MAX_PER_PAGE");
+      const constSym = ast.symbols.find(
+        (s) =>
+          s.name === "App\\Http\\Controllers\\OrderController::MAX_PER_PAGE",
+      );
       expect(constSym).toBeDefined();
       expect(constSym?.kind).toBe("property");
 
-      const propSym = ast.symbols.find((s) => s.name === "App\\Http\\Controllers\\OrderController::$cacheKey");
+      const propSym = ast.symbols.find(
+        (s) => s.name === "App\\Http\\Controllers\\OrderController::$cacheKey",
+      );
       expect(propSym).toBeDefined();
       expect(propSym?.kind).toBe("property");
       expect(propSym?.visibility).toBe("private");
 
-      const methodSym = ast.symbols.find((s) => s.name === "App\\Http\\Controllers\\OrderController::index");
+      const methodSym = ast.symbols.find(
+        (s) => s.name === "App\\Http\\Controllers\\OrderController::index",
+      );
       expect(methodSym).toBeDefined();
       expect(methodSym?.kind).toBe("method");
       expect(methodSym?.visibility).toBe("public");
@@ -51,15 +60,21 @@ class OrderController {}
 `;
       const ast = await extractor.extract("OrderController.php", phpCode);
 
-      const depOrder = ast.dependencies.find((d) => d.target === "App\\Services\\OrderService");
+      const depOrder = ast.dependencies.find(
+        (d) => d.target === "App\\Services\\OrderService",
+      );
       expect(depOrder).toBeDefined();
       expect(depOrder?.imported_symbols).toContain("OrderService");
 
-      const depInvoice = ast.dependencies.find((d) => d.target === "App\\Services\\InvoiceService");
+      const depInvoice = ast.dependencies.find(
+        (d) => d.target === "App\\Services\\InvoiceService",
+      );
       expect(depInvoice).toBeDefined();
       expect(depInvoice?.imported_symbols).toContain("Bill");
 
-      const depUser = ast.dependencies.find((d) => d.target === "App\\Models\\User");
+      const depUser = ast.dependencies.find(
+        (d) => d.target === "App\\Models\\User",
+      );
       expect(depUser).toBeDefined();
       expect(depUser?.imported_symbols).toContain("User");
     });
@@ -76,16 +91,22 @@ enum OrderStatus: string {
 `;
       const ast = await extractor.extract("OrderStatus.php", phpCode);
 
-      const enumSym = ast.symbols.find((s) => s.name === "App\\Enums\\OrderStatus");
+      const enumSym = ast.symbols.find(
+        (s) => s.name === "App\\Enums\\OrderStatus",
+      );
       expect(enumSym).toBeDefined();
       expect(enumSym?.kind).toBe("enum");
 
-      const pendingCase = ast.symbols.find((s) => s.name === "App\\Enums\\OrderStatus::Pending");
+      const pendingCase = ast.symbols.find(
+        (s) => s.name === "App\\Enums\\OrderStatus::Pending",
+      );
       expect(pendingCase).toBeDefined();
       expect(pendingCase?.kind).toBe("property");
       expect(pendingCase?.visibility).toBe("public");
 
-      const completedCase = ast.symbols.find((s) => s.name === "App\\Enums\\OrderStatus::Completed");
+      const completedCase = ast.symbols.find(
+        (s) => s.name === "App\\Enums\\OrderStatus::Completed",
+      );
       expect(completedCase).toBeDefined();
       expect(completedCase?.kind).toBe("property");
     });
@@ -101,22 +122,30 @@ class Account {
 `;
       const ast = await extractor.extract("Account.php", phpCode);
 
-      const propId = ast.symbols.find((s) => s.name === "App\\Models\\Account::$id");
+      const propId = ast.symbols.find(
+        (s) => s.name === "App\\Models\\Account::$id",
+      );
       expect(propId).toBeDefined();
       expect(propId?.kind).toBe("property");
       expect(propId?.visibility).toBe("public");
 
-      const propStatus = ast.symbols.find((s) => s.name === "App\\Models\\Account::$status");
+      const propStatus = ast.symbols.find(
+        (s) => s.name === "App\\Models\\Account::$status",
+      );
       expect(propStatus).toBeDefined();
       expect(propStatus?.kind).toBe("property");
       expect(propStatus?.visibility).toBe("public");
 
-      const propFirstName = ast.symbols.find((s) => s.name === "App\\Models\\Account::$firstName");
+      const propFirstName = ast.symbols.find(
+        (s) => s.name === "App\\Models\\Account::$firstName",
+      );
       expect(propFirstName).toBeDefined();
       expect(propFirstName?.kind).toBe("property");
       expect(propFirstName?.visibility).toBe("protected");
 
-      const propLastName = ast.symbols.find((s) => s.name === "App\\Models\\Account::$lastName");
+      const propLastName = ast.symbols.find(
+        (s) => s.name === "App\\Models\\Account::$lastName",
+      );
       expect(propLastName).toBeDefined();
       expect(propLastName?.kind).toBe("property");
       expect(propLastName?.visibility).toBe("protected");
@@ -141,17 +170,25 @@ class PaymentService {
       // Call private extractFallback directly via any cast to verify degraded mode
       const ast = (extractor as any).extractFallback(phpCode);
 
-      const classSym = ast.symbols.find((s: any) => s.name === "App\\Services\\PaymentService");
+      const classSym = ast.symbols.find(
+        (s: any) => s.name === "App\\Services\\PaymentService",
+      );
       expect(classSym).toBeDefined();
 
-      const payMethod = ast.symbols.find((s: any) => s.name === "App\\Services\\PaymentService::pay");
+      const payMethod = ast.symbols.find(
+        (s: any) => s.name === "App\\Services\\PaymentService::pay",
+      );
       expect(payMethod).toBeDefined();
 
       // Ensure 'use HasLogger' inside class body is NOT extracted as an external dependency
-      const traitDep = ast.dependencies.find((d: any) => d.target.includes("HasLogger"));
+      const traitDep = ast.dependencies.find((d: any) =>
+        d.target.includes("HasLogger"),
+      );
       expect(traitDep).toBeUndefined();
 
-      const ifaceDep = ast.dependencies.find((d: any) => d.target === "App\\Contracts\\PaymentInterface");
+      const ifaceDep = ast.dependencies.find(
+        (d: any) => d.target === "App\\Contracts\\PaymentInterface",
+      );
       expect(ifaceDep).toBeDefined();
     });
   });
@@ -179,8 +216,12 @@ namespace App\\V2 {
       expect(v2Order).toBeDefined();
       expect(v1Order?.name).not.toBe(v2Order?.name);
 
-      const v1Method = ast.symbols.find((s) => s.name === "App\\V1\\Order::getVersion");
-      const v2Method = ast.symbols.find((s) => s.name === "App\\V2\\Order::getVersion");
+      const v1Method = ast.symbols.find(
+        (s) => s.name === "App\\V1\\Order::getVersion",
+      );
+      const v2Method = ast.symbols.find(
+        (s) => s.name === "App\\V2\\Order::getVersion",
+      );
       expect(v1Method).toBeDefined();
       expect(v2Method).toBeDefined();
     });
@@ -221,13 +262,19 @@ class Article {
 `;
       const ast = await extractor.extract("Article.php", phpCode);
 
-      const softDeleteDep = ast.dependencies.find((d) => d.target.includes("SoftDeletes"));
+      const softDeleteDep = ast.dependencies.find((d) =>
+        d.target.includes("SoftDeletes"),
+      );
       expect(softDeleteDep).toBeUndefined();
 
-      const factoryDep = ast.dependencies.find((d) => d.target.includes("HasFactory"));
+      const factoryDep = ast.dependencies.find((d) =>
+        d.target.includes("HasFactory"),
+      );
       expect(factoryDep).toBeUndefined();
 
-      const scopeDep = ast.dependencies.find((d) => d.target === "App\\Scopes\\ActiveScope");
+      const scopeDep = ast.dependencies.find(
+        (d) => d.target === "App\\Scopes\\ActiveScope",
+      );
       expect(scopeDep).toBeDefined();
     });
 
@@ -243,10 +290,11 @@ class GlobalLegacyHelper {
       expect(classSym).toBeDefined();
       expect(classSym?.kind).toBe("class");
 
-      const methodSym = ast.symbols.find((s) => s.name === "GlobalLegacyHelper::assist");
+      const methodSym = ast.symbols.find(
+        (s) => s.name === "GlobalLegacyHelper::assist",
+      );
       expect(methodSym).toBeDefined();
       expect(methodSym?.kind).toBe("method");
     });
   });
 });
-

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { HonoSemanticExtractor } from "../../src/core/parser/extractors/hono-semantic.ts";
+import { HonoSemanticExtractor } from "../../src/core/slice/hono-semantic.ts";
 
 describe("TS-Hono — Hono Router & Middleware Extractor (L1-L5)", () => {
   let baseDir: string;
@@ -19,7 +19,9 @@ describe("TS-Hono — Hono Router & Middleware Extractor (L1-L5)", () => {
     fs.mkdirSync(directAppDir, { recursive: true });
     fs.writeFileSync(
       path.join(directAppDir, "package.json"),
-      JSON.stringify({ dependencies: { hono: "^4.0.0", "@hono/zod-validator": "^0.2.0" } })
+      JSON.stringify({
+        dependencies: { hono: "^4.0.0", "@hono/zod-validator": "^0.2.0" },
+      }),
     );
     const directAppFile = path.join(directAppDir, "src/index.ts");
     fs.mkdirSync(path.dirname(directAppFile), { recursive: true });
@@ -34,14 +36,14 @@ const app = new Hono();
 
 app.get("/health", (c) => c.text("ok"));
 app.post("/orders", zValidator("json", createOrderSchema), (c) => c.json({ status: "created" }));
-`
+`,
     );
 
     // 2. Fixture for mounted sub-routers with penetration to service & persistence
     fs.mkdirSync(mountedAppDir, { recursive: true });
     fs.writeFileSync(
       path.join(mountedAppDir, "package.json"),
-      JSON.stringify({ dependencies: { hono: "^4.0.0" } })
+      JSON.stringify({ dependencies: { hono: "^4.0.0" } }),
     );
     const mountedSrcDir = path.join(mountedAppDir, "src");
     fs.mkdirSync(path.join(mountedSrcDir, "controllers"), { recursive: true });
@@ -57,7 +59,7 @@ export class UserService {
     return prisma.user.findMany();
   }
 }
-      `.trim()
+      `.trim(),
     );
 
     fs.writeFileSync(
@@ -70,7 +72,7 @@ export const listUsers = async (c: any) => {
   const users = await userService.getAllUsers();
   return c.json(users);
 };
-      `.trim()
+      `.trim(),
     );
 
     fs.writeFileSync(
@@ -83,7 +85,7 @@ const userRoutes = new Hono();
 userRoutes.get("/", listUsers);
 
 export default userRoutes;
-      `.trim()
+      `.trim(),
     );
 
     fs.writeFileSync(
@@ -94,7 +96,7 @@ import userRoutes from "./routes/users";
 
 const app = new Hono();
 app.route("/api/v1/users", userRoutes);
-      `.trim()
+      `.trim(),
     );
   });
 
@@ -117,8 +119,17 @@ app.route("/api/v1/users", userRoutes);
     expect(order?.http_method).toBe("POST");
 
     const orderChain = JSON.parse(order!.execution_chain_json);
-    expect(orderChain.some((c: any) => c.stage === "ingress" && c.symbol === "POST /orders")).toBe(true);
-    expect(orderChain.some((c: any) => c.stage === "validation" && c.symbol === "createOrderSchema")).toBe(true);
+    expect(
+      orderChain.some(
+        (c: any) => c.stage === "ingress" && c.symbol === "POST /orders",
+      ),
+    ).toBe(true);
+    expect(
+      orderChain.some(
+        (c: any) =>
+          c.stage === "validation" && c.symbol === "createOrderSchema",
+      ),
+    ).toBe(true);
     expect(orderChain.some((c: any) => c.stage === "controller")).toBe(true);
   });
 
@@ -129,7 +140,9 @@ app.route("/api/v1/users", userRoutes);
     const userSlice = slices[0];
     expect(userSlice.route_uri).toBe("/api/v1/users");
     expect(userSlice.http_method).toBe("GET");
-    expect(userSlice.controller_file).toBe("src/controllers/user.controller.ts");
+    expect(userSlice.controller_file).toBe(
+      "src/controllers/user.controller.ts",
+    );
     expect(userSlice.action_name).toBe("listUsers");
 
     const chain = JSON.parse(userSlice.execution_chain_json);
@@ -154,4 +167,3 @@ app.route("/api/v1/users", userRoutes);
     expect(entNode?.symbol).toBe("User");
   });
 });
-

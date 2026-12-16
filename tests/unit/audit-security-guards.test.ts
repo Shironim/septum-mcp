@@ -11,9 +11,9 @@ import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { buildNavigation } from "../../src/core/discovery/navigation.ts";
 import { TopologyDetector } from "../../src/core/discovery/topology-detector.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
-import { ExpressSemanticExtractor } from "../../src/core/parser/extractors/express-semantic.ts";
-import { LaravelSemanticExtractor } from "../../src/core/parser/extractors/laravel-semantic.ts";
-import { NextJsSemanticExtractor } from "../../src/core/parser/extractors/nextjs-semantic.ts";
+import { ExpressSemanticExtractor } from "../../src/core/slice/express-semantic.ts";
+import { LaravelSemanticExtractor } from "../../src/core/slice/laravel-semantic.ts";
+import { NextJsSemanticExtractor } from "../../src/core/slice/nextjs-semantic.ts";
 import { TypeScriptExtractor } from "../../src/core/parser/extractors/typescript.ts";
 import { ImportResolver } from "../../src/core/resolver/import-resolver.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
@@ -52,24 +52,50 @@ describe("Audit Remediation Regression Suite (Bagisto, Dub.link, Directus)", () 
     it("rejects file path as domain root BEFORE mutating SQLite or septum.config.json", async () => {
       const root = trackTemp("septum-p1-reg-");
       writeFile(root, "api/src/app.ts", "export function createApp() {}\n");
-      writeFile(root, "api/src/services/server.ts", "export class ServerService {}\n");
-      writeFile(root, "septum.config.json", JSON.stringify({ domains: { services: { root: "api/src/services" } } }));
+      writeFile(
+        root,
+        "api/src/services/server.ts",
+        "export class ServerService {}\n",
+      );
+      writeFile(
+        root,
+        "septum.config.json",
+        JSON.stringify({ domains: { services: { root: "api/src/services" } } }),
+      );
 
       const db = new SeptumDatabase(path.join(root, ".septum", "septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
-          domains: { services: { root: "api/src/services", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          domains: {
+            services: {
+              root: "api/src/services",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+          },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
 
         await expect(
-          registerDomainPolicy(repo, cfg, { domain: "api-entry", root: "api/src/app.ts", ingest_now: true }, root)
+          registerDomainPolicy(
+            repo,
+            cfg,
+            { domain: "api-entry", root: "api/src/app.ts", ingest_now: true },
+            root,
+          ),
         ).rejects.toThrow("is not a directory");
 
         // Ensure SQLite and septum.config.json were NOT poisoned
         expect(repo.getDomainByName("api-entry")).toBeNull();
-        const diskCfg = JSON.parse(fs.readFileSync(path.join(root, "septum.config.json"), "utf8"));
+        const diskCfg = JSON.parse(
+          fs.readFileSync(path.join(root, "septum.config.json"), "utf8"),
+        );
         expect(diskCfg.domains["api-entry"]).toBeUndefined();
 
         // Subsequent pipeline run on valid domains succeeds cleanly
@@ -93,8 +119,12 @@ export default function CustomerLayout({ customerId }: { customerId: string }) {
 `;
       const resDub = await extractor.extract("apps/web/app/layout.tsx", dubTsx);
       expect(resDub.status).toBe("parsed");
-      expect(resDub.symbols.some((s) => s.name === "CustomerLayout")).toBe(true);
-      expect(resDub.dependencies.some((d) => d.target === "next/link")).toBe(true);
+      expect(resDub.symbols.some((s) => s.name === "CustomerLayout")).toBe(
+        true,
+      );
+      expect(resDub.dependencies.some((d) => d.target === "next/link")).toBe(
+        true,
+      );
 
       const directusTestTs = `
 import { vi } from "vitest";
@@ -104,7 +134,10 @@ vi.mock("@directus/utils/node", async (importOriginal) => ({
 }));
 export function helper() { return 1; }
 `;
-      const resDirectus = await extractor.extract("api/src/services/export.test.ts", directusTestTs);
+      const resDirectus = await extractor.extract(
+        "api/src/services/export.test.ts",
+        directusTestTs,
+      );
       expect(resDirectus.status).toBe("parsed");
       expect(resDirectus.symbols.some((s) => s.name === "helper")).toBe(true);
     });
@@ -112,24 +145,50 @@ export function helper() { return 1; }
     it("isolates genuinely broken syntax files during sync without aborting other valid files", async () => {
       const root = trackTemp("septum-p1-iso-");
       writeFile(root, "src/valid.ts", "export function ok() { return 42; }\n");
-      writeFile(root, "src/broken.ts", "export function bad( {\n  const x = ;\n");
+      writeFile(
+        root,
+        "src/broken.ts",
+        "export function bad( {\n  const x = ;\n",
+      );
 
       const db = new SeptumDatabase(path.join(root, ".septum", "septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
-          domains: { core: { root: "src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          domains: {
+            core: {
+              root: "src",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+          },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
         const pipeline = new IngestionPipeline(repo, root);
         const metrics = await pipeline.run(cfg);
         expect(metrics.files_scanned).toBe(2);
         expect(repo.getFileByPath("src/valid.ts")).not.toBeNull();
         expect(repo.getFileByPath("src/broken.ts")).toBeNull();
-        expect(JSON.parse(repo.getMeta("unsupported_files") || "[]")).toContain("src/broken.ts");
+        expect(JSON.parse(repo.getMeta("unsupported_files") || "[]")).toContain(
+          "src/broken.ts",
+        );
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-        const res = await evaluateBoundary(evaluator, cfg, { scope: "all" }, repo, root);
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
+        const res = await evaluateBoundary(
+          evaluator,
+          cfg,
+          { scope: "all" },
+          repo,
+          root,
+        );
         expect(res.payload.status).toBe("unknown");
       } finally {
         db.close();
@@ -139,12 +198,22 @@ export function helper() { return 1; }
 
   describe("Phase 2: Monorepo packages/ Discovery, Coverage Accounting & Boundary Honesty", () => {
     it("does not ignore packages/ and discovers top-level monorepo apps alongside packages/*", async () => {
-      expect(shouldIgnoreSourcePath("packages/Webkul/Shop/src/Cart.php")).toBe(false);
+      expect(shouldIgnoreSourcePath("packages/Webkul/Shop/src/Cart.php")).toBe(
+        false,
+      );
       expect(shouldIgnoreSourcePath("packages/ui/src/button.tsx")).toBe(false);
 
       const root = trackTemp("septum-p2-mono-");
-      writeFile(root, "pnpm-workspace.yaml", "packages:\n  - packages/*\n  - api\n  - app\n");
-      writeFile(root, "packages/types/src/index.ts", "export type ID = string;\n");
+      writeFile(
+        root,
+        "pnpm-workspace.yaml",
+        "packages:\n  - packages/*\n  - api\n  - app\n",
+      );
+      writeFile(
+        root,
+        "packages/types/src/index.ts",
+        "export type ID = string;\n",
+      );
       writeFile(root, "api/src/server.ts", "export class ServerService {}\n");
       writeFile(root, "app/src/main.ts", "export const app = 1;\n");
 
@@ -163,8 +232,19 @@ export function helper() { return 1; }
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
-          domains: { ai: { root: "packages/ai", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          domains: {
+            ai: {
+              root: "packages/ai",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+          },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
         const pipeline = new IngestionPipeline(repo, root);
         await pipeline.run(cfg);
@@ -174,8 +254,17 @@ export function helper() { return 1; }
         expect(nav.health.coverage).toBe("partial");
         expect(nav.health.reasons).toContain("uncovered_workspace_files");
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-        const res = await evaluateBoundary(evaluator, cfg, { scope: "all" }, repo, root);
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
+        const res = await evaluateBoundary(
+          evaluator,
+          cfg,
+          { scope: "all" },
+          repo,
+          root,
+        );
         expect(res.payload.status).toBe("approved");
         expect((res.payload as any).uncovered_files_count).toBe(1);
         expect((res.payload as any).scope).toBe("all");
@@ -186,10 +275,18 @@ export function helper() { return 1; }
         expect(navEmpty.health.coverage).toBe("partial");
         expect(navEmpty.health.reasons).toContain("empty_domains");
 
-        const resEmpty = await evaluateBoundary(evaluator, cfg, { scope: "all" }, repo, root);
+        const resEmpty = await evaluateBoundary(
+          evaluator,
+          cfg,
+          { scope: "all" },
+          repo,
+          root,
+        );
         expect(resEmpty.payload.status).toBe("unknown");
         expect((resEmpty.payload as any).scope).toBe("all");
-        expect(formatBoundaryAsText(resEmpty.payload)).toContain("# Septum Boundary: all [unknown]");
+        expect(formatBoundaryAsText(resEmpty.payload)).toContain(
+          "# Septum Boundary: all [unknown]",
+        );
       } finally {
         db.close();
       }
@@ -211,7 +308,7 @@ export function helper() { return 1; }
     return { ok: done };
   }
 }
-`
+`,
       );
       writeFile(
         root,
@@ -221,38 +318,73 @@ export async function handleInfo() {
   const svc = new ServerService();
   return await svc.serverInfo();
 }
-`
+`,
       );
       const db = new SeptumDatabase(path.join(root, ".septum", "septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
-          domains: { api: { root: "api/src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          domains: {
+            api: {
+              root: "api/src",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+          },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
         await new IngestionPipeline(repo, root).run(cfg);
 
         const impactRes = await handleSymbolTool(
           repo,
           cfg,
-          { action: "impact", query: "serverInfo", file_path: "api/src/services/server.ts", format: "json" },
+          {
+            action: "impact",
+            query: "serverInfo",
+            file_path: "api/src/services/server.ts",
+            format: "json",
+          },
           undefined,
-          root
+          root,
         );
         const payload = JSON.parse(impactRes.content[0]!.text);
         expect(payload.found_in_index).toBe(true);
-        expect(payload.call_sites.some((c: any) => c.file === "api/src/controllers/server.ts" && c.line === 4)).toBe(true);
-        expect(payload.call_sites.some((c: any) => c.file === "api/src/services/server.ts" && c.line === 5)).toBe(false);
+        expect(
+          payload.call_sites.some(
+            (c: any) =>
+              c.file === "api/src/controllers/server.ts" && c.line === 4,
+          ),
+        ).toBe(true);
+        expect(
+          payload.call_sites.some(
+            (c: any) => c.file === "api/src/services/server.ts" && c.line === 5,
+          ),
+        ).toBe(false);
 
         // Deep context on ServerService::serverInfo should include this.isSetupCompleted()
         const ctxRes = await retrieveContext(
           repo,
           cfg,
-          { query: "serverInfo", file_path: "api/src/services/server.ts", budget_bytes: 16384 },
-          root
+          {
+            query: "serverInfo",
+            file_path: "api/src/services/server.ts",
+            budget_bytes: 16384,
+          },
+          root,
         );
         const ctxJson = JSON.parse(ctxRes.content[0]!.text);
-        expect(ctxJson.items.some((i: any) => i.kind === "source" && i.name === "ServerService::isSetupCompleted")).toBe(true);
+        expect(
+          ctxJson.items.some(
+            (i: any) =>
+              i.kind === "source" &&
+              i.name === "ServerService::isSetupCompleted",
+          ),
+        ).toBe(true);
       } finally {
         db.close();
       }
@@ -266,35 +398,62 @@ export async function handleInfo() {
         JSON.stringify({
           extends: "@dub/tsconfig/nextjs.json",
           compilerOptions: { baseUrl: ".", paths: { "@/*": ["./*"] } },
-        })
+        }),
       );
-      writeFile(root, "apps/web/package.json", JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }));
+      writeFile(
+        root,
+        "apps/web/package.json",
+        JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }),
+      );
       writeFile(
         root,
         "apps/web/lib/api/links/get-links-for-workspace.ts",
-        "export async function getLinksForWorkspace(id: string) { return [id]; }\n"
+        "export async function getLinksForWorkspace(id: string) { return [id]; }\n",
       );
-      writeFile(root, "apps/web/lib/api/links/index.ts", 'export * from "./get-links-for-workspace";\n');
+      writeFile(
+        root,
+        "apps/web/lib/api/links/index.ts",
+        'export * from "./get-links-for-workspace";\n',
+      );
       writeFile(
         root,
         "apps/web/app/api/links/route.ts",
-        'import { getLinksForWorkspace } from "@/lib/api/links";\nexport async function GET() { return getLinksForWorkspace("ws_1"); }\n'
+        'import { getLinksForWorkspace } from "@/lib/api/links";\nexport async function GET() { return getLinksForWorkspace("ws_1"); }\n',
       );
 
       // ImportResolver must resolve @/lib/api/links despite missing @dub/tsconfig/nextjs.json
-      const resolved = new ImportResolver(root).resolve("@/lib/api/links", "apps/web/app/api/links/route.ts");
+      const resolved = new ImportResolver(root).resolve(
+        "@/lib/api/links",
+        "apps/web/app/api/links/route.ts",
+      );
       expect(resolved.status).toBe("resolved");
-      expect(resolved.targets[0]?.files).toContain("apps/web/lib/api/links/index.ts");
+      expect(resolved.targets[0]?.files).toContain(
+        "apps/web/lib/api/links/index.ts",
+      );
 
       const db = new SeptumDatabase(path.join(root, ".septum", "septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
           domains: {
-            routes: { root: "apps/web/app/api/links", allowed_dependencies: ["links"], forbidden_dependencies: [], archetypes: {} },
-            links: { root: "apps/web/lib/api/links", allowed_dependencies: [], forbidden_dependencies: ["routes"], archetypes: {} },
+            routes: {
+              root: "apps/web/app/api/links",
+              allowed_dependencies: ["links"],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+            links: {
+              root: "apps/web/lib/api/links",
+              allowed_dependencies: [],
+              forbidden_dependencies: ["routes"],
+              archetypes: {},
+            },
           },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
         await new IngestionPipeline(repo, root).run(cfg);
 
@@ -303,10 +462,15 @@ export async function handleInfo() {
           cfg,
           { action: "impact", query: "getLinksForWorkspace", format: "json" },
           undefined,
-          root
+          root,
         );
         const payload = JSON.parse(impactRes.content[0]!.text);
-        expect(payload.call_sites.some((c: any) => c.file === "apps/web/app/api/links/route.ts" && c.line === 2)).toBe(true);
+        expect(
+          payload.call_sites.some(
+            (c: any) =>
+              c.file === "apps/web/app/api/links/route.ts" && c.line === 2,
+          ),
+        ).toBe(true);
       } finally {
         db.close();
       }
@@ -314,7 +478,15 @@ export async function handleInfo() {
 
     it("resolves PHP short name impact and omits bloated metadata in text format", async () => {
       const root = trackTemp("septum-p3-php-");
-      writeFile(root, "composer.json", JSON.stringify({ autoload: { "psr-4": { "Webkul\\Shop\\": "packages/Webkul/Shop/src" } } }));
+      writeFile(
+        root,
+        "composer.json",
+        JSON.stringify({
+          autoload: {
+            "psr-4": { "Webkul\\Shop\\": "packages/Webkul/Shop/src" },
+          },
+        }),
+      );
       writeFile(
         root,
         "packages/Webkul/Shop/src/Http/Controllers/API/CartController.php",
@@ -325,7 +497,7 @@ class CartController {
         return [];
     }
 }
-`
+`,
       );
       writeFile(
         root,
@@ -333,14 +505,25 @@ class CartController {
         `<?php
 use Webkul\\Shop\\Http\\Controllers\\API\\CartController;
 Route::get('checkout/cart', [CartController::class, 'index']);
-`
+`,
       );
       const db = new SeptumDatabase(path.join(root, ".septum", "septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         const cfg: ValidatedSeptumConfig = {
-          domains: { shop: { root: "packages/Webkul/Shop/src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } },
-          settings: { db_path: ".septum/septum.db", ignore_patterns: [], enforcement: "strict" },
+          domains: {
+            shop: {
+              root: "packages/Webkul/Shop/src",
+              allowed_dependencies: [],
+              forbidden_dependencies: [],
+              archetypes: {},
+            },
+          },
+          settings: {
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+            enforcement: "strict",
+          },
         };
         await new IngestionPipeline(repo, root).run(cfg);
 
@@ -350,15 +533,22 @@ Route::get('checkout/cart', [CartController::class, 'index']);
           {
             action: "impact",
             query: "CartController::index",
-            file_path: "packages/Webkul/Shop/src/Http/Controllers/API/CartController.php",
+            file_path:
+              "packages/Webkul/Shop/src/Http/Controllers/API/CartController.php",
             format: "text",
           },
           undefined,
-          root
+          root,
         );
-        expect(textRes.content[0]!.text).not.toContain("was not found in Septum index");
-        expect(textRes.content[0]!.text).toContain("packages/Webkul/Shop/src/Routes/api.php:2");
-        expect(Buffer.byteLength(JSON.stringify(textRes.metadata))).toBeLessThan(4096);
+        expect(textRes.content[0]!.text).not.toContain(
+          "was not found in Septum index",
+        );
+        expect(textRes.content[0]!.text).toContain(
+          "packages/Webkul/Shop/src/Routes/api.php:2",
+        );
+        expect(
+          Buffer.byteLength(JSON.stringify(textRes.metadata)),
+        ).toBeLessThan(4096);
       } finally {
         db.close();
       }
@@ -369,7 +559,15 @@ Route::get('checkout/cart', [CartController::class, 'index']);
     it("extracts modular Laravel routes including require inside Route::group", async () => {
       const root = trackTemp("septum-p4-laravel-");
       writeFile(root, "artisan", "#!/usr/bin/env php\n");
-      writeFile(root, "composer.json", JSON.stringify({ autoload: { "psr-4": { "Webkul\\Shop\\": "packages/Webkul/Shop/src" } } }));
+      writeFile(
+        root,
+        "composer.json",
+        JSON.stringify({
+          autoload: {
+            "psr-4": { "Webkul\\Shop\\": "packages/Webkul/Shop/src" },
+          },
+        }),
+      );
       writeFile(
         root,
         "packages/Webkul/Shop/src/Http/Controllers/API/CartController.php",
@@ -378,7 +576,7 @@ namespace Webkul\\Shop\\Http\\Controllers\\API;
 class CartController {
     public function index() { return []; }
 }
-`
+`,
       );
       writeFile(
         root,
@@ -389,7 +587,7 @@ use Webkul\\Shop\\Http\\Controllers\\API\\CartController;
 Route::controller(CartController::class)->prefix('checkout/cart')->group(function () {
     Route::get('', 'index')->name('shop.api.checkout.cart.index');
 });
-`
+`,
       );
       writeFile(
         root,
@@ -399,19 +597,30 @@ use Illuminate\\Support\\Facades\\Route;
 Route::group(['prefix' => 'api'], function () {
     require 'checkout-routes.php';
 });
-`
+`,
       );
 
       const slices = await new LaravelSemanticExtractor().extractSlices(root);
-      const cartSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/api/checkout/cart");
+      const cartSlice = slices.find(
+        (s) => s.http_method === "GET" && s.route_uri === "/api/checkout/cart",
+      );
       expect(cartSlice).toBeDefined();
       expect(cartSlice?.action_name).toBe("index");
-      expect(cartSlice?.controller_file).toBe("packages/Webkul/Shop/src/Http/Controllers/API/CartController.php");
+      expect(cartSlice?.controller_file).toBe(
+        "packages/Webkul/Shop/src/Http/Controllers/API/CartController.php",
+      );
     });
 
     it("extracts Express routes inside createApp() factory with asyncHandler and trailing respond", async () => {
       const root = trackTemp("septum-p4-express-");
-      writeFile(root, "api/package.json", JSON.stringify({ name: "@directus/api", dependencies: { express: "^4.18.0" } }));
+      writeFile(
+        root,
+        "api/package.json",
+        JSON.stringify({
+          name: "@directus/api",
+          dependencies: { express: "^4.18.0" },
+        }),
+      );
       writeFile(
         root,
         "api/src/controllers/server.ts",
@@ -421,7 +630,7 @@ const asyncHandler = (fn: any) => fn;
 const respond = (_req: any, _res: any) => {};
 router.get("/info", asyncHandler(async (_req: any, res: any) => { res.json({ ok: true }); }), respond);
 export default router;
-`
+`,
       );
       writeFile(
         root,
@@ -433,20 +642,26 @@ export default async function createApp() {
   app.use("/server", serverRouter);
   return app;
 }
-`
+`,
       );
 
       const extractor = new ExpressSemanticExtractor();
       expect(extractor.canHandle(root)).toBe(true);
       const slices = await extractor.extractSlices(root);
-      const infoSlice = slices.find((s) => s.http_method === "GET" && s.route_uri === "/server/info");
+      const infoSlice = slices.find(
+        (s) => s.http_method === "GET" && s.route_uri === "/server/info",
+      );
       expect(infoSlice).toBeDefined();
       expect(infoSlice?.controller_file).toBe("api/src/controllers/server.ts");
     });
 
     it("extracts Next.js App Router route handlers wrapped with HOFs like withWorkspace", async () => {
       const root = trackTemp("septum-p4-nextjs-");
-      writeFile(root, "apps/web/package.json", JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }));
+      writeFile(
+        root,
+        "apps/web/package.json",
+        JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }),
+      );
       writeFile(
         root,
         "apps/web/app/api/links/route.ts",
@@ -457,20 +672,34 @@ export const GET = withWorkspace(async () => {
 export async function POST() {
   return Response.json({ created: true });
 }
-`
+`,
       );
       writeFile(
         root,
         "apps/web/app/app.dub.co/(dashboard)/[slug]/api/stats/route.ts",
-        `export async function GET() { return Response.json({}); }\n`
+        `export async function GET() { return Response.json({}); }\n`,
       );
 
       const extractor = new NextJsSemanticExtractor();
       expect(extractor.canHandle(root)).toBe(true);
       const slices = await extractor.extractSlices(root);
-      expect(slices.some((s) => s.http_method === "GET" && s.route_uri === "/api/links")).toBe(true);
-      expect(slices.some((s) => s.http_method === "POST" && s.route_uri === "/api/links")).toBe(true);
-      expect(slices.some((s) => s.http_method === "GET" && s.route_uri === "/app.dub.co/:slug/api/stats")).toBe(true);
+      expect(
+        slices.some(
+          (s) => s.http_method === "GET" && s.route_uri === "/api/links",
+        ),
+      ).toBe(true);
+      expect(
+        slices.some(
+          (s) => s.http_method === "POST" && s.route_uri === "/api/links",
+        ),
+      ).toBe(true);
+      expect(
+        slices.some(
+          (s) =>
+            s.http_method === "GET" &&
+            s.route_uri === "/app.dub.co/:slug/api/stats",
+        ),
+      ).toBe(true);
     });
   });
 });

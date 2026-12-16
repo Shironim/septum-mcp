@@ -33,7 +33,14 @@ describe("Optimized 5 CLI Commands Suite", () => {
   });
 
   it("rejects removed commands with exit code 1", () => {
-    const removedCommands = ["ingest", "query", "locate", "slice", "feature", "topology"];
+    const removedCommands = [
+      "ingest",
+      "query",
+      "locate",
+      "slice",
+      "feature",
+      "topology",
+    ];
 
     for (const cmd of removedCommands) {
       const res = spawnSync("bun", ["run", septumBin, cmd], {
@@ -62,13 +69,20 @@ describe("Optimized 5 CLI Commands Suite", () => {
   it("emits machine-readable JSON for check --json", () => {
     const root = mkdtempSync(join(tmpdir(), "septum-check-json-"));
     try {
-      const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf-8" });
-      expect(init.status).toBe(0);
-      const result = spawnSync("bun", ["run", septumBin, "check", "--json", "--staged"], {
+      const init = spawnSync("git", ["init", "-q"], {
         cwd: root,
         encoding: "utf-8",
-        timeout: 10000,
       });
+      expect(init.status).toBe(0);
+      const result = spawnSync(
+        "bun",
+        ["run", septumBin, "check", "--json", "--staged"],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          timeout: 10000,
+        },
+      );
 
       expect(result.status).toBe(0);
       const parsed = JSON.parse(result.stdout);
@@ -92,11 +106,15 @@ describe("Optimized 5 CLI Commands Suite", () => {
 
     const root = mkdtempSync(join(tmpdir(), "septum-check-domain-"));
     try {
-      const checkRes = spawnSync("bun", ["run", septumBin, "check", "--domain", "missing"], {
-        cwd: root,
-        encoding: "utf-8",
-        timeout: 10000,
-      });
+      const checkRes = spawnSync(
+        "bun",
+        ["run", septumBin, "check", "--domain", "missing"],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          timeout: 10000,
+        },
+      );
       const combined = (checkRes.stdout || "") + (checkRes.stderr || "");
       expect(combined).toContain("No domains registered");
     } finally {
@@ -104,4 +122,3 @@ describe("Optimized 5 CLI Commands Suite", () => {
     }
   });
 });
-

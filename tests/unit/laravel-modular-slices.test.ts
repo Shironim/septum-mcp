@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { LaravelSemanticExtractor } from "../../src/core/parser/extractors/laravel-semantic.ts";
+import { LaravelSemanticExtractor } from "../../src/core/slice/laravel-semantic.ts";
 import type { ExecutionChainNode } from "../../src/types/index.ts";
 
 describe("Laravel Modular Slices & API Resources (PHP-03)", () => {
@@ -22,13 +22,17 @@ describe("Laravel Modular Slices & API Resources (PHP-03)", () => {
           },
         },
       }),
-      "utf-8"
+      "utf-8",
     );
 
     // Create directories
     fs.mkdirSync(path.join(tempDir, "routes"), { recursive: true });
-    fs.mkdirSync(path.join(tempDir, "modules/Billing/Controllers"), { recursive: true });
-    fs.mkdirSync(path.join(tempDir, "app/Http/Controllers"), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, "modules/Billing/Controllers"), {
+      recursive: true,
+    });
+    fs.mkdirSync(path.join(tempDir, "app/Http/Controllers"), {
+      recursive: true,
+    });
 
     // 1. routes/api.php
     fs.writeFileSync(
@@ -46,7 +50,7 @@ Route::prefix('v1')->group(function () {
     });
 });
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 2. Modular InvoiceController outside app/Http/Controllers
@@ -64,7 +68,7 @@ class InvoiceController
     public function destroy($id) {}
 }
 `,
-      "utf-8"
+      "utf-8",
     );
 
     // 3. Invokable WebhookController
@@ -81,7 +85,7 @@ class WebhookController
     }
 }
 `,
-      "utf-8"
+      "utf-8",
     );
   });
 
@@ -97,7 +101,9 @@ class WebhookController
       const slices = await extractor.extractSlices(tempDir);
 
       // apiResource should generate 5 RESTful actions (index, store, show, update, destroy)
-      const invoiceSlices = slices.filter((s) => s.route_uri.includes("/invoices"));
+      const invoiceSlices = slices.filter((s) =>
+        s.route_uri.includes("/invoices"),
+      );
       expect(invoiceSlices.length).toBe(5);
 
       const storeSlice = invoiceSlices.find((s) => s.http_method === "POST");
@@ -105,12 +111,18 @@ class WebhookController
       expect(storeSlice?.controller_class).toBe("InvoiceController");
       expect(storeSlice?.action_name).toBe("store");
       // Must resolve to the modular location via PSR-4
-      expect(storeSlice?.controller_file).toBe("modules/Billing/Controllers/InvoiceController.php");
+      expect(storeSlice?.controller_file).toBe(
+        "modules/Billing/Controllers/InvoiceController.php",
+      );
 
-      const chain: ExecutionChainNode[] = JSON.parse(storeSlice!.execution_chain_json);
+      const chain: ExecutionChainNode[] = JSON.parse(
+        storeSlice!.execution_chain_json,
+      );
       const controllerNode = chain.find((n) => n.stage === "controller");
       expect(controllerNode).toBeDefined();
-      expect(controllerNode?.file).toBe("modules/Billing/Controllers/InvoiceController.php");
+      expect(controllerNode?.file).toBe(
+        "modules/Billing/Controllers/InvoiceController.php",
+      );
     });
   });
 
@@ -119,17 +131,23 @@ class WebhookController
       const extractor = new LaravelSemanticExtractor(tempDir);
       const slices = await extractor.extractSlices(tempDir);
 
-      const webhookSlice = slices.find((s) => s.route_uri === "/v1/webhook" && s.http_method === "POST");
+      const webhookSlice = slices.find(
+        (s) => s.route_uri === "/v1/webhook" && s.http_method === "POST",
+      );
       expect(webhookSlice).toBeDefined();
       expect(webhookSlice?.action_name).toBe("__invoke");
-      expect(webhookSlice?.controller_file).toBe("app/Http/Controllers/WebhookController.php");
+      expect(webhookSlice?.controller_file).toBe(
+        "app/Http/Controllers/WebhookController.php",
+      );
     });
 
     it("extracts closure route with Closure controllerClass and distinct URI", async () => {
       const extractor = new LaravelSemanticExtractor(tempDir);
       const slices = await extractor.extractSlices(tempDir);
 
-      const healthSlice = slices.find((s) => s.route_uri === "/v1/health" && s.http_method === "GET");
+      const healthSlice = slices.find(
+        (s) => s.route_uri === "/v1/health" && s.http_method === "GET",
+      );
       expect(healthSlice).toBeDefined();
       expect(healthSlice?.controller_class).toBe("Closure");
       expect(healthSlice?.action_name).toBe("handle");
@@ -143,7 +161,7 @@ class WebhookController
         `<?php
 Route::get('/missing', [NonExistentController::class, 'someAction']);
 `,
-        "utf-8"
+        "utf-8",
       );
 
       const extractor = new LaravelSemanticExtractor(tempDir);
@@ -156,4 +174,3 @@ Route::get('/missing', [NonExistentController::class, 'someAction']);
     });
   });
 });
-

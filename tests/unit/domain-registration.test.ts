@@ -85,7 +85,9 @@ describe("Domain Registration & Identifier Unification", () => {
       });
       expect(parsed.success).toBe(false);
       if (!parsed.success) {
-        const domainError = parsed.error.issues.find((i) => i.path.includes("domain"));
+        const domainError = parsed.error.issues.find((i) =>
+          i.path.includes("domain"),
+        );
         expect(domainError).toBeDefined();
       }
     });
@@ -101,13 +103,18 @@ describe("Domain Registration & Identifier Unification", () => {
       const parsed = RegisterDomainSchema.safeParse("orders");
       expect(parsed.success).toBe(false);
       if (!parsed.success) {
-        const rootError = parsed.error.issues.find((i) => i.path.includes("root"));
+        const rootError = parsed.error.issues.find((i) =>
+          i.path.includes("root"),
+        );
         expect(rootError).toBeDefined();
       }
     });
 
     it("normalizes bare string input into domain property via normalizeRegisterDomainArgs", () => {
-      const normalized = normalizeRegisterDomainArgs("checkout") as Record<string, unknown>;
+      const normalized = normalizeRegisterDomainArgs("checkout") as Record<
+        string,
+        unknown
+      >;
       expect(normalized.domain).toBe("checkout");
       expect(normalized.name).toBe("checkout");
     });
@@ -151,9 +158,8 @@ describe("Domain Registration & Identifier Unification", () => {
       expect(
         handleRegisterDomain(repo, mockConfig, {
           root: "src/domains/empty",
-        })
+        }),
       ).rejects.toThrow("Missing required arguments");
     });
   });
 });
-

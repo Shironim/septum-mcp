@@ -16,7 +16,10 @@ import { handleBoundaryTool } from "../../src/mcp/tools/boundary.ts";
 const cleanupRoots: string[] = [];
 const CLI_ENTRY = resolve(import.meta.dir, "../../bin/septum.ts");
 
-function createTempWorkspace(): { root: string; put: (rel: string, content: string) => void } {
+function createTempWorkspace(): {
+  root: string;
+  put: (rel: string, content: string) => void;
+} {
   const root = mkdtempSync(join(tmpdir(), "septum-baseline-"));
   cleanupRoots.push(root);
   const put = (rel: string, content: string) => {
@@ -29,7 +32,7 @@ function createTempWorkspace(): { root: string; put: (rel: string, content: stri
 
 function runCliCheck(
   cwd: string,
-  args: string[]
+  args: string[],
 ): { exitCode: number; stdout: string; stderr: string } {
   try {
     const stdout = execFileSync("bun", ["run", CLI_ENTRY, "check", ...args], {
@@ -57,18 +60,30 @@ afterEach(() => {
 describe("Boundary Baseline / Snapshot Policy Diff", () => {
   it("1. Schema validation rejects invalid snapshot combinations cleanly", () => {
     expect(() =>
-      BoundaryToolSchema.parse({ scope: "file", file_path: "src/a.ts", snapshot: "diff" })
+      BoundaryToolSchema.parse({
+        scope: "file",
+        file_path: "src/a.ts",
+        snapshot: "diff",
+      }),
     ).toThrow(/snapshot/i);
 
     expect(() =>
-      BoundaryToolSchema.parse({ scope: "staged", snapshot: "save" })
+      BoundaryToolSchema.parse({ scope: "staged", snapshot: "save" }),
     ).toThrow(/save/i);
 
     expect(() =>
-      BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", force_baseline: true })
+      BoundaryToolSchema.parse({
+        scope: "all",
+        snapshot: "diff",
+        force_baseline: true,
+      }),
     ).toThrow(/force_baseline/i);
 
-    const aliased = BoundaryToolSchema.parse({ scope: "all", save_baseline: true, force: true });
+    const aliased = BoundaryToolSchema.parse({
+      scope: "all",
+      save_baseline: true,
+      force: true,
+    });
     expect(aliased.snapshot).toBe("save");
     expect(aliased.force_baseline).toBe(true);
   });
@@ -83,17 +98,29 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       await new IngestionPipeline(repo, root).run(config);
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const res = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const payload = JSON.parse(res.content[0]!.text);
       expect(payload.status).toBe("unknown");
@@ -106,12 +133,24 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
   it("3. Supports save -> line-shift-resilient diff -> detect new violation/cycle -> resolve old violation -> clear", async () => {
     const { root, put } = createTempWorkspace();
     put("package.json", '{"name":"snapshot-lifecycle-fixture"}\n');
-    put("src/core/secret.ts", "export const secret = 1;\nexport const extra = 2;\n");
+    put(
+      "src/core/secret.ts",
+      "export const secret = 1;\nexport const extra = 2;\n",
+    );
     put("src/core/util.ts", "export const util = 1;\n");
     // Pre-existing forbidden import in app/a.ts + circular dependency between alpha <-> beta
-    put("src/app/a.ts", "import { secret } from '../core/secret.ts';\nexport const a = secret;\n");
-    put("src/alpha/one.ts", "import { two } from '../beta/two.ts';\nexport const one = () => two();\n");
-    put("src/beta/two.ts", "import { one } from '../alpha/one.ts';\nexport const two = () => one;\n");
+    put(
+      "src/app/a.ts",
+      "import { secret } from '../core/secret.ts';\nexport const a = secret;\n",
+    );
+    put(
+      "src/alpha/one.ts",
+      "import { two } from '../beta/two.ts';\nexport const one = () => two();\n",
+    );
+    put(
+      "src/beta/two.ts",
+      "import { one } from '../alpha/one.ts';\nexport const two = () => one;\n",
+    );
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     try {
@@ -119,23 +158,50 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "strict";
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: ["core"], archetypes: {} },
-        alpha: { root: "src/alpha", allowed_dependencies: ["beta"], forbidden_dependencies: [], archetypes: {} },
-        beta: { root: "src/beta", allowed_dependencies: ["alpha"], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["core"],
+          archetypes: {},
+        },
+        alpha: {
+          root: "src/alpha",
+          allowed_dependencies: ["beta"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        beta: {
+          root: "src/beta",
+          allowed_dependencies: ["alpha"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
 
       // A. Save baseline
       const saveRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "save", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "save",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const saved = JSON.parse(saveRes.content[0]!.text);
       expect(saved.status).toBe("approved");
@@ -145,40 +211,55 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       // B. Shift line numbers inside src/app/a.ts without changing imports -> 0 new violations
       put(
         "src/app/a.ts",
-        "// header comment 1\n// header comment 2\nimport { secret } from '../core/secret.ts';\nexport const a = secret;\n"
+        "// header comment 1\n// header comment 2\nimport { secret } from '../core/secret.ts';\nexport const a = secret;\n",
       );
       await pipeline.run(config, { verifyContent: true });
 
       const cleanDiffRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const cleanDiff = JSON.parse(cleanDiffRes.content[0]!.text);
       expect(cleanDiff.status).toBe("approved");
       expect(cleanDiff.new_violations_count).toBe(0);
-      expect(cleanDiff.baseline_violations_count).toBe(saved.baseline_violations_count);
+      expect(cleanDiff.baseline_violations_count).toBe(
+        saved.baseline_violations_count,
+      );
       expect(cleanDiff.resolved_violations_count).toBe(0);
 
       // C. Introduce a brand-new forbidden import in src/app/b.ts -> rejected with 1 new violation
-      put("src/app/b.ts", "import { extra } from '../core/secret.ts';\nexport const b = extra;\n");
+      put(
+        "src/app/b.ts",
+        "import { extra } from '../core/secret.ts';\nexport const b = extra;\n",
+      );
       await pipeline.run(config, { verifyContent: true });
 
       const regressRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const regress = JSON.parse(regressRes.content[0]!.text);
       expect(regress.status).toBe("rejected");
       expect(regress.new_violations_count).toBe(1);
       expect(regress.violations).toHaveLength(1);
       expect(regress.violations[0].file).toBe("src/app/b.ts");
-      expect(regress.baseline_violations_count).toBe(saved.baseline_violations_count);
+      expect(regress.baseline_violations_count).toBe(
+        saved.baseline_violations_count,
+      );
 
       // D. Remove both new and old forbidden imports in app -> resolved_violations reflects the fixed old one
       put("src/app/b.ts", "export const b = 2;\n");
@@ -188,9 +269,13 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const resolvedRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const resolved = JSON.parse(resolvedRes.content[0]!.text);
       expect(resolved.status).toBe("approved");
@@ -202,9 +287,13 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const clearRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "clear", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "clear",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const cleared = JSON.parse(clearRes.content[0]!.text);
       expect(cleared.status).toBe("approved");
@@ -224,7 +313,7 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
         "import { secret } from '../core/secret.ts';",
         "import { missingThing } from './does-not-exist.ts';",
         "export const out = secret + missingThing;",
-      ].join("\n") + "\n"
+      ].join("\n") + "\n",
     );
 
     const db = new SeptumDatabase(":memory:");
@@ -233,33 +322,57 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "strict";
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: ["core"], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["core"],
+          archetypes: {},
+        },
       };
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
 
       // Default save refuses incomplete evidence
       const rejectedSaveRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "save", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "save",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const rejectedSave = JSON.parse(rejectedSaveRes.content[0]!.text);
       expect(["unknown", "rejected"]).toContain(rejectedSave.status);
       expect(rejectedSave.snapshot_saved).toBe(false);
-      expect(rejectedSave.next.some((h: string) => h.includes("force_baseline"))).toBe(true);
+      expect(
+        rejectedSave.next.some((h: string) => h.includes("force_baseline")),
+      ).toBe(true);
 
       // Forced save persists known violations with is_partial=true
       const forcedSaveRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "save", force_baseline: true, format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "save",
+          force_baseline: true,
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const forcedSave = JSON.parse(forcedSaveRes.content[0]!.text);
       expect(forcedSave.status).toBe("approved");
@@ -271,9 +384,13 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const partialDiffCleanRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const partialDiffClean = JSON.parse(partialDiffCleanRes.content[0]!.text);
       expect(partialDiffClean.status).toBe("approved");
@@ -282,15 +399,22 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       expect(partialDiffClean.baseline_violations_count).toBe(1);
 
       // Adding a new violation still rejects even under partial baseline
-      put("src/app/second.ts", "import { secret } from '../core/secret.ts';\nexport const s2 = secret;\n");
+      put(
+        "src/app/second.ts",
+        "import { secret } from '../core/secret.ts';\nexport const s2 = secret;\n",
+      );
       await pipeline.run(config, { verifyContent: true });
 
       const partialDiffFailRes = await handleBoundaryTool(
         evaluator,
         config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "diff", format: "json" }),
+        BoundaryToolSchema.parse({
+          scope: "all",
+          snapshot: "diff",
+          format: "json",
+        }),
         repo,
-        root
+        root,
       );
       const partialDiffFail = JSON.parse(partialDiffFailRes.content[0]!.text);
       expect(partialDiffFail.status).toBe("rejected");
@@ -305,7 +429,10 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
     const { root, put } = createTempWorkspace();
     put("package.json", '{"name":"cli-baseline-fixture"}\n');
     put("src/core/secret.ts", "export const secret = 1;\n");
-    put("src/app/a.ts", "import { secret } from '../core/secret.ts';\nexport const a = secret;\n");
+    put(
+      "src/app/a.ts",
+      "import { secret } from '../core/secret.ts';\nexport const a = secret;\n",
+    );
 
     const engine = createSeptumEngine({ workspacePath: root });
     try {
@@ -324,7 +451,10 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
         ingest_now: true,
       });
 
-      const engineSave = await engine.checkBoundary({ scope: "all", snapshot: "save" });
+      const engineSave = await engine.checkBoundary({
+        scope: "all",
+        snapshot: "save",
+      });
       expect(engineSave.snapshot_saved).toBe(true);
       expect(engineSave.baseline_violations_count).toBe(1);
     } finally {
@@ -340,7 +470,10 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
     expect(cleanJson.baseline_violations_count).toBe(1);
 
     // Add a new forbidden import
-    put("src/app/newLeak.ts", "import { secret } from '../core/secret.ts';\nexport const n = secret;\n");
+    put(
+      "src/app/newLeak.ts",
+      "import { secret } from '../core/secret.ts';\nexport const n = secret;\n",
+    );
 
     // Option A: warn mode (no --strict) exits 0 while reporting new violation
     const warnCli = runCliCheck(root, ["--baseline", "--json"]);
@@ -361,14 +494,26 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
     const { root, put } = createTempWorkspace();
     put("package.json", '{"name":"staged-domain-baseline"}\n');
     put("src/core/secret.ts", "export const secret = 1;\n");
-    put("src/app/existing.ts", "import { secret } from '../core/secret.ts';\nexport const e = secret;\n");
+    put(
+      "src/app/existing.ts",
+      "import { secret } from '../core/secret.ts';\nexport const e = secret;\n",
+    );
     put("src/billing/clean.ts", "export const b = 1;\n");
 
     execFileSync("git", ["init"], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "Test"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execFileSync("git", ["config", "user.name", "Test"], {
+      cwd: root,
+      stdio: "ignore",
+    });
     execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], {
+      cwd: root,
+      stdio: "ignore",
+    });
 
     const db = new SeptumDatabase(join(root, ".septum/septum.db"));
     try {
@@ -376,60 +521,123 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
       const config = ConfigLoader.getDefaultConfig();
       config.settings.enforcement = "strict";
       config.domains = {
-        core: { root: "src/core", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        app: { root: "src/app", allowed_dependencies: [], forbidden_dependencies: ["core"], archetypes: {} },
-        billing: { root: "src/billing", allowed_dependencies: [], forbidden_dependencies: ["core"], archetypes: {} },
+        core: {
+          root: "src/core",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        app: {
+          root: "src/app",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["core"],
+          archetypes: {},
+        },
+        billing: {
+          root: "src/billing",
+          allowed_dependencies: [],
+          forbidden_dependencies: ["core"],
+          archetypes: {},
+        },
       };
       await new IngestionPipeline(repo, root).run(config);
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
 
       // Save domain-scoped baseline for 'app' and workspace-wide baseline
-      const domainSave = JSON.parse((await handleBoundaryTool(
-        evaluator,
-        config,
-        BoundaryToolSchema.parse({ scope: "domain", domain: "app", snapshot: "save", format: "json" }),
-        repo,
-        root
-      )).content[0]!.text);
+      const domainSave = JSON.parse(
+        (
+          await handleBoundaryTool(
+            evaluator,
+            config,
+            BoundaryToolSchema.parse({
+              scope: "domain",
+              domain: "app",
+              snapshot: "save",
+              format: "json",
+            }),
+            repo,
+            root,
+          )
+        ).content[0]!.text,
+      );
       expect(domainSave.snapshot_key).toBe("domain:app");
       expect(domainSave.baseline_violations_count).toBe(1);
 
-      const allSave = JSON.parse((await handleBoundaryTool(
-        evaluator,
-        config,
-        BoundaryToolSchema.parse({ scope: "all", snapshot: "save", format: "json" }),
-        repo,
-        root
-      )).content[0]!.text);
+      const allSave = JSON.parse(
+        (
+          await handleBoundaryTool(
+            evaluator,
+            config,
+            BoundaryToolSchema.parse({
+              scope: "all",
+              snapshot: "save",
+              format: "json",
+            }),
+            repo,
+            root,
+          )
+        ).content[0]!.text,
+      );
       expect(allSave.snapshot_key).toBe("all");
 
       // Stage an edit to src/app/existing.ts (touching lines only, violation is still baseline)
-      put("src/app/existing.ts", "// comment\nimport { secret } from '../core/secret.ts';\nexport const e = secret;\n");
-      execFileSync("git", ["add", "src/app/existing.ts"], { cwd: root, stdio: "ignore" });
+      put(
+        "src/app/existing.ts",
+        "// comment\nimport { secret } from '../core/secret.ts';\nexport const e = secret;\n",
+      );
+      execFileSync("git", ["add", "src/app/existing.ts"], {
+        cwd: root,
+        stdio: "ignore",
+      });
 
-      const stagedClean = JSON.parse((await handleBoundaryTool(
-        evaluator,
-        config,
-        BoundaryToolSchema.parse({ scope: "staged", snapshot: "diff", format: "json" }),
-        repo,
-        root
-      )).content[0]!.text);
+      const stagedClean = JSON.parse(
+        (
+          await handleBoundaryTool(
+            evaluator,
+            config,
+            BoundaryToolSchema.parse({
+              scope: "staged",
+              snapshot: "diff",
+              format: "json",
+            }),
+            repo,
+            root,
+          )
+        ).content[0]!.text,
+      );
       expect(stagedClean.status).toBe("approved");
       expect(stagedClean.new_violations_count).toBe(0);
       expect(stagedClean.baseline_violations_count).toBe(1);
       expect(stagedClean.resolved_violations).toBeUndefined();
 
       // Now stage a new violation in src/billing/clean.ts -> rejected in staged diff
-      put("src/billing/clean.ts", "import { secret } from '../core/secret.ts';\nexport const b = secret;\n");
-      execFileSync("git", ["add", "src/billing/clean.ts"], { cwd: root, stdio: "ignore" });
+      put(
+        "src/billing/clean.ts",
+        "import { secret } from '../core/secret.ts';\nexport const b = secret;\n",
+      );
+      execFileSync("git", ["add", "src/billing/clean.ts"], {
+        cwd: root,
+        stdio: "ignore",
+      });
 
-      const stagedFail = JSON.parse((await handleBoundaryTool(
-        evaluator,
-        config,
-        BoundaryToolSchema.parse({ scope: "staged", snapshot: "diff", format: "json" }),
-        repo,
-        root
-      )).content[0]!.text);
+      const stagedFail = JSON.parse(
+        (
+          await handleBoundaryTool(
+            evaluator,
+            config,
+            BoundaryToolSchema.parse({
+              scope: "staged",
+              snapshot: "diff",
+              format: "json",
+            }),
+            repo,
+            root,
+          )
+        ).content[0]!.text,
+      );
       expect(stagedFail.status).toBe("rejected");
       expect(stagedFail.new_violations_count).toBe(1);
       expect(stagedFail.violations[0].file).toBe("src/billing/clean.ts");

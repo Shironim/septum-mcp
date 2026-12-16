@@ -18,14 +18,16 @@ export * as helpers from "./helpers";
 
       const utilsDep = ast.dependencies.find((d) => d.target === "./utils");
       expect(utilsDep).toBeDefined();
-      expect(utilsDep?.statement).toContain("export { foo as bar, baz } from \"./utils\"");
+      expect(utilsDep?.statement).toContain(
+        'export { foo as bar, baz } from "./utils"',
+      );
       expect(utilsDep?.imported_symbols).toContain("foo");
       expect(utilsDep?.imported_symbols).toContain("bar");
       expect(utilsDep?.imported_symbols).toContain("baz");
 
       const allDep = ast.dependencies.find((d) => d.target === "./all");
       expect(allDep).toBeDefined();
-      expect(allDep?.statement).toContain("export * from \"./all\"");
+      expect(allDep?.statement).toContain('export * from "./all"');
 
       const helpersDep = ast.dependencies.find((d) => d.target === "./helpers");
       expect(helpersDep).toBeDefined();
@@ -123,27 +125,37 @@ export class OrderService {
       expect(repoSym?.kind).toBe("property");
       expect(repoSym?.visibility).toBe("private");
 
-      const loggerSym = ast.symbols.find((s) => s.name === "OrderService::logger");
+      const loggerSym = ast.symbols.find(
+        (s) => s.name === "OrderService::logger",
+      );
       expect(loggerSym).toBeDefined();
       expect(loggerSym?.kind).toBe("property");
       expect(loggerSym?.visibility).toBe("protected");
 
-      const eventBusSym = ast.symbols.find((s) => s.name === "OrderService::eventBus");
+      const eventBusSym = ast.symbols.find(
+        (s) => s.name === "OrderService::eventBus",
+      );
       expect(eventBusSym).toBeDefined();
       expect(eventBusSym?.kind).toBe("property");
       expect(eventBusSym?.visibility).toBe("public");
 
       // Unpromoted param should NOT be extracted as class property
-      const unpromotedSym = ast.symbols.find((s) => s.name === "OrderService::unpromotedParam");
+      const unpromotedSym = ast.symbols.find(
+        (s) => s.name === "OrderService::unpromotedParam",
+      );
       expect(unpromotedSym).toBeUndefined();
 
       // #internalId private identifier
-      const hashIdSym = ast.symbols.find((s) => s.name === "OrderService::#internalId");
+      const hashIdSym = ast.symbols.find(
+        (s) => s.name === "OrderService::#internalId",
+      );
       expect(hashIdSym).toBeDefined();
       expect(hashIdSym?.visibility).toBe("private");
 
       // #computeInternalHash private method
-      const hashMethodSym = ast.symbols.find((s) => s.name === "OrderService::#computeInternalHash");
+      const hashMethodSym = ast.symbols.find(
+        (s) => s.name === "OrderService::#computeInternalHash",
+      );
       expect(hashMethodSym).toBeDefined();
       expect(hashMethodSym?.kind).toBe("method");
       expect(hashMethodSym?.visibility).toBe("private");
@@ -169,11 +181,14 @@ const { activeUser, permissions } = UserService.getCurrent();
 `;
       const ast = await frontend.extract("UserView.vue", vueSfc);
       expect(ast.dependencies.some((d) => d.target === "vue")).toBe(true);
-      expect(ast.dependencies.some((d) => d.target === "@/services/user")).toBe(true);
-      expect(ast.dependencies.some((d) => d.target === "./formatter")).toBe(true);
+      expect(ast.dependencies.some((d) => d.target === "@/services/user")).toBe(
+        true,
+      );
+      expect(ast.dependencies.some((d) => d.target === "./formatter")).toBe(
+        true,
+      );
       expect(ast.symbols.some((s) => s.name === "title")).toBe(true);
       expect(ast.symbols.some((s) => s.name === "activeUser")).toBe(true);
     });
   });
 });
-

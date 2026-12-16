@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { FastApiSemanticExtractor } from "../../src/core/parser/extractors/fastapi-semantic.ts";
-import { DjangoSemanticExtractor } from "../../src/core/parser/extractors/django-semantic.ts";
+import { FastApiSemanticExtractor } from "../../src/core/slice/fastapi-semantic.ts";
+import { DjangoSemanticExtractor } from "../../src/core/slice/django-semantic.ts";
 
 function createTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), `septum-test-${prefix}-`));
@@ -17,7 +17,10 @@ describe("Python Semantic Slice Extractors (FastAPI & Django)", () => {
 
       try {
         // Mock requirements.txt
-        fs.writeFileSync(path.join(tempDir, "requirements.txt"), "fastapi==0.110.0\nuvicorn\npydantic\n");
+        fs.writeFileSync(
+          path.join(tempDir, "requirements.txt"),
+          "fastapi==0.110.0\nuvicorn\npydantic\n",
+        );
         expect(extractor.canHandle(tempDir)).toBe(true);
 
         // Mock routes file: app/routers/orders.py
@@ -59,11 +62,37 @@ async def get_order_by_id(order_id: str):
         expect(postSlice?.action_name).toBe("create_order");
 
         const postChain = JSON.parse(postSlice!.execution_chain_json);
-        expect(postChain.some((c: any) => c.stage === "ingress" && c.symbol.includes("POST /orders/"))).toBe(true);
-        expect(postChain.some((c: any) => c.stage === "guard" && c.symbol === "get_current_user")).toBe(true);
-        expect(postChain.some((c: any) => c.stage === "validation" && c.symbol === "CreateOrderSchema")).toBe(true);
-        expect(postChain.some((c: any) => c.stage === "controller" && c.symbol.includes("orders::create_order"))).toBe(true);
-        expect(postChain.some((c: any) => c.stage === "service" && c.symbol.includes("OrderService::process_payment"))).toBe(true);
+        expect(
+          postChain.some(
+            (c: any) =>
+              c.stage === "ingress" && c.symbol.includes("POST /orders/"),
+          ),
+        ).toBe(true);
+        expect(
+          postChain.some(
+            (c: any) => c.stage === "guard" && c.symbol === "get_current_user",
+          ),
+        ).toBe(true);
+        expect(
+          postChain.some(
+            (c: any) =>
+              c.stage === "validation" && c.symbol === "CreateOrderSchema",
+          ),
+        ).toBe(true);
+        expect(
+          postChain.some(
+            (c: any) =>
+              c.stage === "controller" &&
+              c.symbol.includes("orders::create_order"),
+          ),
+        ).toBe(true);
+        expect(
+          postChain.some(
+            (c: any) =>
+              c.stage === "service" &&
+              c.symbol.includes("OrderService::process_payment"),
+          ),
+        ).toBe(true);
 
         // GET /orders/{order_id}
         const getSlice = slices.find((s) => s.http_method === "GET");
@@ -81,7 +110,10 @@ async def get_order_by_id(order_id: str):
 
       beforeAll(() => {
         tempDir = createTempDir("fastapi-l5");
-        fs.writeFileSync(path.join(tempDir, "requirements.txt"), "fastapi\nsqlalchemy\n");
+        fs.writeFileSync(
+          path.join(tempDir, "requirements.txt"),
+          "fastapi\nsqlalchemy\n",
+        );
 
         const routersDir = path.join(tempDir, "app", "routers");
         const servicesDir = path.join(tempDir, "app", "services");
@@ -96,7 +128,7 @@ async def get_order_by_id(order_id: str):
           `
 class Order:
     __tablename__ = "orders"
-          `.trim()
+          `.trim(),
         );
 
         // 2. Service
@@ -111,7 +143,7 @@ class OrderService:
         order = Order(total=payload.total)
         db.add(order)
         return order
-          `.trim()
+          `.trim(),
         );
 
         // 3. Router
@@ -126,7 +158,7 @@ router = APIRouter(prefix="/orders")
 @router.post("/")
 def place_order(payload: dict):
     return OrderService.create_order(None, payload)
-          `.trim()
+          `.trim(),
         );
       });
 
@@ -162,7 +194,10 @@ def place_order(payload: dict):
 
       try {
         // Mock manage.py
-        fs.writeFileSync(path.join(tempDir, "manage.py"), "#!/usr/bin/env python\n");
+        fs.writeFileSync(
+          path.join(tempDir, "manage.py"),
+          "#!/usr/bin/env python\n",
+        );
         expect(extractor.canHandle(tempDir)).toBe(true);
 
         // Mock views.py
@@ -208,19 +243,37 @@ urlpatterns = [
         expect(slices.length).toBeGreaterThanOrEqual(6);
 
         // Check DRF ViewSet slices
-        const listSlice = slices.find((s) => s.http_method === "GET" && s.action_name === "list");
+        const listSlice = slices.find(
+          (s) => s.http_method === "GET" && s.action_name === "list",
+        );
         expect(listSlice).toBeDefined();
         expect(listSlice?.route_uri).toBe("/orders");
 
-        const createSlice = slices.find((s) => s.http_method === "POST" && s.action_name === "create");
+        const createSlice = slices.find(
+          (s) => s.http_method === "POST" && s.action_name === "create",
+        );
         expect(createSlice).toBeDefined();
         expect(createSlice?.route_uri).toBe("/orders");
 
         const createChain = JSON.parse(createSlice!.execution_chain_json);
         expect(createChain.some((c: any) => c.stage === "ingress")).toBe(true);
-        expect(createChain.some((c: any) => c.stage === "validation" && c.symbol === "OrderSerializer")).toBe(true);
-        expect(createChain.some((c: any) => c.stage === "controller" && c.symbol === "OrderViewSet::create")).toBe(true);
-        expect(createChain.some((c: any) => c.stage === "model" && c.symbol === "Order")).toBe(true);
+        expect(
+          createChain.some(
+            (c: any) =>
+              c.stage === "validation" && c.symbol === "OrderSerializer",
+          ),
+        ).toBe(true);
+        expect(
+          createChain.some(
+            (c: any) =>
+              c.stage === "controller" && c.symbol === "OrderViewSet::create",
+          ),
+        ).toBe(true);
+        expect(
+          createChain.some(
+            (c: any) => c.stage === "model" && c.symbol === "Order",
+          ),
+        ).toBe(true);
 
         // Check APIView CBV post slice
         const checkoutSlice = slices.find((s) => s.route_name === "checkout");
@@ -237,7 +290,10 @@ urlpatterns = [
       const extractor = new DjangoSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "manage.py"), "#!/usr/bin/env python\n");
+        fs.writeFileSync(
+          path.join(tempDir, "manage.py"),
+          "#!/usr/bin/env python\n",
+        );
 
         // App orders: orders/views.py and orders/urls.py
         const ordersDir = path.join(tempDir, "orders");
@@ -285,7 +341,9 @@ urlpatterns = [
         expect(slices.length).toBeGreaterThanOrEqual(3);
 
         // Verify prefixes composed: /api/v1/orders and /api/v1/status
-        const listSlice = slices.find((s) => s.http_method === "GET" && s.action_name === "list");
+        const listSlice = slices.find(
+          (s) => s.http_method === "GET" && s.action_name === "list",
+        );
         expect(listSlice).toBeDefined();
         expect(listSlice?.route_uri).toBe("/api/v1/orders");
 
@@ -305,7 +363,10 @@ urlpatterns = [
       const extractor = new FastApiSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "requirements.txt"), "fastapi==0.115.0\n");
+        fs.writeFileSync(
+          path.join(tempDir, "requirements.txt"),
+          "fastapi==0.115.0\n",
+        );
 
         // 1. app/routers/orders.py: defines router with sub-routes
         const routersDir = path.join(tempDir, "app", "routers");
@@ -361,18 +422,44 @@ app.include_router(api_router, prefix="/api")
         expect(slices.length).toBeGreaterThanOrEqual(2);
 
         // Verify composed prefix: /api + /v1 + /orders + / = /api/v1/orders/
-        const postSlice = slices.find((s) => s.http_method === "POST" && s.action_name === "create_order");
+        const postSlice = slices.find(
+          (s) => s.http_method === "POST" && s.action_name === "create_order",
+        );
         expect(postSlice).toBeDefined();
         expect(postSlice?.route_uri).toBe("/api/v1/orders/");
 
         const chain = JSON.parse(postSlice!.execution_chain_json);
-        expect(chain.some((c: any) => c.stage === "ingress" && c.symbol === "POST /api/v1/orders/")).toBe(true);
-        expect(chain.some((c: any) => c.stage === "guard" && c.symbol === "auth_guard")).toBe(true);
-        expect(chain.some((c: any) => c.stage === "validation" && c.symbol === "OrderCreate")).toBe(true);
-        expect(chain.some((c: any) => c.stage === "dependency" && c.symbol === "db_session")).toBe(true);
-        expect(chain.some((c: any) => c.stage === "response_schema" && c.symbol === "OrderOut")).toBe(true);
+        expect(
+          chain.some(
+            (c: any) =>
+              c.stage === "ingress" && c.symbol === "POST /api/v1/orders/",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "guard" && c.symbol === "auth_guard",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "validation" && c.symbol === "OrderCreate",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "dependency" && c.symbol === "db_session",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some(
+            (c: any) =>
+              c.stage === "response_schema" && c.symbol === "OrderOut",
+          ),
+        ).toBe(true);
 
-        const getSlice = slices.find((s) => s.http_method === "GET" && s.action_name === "get_order");
+        const getSlice = slices.find(
+          (s) => s.http_method === "GET" && s.action_name === "get_order",
+        );
         expect(getSlice).toBeDefined();
         expect(getSlice?.route_uri).toBe("/api/v1/orders/{order_id}");
       } finally {
@@ -385,7 +472,10 @@ app.include_router(api_router, prefix="/api")
       const extractor = new FastApiSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "requirements.txt"), "fastapi==0.115.0\n");
+        fs.writeFileSync(
+          path.join(tempDir, "requirements.txt"),
+          "fastapi==0.115.0\n",
+        );
 
         // 1. app/routers/users.py: defines router with router-level dependency and union schema
         const routersDir = path.join(tempDir, "app", "routers");
@@ -427,11 +517,23 @@ app.include_router(user_router, prefix="/api")
 
         const chain = JSON.parse(slice.execution_chain_json);
         // Router-level dependency 'jwt_auth' must be captured
-        expect(chain.some((c: any) => c.stage === "guard" && c.symbol === "jwt_auth")).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "guard" && c.symbol === "jwt_auth",
+          ),
+        ).toBe(true);
         // Decorator-level dependency 'rate_limiter' must be captured
-        expect(chain.some((c: any) => c.stage === "dependency" && c.symbol === "rate_limiter")).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "dependency" && c.symbol === "rate_limiter",
+          ),
+        ).toBe(true);
         // Python 3.10+ union type 'UserCreate | None' cleanly extracted as 'UserCreate'
-        expect(chain.some((c: any) => c.stage === "validation" && c.symbol === "UserCreate")).toBe(true);
+        expect(
+          chain.some(
+            (c: any) => c.stage === "validation" && c.symbol === "UserCreate",
+          ),
+        ).toBe(true);
       } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
@@ -442,7 +544,10 @@ app.include_router(user_router, prefix="/api")
       const extractor = new FastApiSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "requirements.txt"), "fastapi==0.115.0\n");
+        fs.writeFileSync(
+          path.join(tempDir, "requirements.txt"),
+          "fastapi==0.115.0\n",
+        );
 
         // Circular includes: a.py includes b.py, and b.py includes a.py
         const aCode = `
@@ -486,7 +591,10 @@ def b_world():
       const extractor = new DjangoSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "manage.py"), "#!/usr/bin/env python\n");
+        fs.writeFileSync(
+          path.join(tempDir, "manage.py"),
+          "#!/usr/bin/env python\n",
+        );
 
         const viewsDir = path.join(tempDir, "shop");
         fs.mkdirSync(viewsDir, { recursive: true });
@@ -535,7 +643,9 @@ urlpatterns = [
         expect(buySlice?.http_method).toBe("POST");
         expect(buySlice?.route_uri).toBe("/products/{id}/buy");
         const buyChain = JSON.parse(buySlice!.execution_chain_json);
-        expect(buyChain.find((c: any) => c.stage === "controller").description).toBe("DRF ViewSet Custom Action");
+        expect(
+          buyChain.find((c: any) => c.stage === "controller").description,
+        ).toBe("DRF ViewSet Custom Action");
 
         // 2. Verify custom detail=False action: GET /products/popular
         const popSlice = slices.find((s) => s.action_name === "popular");
@@ -562,7 +672,10 @@ urlpatterns = [
       const extractor = new DjangoSemanticExtractor();
 
       try {
-        fs.writeFileSync(path.join(tempDir, "manage.py"), "#!/usr/bin/env python\n");
+        fs.writeFileSync(
+          path.join(tempDir, "manage.py"),
+          "#!/usr/bin/env python\n",
+        );
 
         // urls.py with non-existent or 3rd party views
         const urlsCode = `

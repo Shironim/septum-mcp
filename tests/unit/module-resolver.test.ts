@@ -42,7 +42,7 @@ describe("ModuleResolver", () => {
     it("should resolve source domain from relative path", () => {
       const domain = resolver.resolveSourceDomain(
         "src/domains/billing/services/PaymentService.ts",
-        mockConfig
+        mockConfig,
       );
       expect(domain).toBe("billing");
     });
@@ -50,7 +50,7 @@ describe("ModuleResolver", () => {
     it("should resolve source domain from path with leading dot-slash", () => {
       const domain = resolver.resolveSourceDomain(
         "./src/domains/orders/controllers/OrderController.ts",
-        mockConfig
+        mockConfig,
       );
       expect(domain).toBe("orders");
     });
@@ -58,7 +58,7 @@ describe("ModuleResolver", () => {
     it("should return null for files outside any declared domain", () => {
       const domain = resolver.resolveSourceDomain(
         "src/shared/utils/formatters.ts",
-        mockConfig
+        mockConfig,
       );
       expect(domain).toBeNull();
     });
@@ -69,7 +69,7 @@ describe("ModuleResolver", () => {
       const target = resolver.resolveTargetDomain(
         "../billing/services/InvoiceService",
         "src/domains/orders/OrderProcessor.ts",
-        mockConfig
+        mockConfig,
       );
       expect(target).toBe("billing");
     });
@@ -78,7 +78,7 @@ describe("ModuleResolver", () => {
       const target = resolver.resolveTargetDomain(
         "./services/InvoiceService",
         "src/domains/billing/BillingController.ts",
-        mockConfig
+        mockConfig,
       );
       expect(target).toBe("billing");
     });
@@ -87,7 +87,7 @@ describe("ModuleResolver", () => {
       const target = resolver.resolveTargetDomain(
         "src/domains/identity/User",
         undefined,
-        mockConfig
+        mockConfig,
       );
       expect(target).toBe("identity");
     });

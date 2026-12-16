@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
@@ -7,7 +13,10 @@ import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { ConfigLoader } from "../../src/core/config/loader.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
 import { SerialWorkQueue } from "../../src/core/resources/work-queue.ts";
-import { WatchBudget, WorkspaceWatcher } from "../../src/mcp/workspace-watcher.ts";
+import {
+  WatchBudget,
+  WorkspaceWatcher,
+} from "../../src/mcp/workspace-watcher.ts";
 
 describe("audit bugfix regressions", () => {
   it("rebindFilesToDomain escapes SQLite LIKE wildcards (_ and %)", () => {
@@ -21,25 +30,77 @@ describe("audit bugfix regressions", () => {
         archetypes: {},
       });
       const defaultDomainId = repo.upsertDomain("default", makeDomain("src"));
-      const targetDomainId = repo.upsertDomain("user_service", makeDomain("src/user_service"));
-      const percentDomainId = repo.upsertDomain("percent_util", makeDomain("src/100%_util"));
+      const targetDomainId = repo.upsertDomain(
+        "user_service",
+        makeDomain("src/user_service"),
+      );
+      const percentDomainId = repo.upsertDomain(
+        "percent_util",
+        makeDomain("src/100%_util"),
+      );
 
-      repo.upsertFile(defaultDomainId, "src/user_service/index.ts", "unknown", "h1", 10);
-      repo.upsertFile(defaultDomainId, "src/user-service/index.ts", "unknown", "h2", 10);
-      repo.upsertFile(defaultDomainId, "src/userXservice/index.ts", "unknown", "h3", 10);
-      repo.upsertFile(defaultDomainId, "src/100%_util/a.ts", "unknown", "h4", 10);
-      repo.upsertFile(defaultDomainId, "src/10000_util/a.ts", "unknown", "h5", 10);
+      repo.upsertFile(
+        defaultDomainId,
+        "src/user_service/index.ts",
+        "unknown",
+        "h1",
+        10,
+      );
+      repo.upsertFile(
+        defaultDomainId,
+        "src/user-service/index.ts",
+        "unknown",
+        "h2",
+        10,
+      );
+      repo.upsertFile(
+        defaultDomainId,
+        "src/userXservice/index.ts",
+        "unknown",
+        "h3",
+        10,
+      );
+      repo.upsertFile(
+        defaultDomainId,
+        "src/100%_util/a.ts",
+        "unknown",
+        "h4",
+        10,
+      );
+      repo.upsertFile(
+        defaultDomainId,
+        "src/10000_util/a.ts",
+        "unknown",
+        "h5",
+        10,
+      );
 
-      const updatedUnderscore = repo.rebindFilesToDomain("src/user_service", targetDomainId);
+      const updatedUnderscore = repo.rebindFilesToDomain(
+        "src/user_service",
+        targetDomainId,
+      );
       expect(updatedUnderscore).toBe(1);
-      expect(repo.getFileByPath("src/user_service/index.ts")?.domain_id).toBe(targetDomainId);
-      expect(repo.getFileByPath("src/user-service/index.ts")?.domain_id).toBe(defaultDomainId);
-      expect(repo.getFileByPath("src/userXservice/index.ts")?.domain_id).toBe(defaultDomainId);
+      expect(repo.getFileByPath("src/user_service/index.ts")?.domain_id).toBe(
+        targetDomainId,
+      );
+      expect(repo.getFileByPath("src/user-service/index.ts")?.domain_id).toBe(
+        defaultDomainId,
+      );
+      expect(repo.getFileByPath("src/userXservice/index.ts")?.domain_id).toBe(
+        defaultDomainId,
+      );
 
-      const updatedPercent = repo.rebindFilesToDomain("src/100%_util", percentDomainId);
+      const updatedPercent = repo.rebindFilesToDomain(
+        "src/100%_util",
+        percentDomainId,
+      );
       expect(updatedPercent).toBe(1);
-      expect(repo.getFileByPath("src/100%_util/a.ts")?.domain_id).toBe(percentDomainId);
-      expect(repo.getFileByPath("src/10000_util/a.ts")?.domain_id).toBe(defaultDomainId);
+      expect(repo.getFileByPath("src/100%_util/a.ts")?.domain_id).toBe(
+        percentDomainId,
+      );
+      expect(repo.getFileByPath("src/10000_util/a.ts")?.domain_id).toBe(
+        defaultDomainId,
+      );
     } finally {
       db.close();
     }
@@ -54,17 +115,33 @@ describe("audit bugfix regressions", () => {
     const repo = new SeptumRepository(db.raw);
     const pipeline = new IngestionPipeline(repo, root);
     const config = ConfigLoader.getDefaultConfig();
-    config.domains = { src: { root: "src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } };
+    config.domains = {
+      src: {
+        root: "src",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+    };
     const budget = new WatchBudget(2048);
     const ready = pipeline.run(config).then(() => {});
     const queue = new SerialWorkQueue();
 
     // Make subdirectory unreadable (EACCES on non-root) and verify registerDirectories does not degrade to polling.
-    const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
+    const isRoot =
+      typeof process.getuid === "function" && process.getuid() === 0;
     if (!isRoot) {
       chmodSync(lockedDir, 0o000);
     }
-    const watcher = new WorkspaceWatcher(root, repo, pipeline, ready, queue, budget, () => config);
+    const watcher = new WorkspaceWatcher(
+      root,
+      repo,
+      pipeline,
+      ready,
+      queue,
+      budget,
+      () => config,
+    );
     try {
       expect(watcher.mode).toBe("native");
       // Remove the root's child dir and trigger a re-registration via flush(true)
@@ -76,7 +153,11 @@ describe("audit bugfix regressions", () => {
       expect(watcher.mode).toBe("native");
     } finally {
       if (!isRoot) {
-        try { chmodSync(lockedDir, 0o755); } catch { /* already removed */ }
+        try {
+          chmodSync(lockedDir, 0o755);
+        } catch {
+          /* already removed */
+        }
       }
       await watcher.close();
       db.close();
@@ -92,15 +173,26 @@ describe("audit bugfix regressions", () => {
     const repo = new SeptumRepository(db.raw);
     const pipeline = new IngestionPipeline(repo, root);
     const config = ConfigLoader.getDefaultConfig();
-    config.domains = { src: { root: "src", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } };
+    config.domains = {
+      src: {
+        root: "src",
+        allowed_dependencies: [],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
+    };
     const budget = new WatchBudget(2048);
     const ready = Promise.resolve();
     const queue = new SerialWorkQueue();
 
     let releaseRun!: () => void;
     let runStarted!: () => void;
-    const runStartedPromise = new Promise<void>((res) => { runStarted = res; });
-    const gate = new Promise<void>((res) => { releaseRun = res; });
+    const runStartedPromise = new Promise<void>((res) => {
+      runStarted = res;
+    });
+    const gate = new Promise<void>((res) => {
+      releaseRun = res;
+    });
     const origRun = pipeline.run.bind(pipeline);
     let callCount = 0;
     pipeline.run = async (...args) => {
@@ -112,7 +204,16 @@ describe("audit bugfix regressions", () => {
       return origRun(...args);
     };
 
-    const watcher = new WorkspaceWatcher(root, repo, pipeline, ready, queue, budget, () => config, false);
+    const watcher = new WorkspaceWatcher(
+      root,
+      repo,
+      pipeline,
+      ready,
+      queue,
+      budget,
+      () => config,
+      false,
+    );
     try {
       const controllerA = new AbortController();
       const controllerB = new AbortController();

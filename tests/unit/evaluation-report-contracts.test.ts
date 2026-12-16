@@ -1,9 +1,18 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { formatSourceContextAsText, formatDeepContextAsText } from "../../src/mcp/formatters/compact-text.ts";
+import {
+  formatSourceContextAsText,
+  formatDeepContextAsText,
+} from "../../src/mcp/formatters/compact-text.ts";
 import { detectArchetype } from "../../src/core/parser/extractors/base.ts";
 import { ConfigLoader } from "../../src/core/config/loader.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
@@ -51,8 +60,12 @@ describe("Evaluation Report Remediation Suite", () => {
       expect(detectArchetype("saleor/order/models.py", {})).toBe("model");
       expect(detectArchetype("saleor/product/models.py", {})).toBe("model");
       expect(detectArchetype("saleor/order/model.py", {})).toBe("model");
-      expect(detectArchetype("saleor/asgi/cors_handler.py", {})).toBe("middleware");
-      expect(detectArchetype("saleor/asgi/asgi_handler.py", {})).toBe("middleware");
+      expect(detectArchetype("saleor/asgi/cors_handler.py", {})).toBe(
+        "middleware",
+      );
+      expect(detectArchetype("saleor/asgi/asgi_handler.py", {})).toBe(
+        "middleware",
+      );
       expect(detectArchetype("saleor/graphql/views.py", {})).toBe("controller");
     });
   });
@@ -65,7 +78,9 @@ describe("Evaluation Report Remediation Suite", () => {
       try {
         execFileSync("git", ["init", "-q"], { cwd: root });
         execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
-        execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: root });
+        execFileSync("git", ["config", "user.email", "test@test.com"], {
+          cwd: root,
+        });
 
         // Add a regular source file
         writeFileSync(join(root, "main.ts"), "export const x = 1;\n");
@@ -73,12 +88,24 @@ describe("Evaluation Report Remediation Suite", () => {
         writeFileSync(join(root, "README.md"), "# Hello\n");
         symlinkSync("README.md", join(root, "CLAUDE.md"));
 
-        execFileSync("git", ["add", "main.ts", "README.md", "CLAUDE.md"], { cwd: root });
+        execFileSync("git", ["add", "main.ts", "README.md", "CLAUDE.md"], {
+          cwd: root,
+        });
 
         const config = ConfigLoader.getDefaultConfig();
-        config.domains = { root: { root: ".", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } };
+        config.domains = {
+          root: {
+            root: ".",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+        };
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
         const result = await auditStagedFiles(evaluator, config, root, repo);
 
         expect(result.files).toContain("main.ts");
@@ -94,7 +121,14 @@ describe("Evaluation Report Remediation Suite", () => {
       const db = new SeptumDatabase(":memory:");
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
-      config.domains = { root: { root: ".", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } };
+      config.domains = {
+        root: {
+          root: ".",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+      };
 
       const put = (p: string, s: string) => {
         mkdirSync(dirname(join(root, p)), { recursive: true });
@@ -108,11 +142,16 @@ describe("Evaluation Report Remediation Suite", () => {
         await new IngestionPipeline(repo, root).run(config);
 
         // Register domain 'order_test' with root 'saleor/order' (ingest_now: false)
-        await registerDomainPolicy(repo, config, {
-          domain: "order_test",
-          root: "saleor/order",
-          ingest_now: false,
-        }, root);
+        await registerDomainPolicy(
+          repo,
+          config,
+          {
+            domain: "order_test",
+            root: "saleor/order",
+            ingest_now: false,
+          },
+          root,
+        );
 
         const nav = buildNavigation(repo, { domain: "order_test" }, root);
         expect(nav.status).toBe("success");
@@ -131,7 +170,14 @@ describe("Evaluation Report Remediation Suite", () => {
       const db = new SeptumDatabase(":memory:");
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
-      config.domains = { saleor: { root: "saleor", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} } };
+      config.domains = {
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+      };
 
       const put = (p: string, s: string) => {
         mkdirSync(dirname(join(root, p)), { recursive: true });
@@ -151,23 +197,32 @@ class GraphQLView:
     def execute_graphql_request(self, request):
         params = self.get_graphql_params(request)
         return params
-`
+`,
         );
 
         await new IngestionPipeline(repo, root).run(config);
 
         // Test deep context on GraphQLView::execute_graphql_request
-        const res = await retrieveContext(repo, config, {
-          symbol: "GraphQLView::execute_graphql_request",
-          file_path: "saleor/graphql/views.py",
-        }, root);
+        const res = await retrieveContext(
+          repo,
+          config,
+          {
+            symbol: "GraphQLView::execute_graphql_request",
+            file_path: "saleor/graphql/views.py",
+          },
+          root,
+        );
 
         const text = res.content[0]!.text;
         const parsed = JSON.parse(text);
 
         expect(parsed.status).toBe("success");
         expect(parsed.policy).toBe("referenced-universal-declarations/v1");
-        expect(parsed.items.some((i: any) => i.name === "GraphQLView::execute_graphql_request")).toBe(true);
+        expect(
+          parsed.items.some(
+            (i: any) => i.name === "GraphQLView::execute_graphql_request",
+          ),
+        ).toBe(true);
 
         // Formatted as text should include Python code fence
         const formatted = formatDeepContextAsText(parsed);
@@ -186,7 +241,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        core: { root: "core", allowed_dependencies: ["core"], forbidden_dependencies: [], archetypes: {} },
+        core: {
+          root: "core",
+          allowed_dependencies: ["core"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -201,13 +261,16 @@ class GraphQLView:
 
         await new IngestionPipeline(repo, root).run(config);
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
         // Proposed import to a non-cyclical new file
         // Propose import './b.ts' which keeps the existing cycle between a and b
         const violations = evaluator.evaluate("core/a.ts", ["./b.ts"], config);
 
         // The pre-existing cycle between a and b should be marked pre_existing: true
-        const preExisting = violations.filter(v => v.pre_existing);
+        const preExisting = violations.filter((v) => v.pre_existing);
         expect(preExisting.length).toBeGreaterThan(0);
         expect(preExisting[0]!.rule).toBe("circular_dependency");
         expect(preExisting[0]!.pre_existing).toBe(true);
@@ -225,7 +288,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -234,7 +302,11 @@ class GraphQLView:
       };
 
       try {
-        expect(isResolutionInput("saleor/plugins/avatax/tests/cassettes/test_avatax.yaml")).toBe(false);
+        expect(
+          isResolutionInput(
+            "saleor/plugins/avatax/tests/cassettes/test_avatax.yaml",
+          ),
+        ).toBe(false);
         expect(isResolutionInput(".agents/hooks.json")).toBe(false);
         expect(isResolutionInput(".agents/mcp.json")).toBe(false);
         expect(isResolutionInput(".verity/config.json")).toBe(false);
@@ -243,27 +315,45 @@ class GraphQLView:
         expect(isResolutionInput("nuxt.config.ts")).toBe(true);
 
         execFileSync("git", ["init", "-q"], { cwd: root });
-        execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+        execFileSync("git", ["config", "user.email", "test@example.com"], {
+          cwd: root,
+        });
         execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
 
         put("saleor/app.py", "def run():\n    return 1\n");
         // >2MB YAML cassette in git tree (matches real Saleor failure mode)
-        put("saleor/tests/cassettes/big.yaml", "body: " + "x".repeat(2_300_000) + "\n");
+        put(
+          "saleor/tests/cassettes/big.yaml",
+          "body: " + "x".repeat(2_300_000) + "\n",
+        );
         execFileSync("git", ["add", "."], { cwd: root });
         execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: root });
 
         await new IngestionPipeline(repo, root).run(config);
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
 
         // 1. Empty staged diff fast-paths cleanly
-        const emptyResult = await auditStagedFiles(evaluator, config, root, repo);
+        const emptyResult = await auditStagedFiles(
+          evaluator,
+          config,
+          root,
+          repo,
+        );
         expect(emptyResult.files).toEqual([]);
         expect(emptyResult.violations).toEqual([]);
 
         // 2. Staging a Python file still succeeds despite >2MB YAML cassette in tree
         put("saleor/app.py", "def run():\n    return 2\n");
         execFileSync("git", ["add", "saleor/app.py"], { cwd: root });
-        const stagedResult = await auditStagedFiles(evaluator, config, root, repo);
+        const stagedResult = await auditStagedFiles(
+          evaluator,
+          config,
+          root,
+          repo,
+        );
         expect(stagedResult.files).toEqual(["saleor/app.py"]);
         expect(stagedResult.violations).toEqual([]);
       } finally {
@@ -278,7 +368,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -296,7 +391,7 @@ class GraphQLView:
             "class Command(BaseCommand):",
             "    def handle(self, *args, **options):",
             "        return True",
-          ].join("\n")
+          ].join("\n"),
         );
 
         await new IngestionPipeline(repo, root).run(config);
@@ -307,7 +402,9 @@ class GraphQLView:
         expect(bySnake[0]!.route_uri).toBe("command:app_set_active");
         expect(bySnake[0]!.controller_class).toBe("Command");
         expect(bySnake[0]!.action_name).toBe("handle");
-        expect(bySnake[0]!.controller_file).toBe("saleor/app/management/commands/app_set_active.py");
+        expect(bySnake[0]!.controller_file).toBe(
+          "saleor/app/management/commands/app_set_active.py",
+        );
 
         const byPascal = repo.findVerticalSlices("AppSetActive");
         expect(byPascal.length).toBe(1);
@@ -324,7 +421,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -335,7 +437,7 @@ class GraphQLView:
       try {
         put(
           "saleor/core/utils/events.py",
-          "def call_event(func_obj, *args):\n    return func_obj(*args)\n"
+          "def call_event(func_obj, *args):\n    return func_obj(*args)\n",
         );
         put(
           "saleor/graphql/warehouse/mutations/warehouse_delete.py",
@@ -350,7 +452,7 @@ class GraphQLView:
             "    @classmethod",
             "    def post_save_action(cls):",
             "        cls.call_event(lambda: None)",
-          ].join("\n")
+          ].join("\n"),
         );
 
         await new IngestionPipeline(repo, root).run(config);
@@ -366,12 +468,25 @@ class GraphQLView:
             workspace_path: root,
           },
           undefined,
-          root
+          root,
         );
         const payload = JSON.parse(res.content[0]!.text);
-        const callSites = payload.call_sites as Array<{ caller: string; line: number }>;
-        expect(callSites.some((c) => c.caller === "WarehouseDelete::perform_mutation" && c.line === 6)).toBe(true);
-        expect(callSites.some((c) => c.caller === "WarehouseDelete::post_save_action" && c.line === 10)).toBe(false);
+        const callSites = payload.call_sites as Array<{
+          caller: string;
+          line: number;
+        }>;
+        expect(
+          callSites.some(
+            (c) =>
+              c.caller === "WarehouseDelete::perform_mutation" && c.line === 6,
+          ),
+        ).toBe(true);
+        expect(
+          callSites.some(
+            (c) =>
+              c.caller === "WarehouseDelete::post_save_action" && c.line === 10,
+          ),
+        ).toBe(false);
       } finally {
         db.close();
         rmSync(root, { recursive: true, force: true });
@@ -384,7 +499,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -393,7 +513,10 @@ class GraphQLView:
       };
 
       try {
-        put("saleor/models.py", "class EditorJSEmbedDataModel:\n    source = None\n");
+        put(
+          "saleor/models.py",
+          "class EditorJSEmbedDataModel:\n    source = None\n",
+        );
         await new IngestionPipeline(repo, root).run(config);
 
         expect(repo.findSymbolsByName("")).toEqual([]);
@@ -410,7 +533,7 @@ class GraphQLView:
             workspace_path: root,
           },
           undefined,
-          root
+          root,
         );
         const payload = JSON.parse(res.content[0]!.text);
         expect(payload.status).toBe("invalid_query");
@@ -432,16 +555,39 @@ class GraphQLView:
 
       reporter.onProgress({ phase: "scanning", status: "start", total: 0 });
       reporter.onProgress({ phase: "scanning", status: "done", total: 12 });
-      reporter.onProgress({ phase: "parsing", status: "progress", processed: 5, total: 12 });
-      reporter.onProgress({ phase: "parsing", status: "done", processed: 12, total: 12 });
-      reporter.onProgress({ phase: "resolving", status: "done", symbols: 20, dependencies: 4 });
+      reporter.onProgress({
+        phase: "parsing",
+        status: "progress",
+        processed: 5,
+        total: 12,
+      });
+      reporter.onProgress({
+        phase: "parsing",
+        status: "done",
+        processed: 12,
+        total: 12,
+      });
+      reporter.onProgress({
+        phase: "resolving",
+        status: "done",
+        symbols: 20,
+        dependencies: 4,
+      });
       reporter.onProgress({ phase: "linking", status: "start", slices: 0 });
       reporter.onProgress({ phase: "linking", status: "done", slices: 3 });
 
       expect(writes.some((w) => w.includes("Scanning files..."))).toBe(true);
       expect(writes.some((w) => w.includes("Parsing code — 5/12"))).toBe(true);
-      expect(logs.some((l) => l.includes("| ") && l.includes("Scanning files — 12 found"))).toBe(true);
-      expect(logs.some((l) => l.includes("Linking entrypoints & slices — done (3 slices)"))).toBe(true);
+      expect(
+        logs.some(
+          (l) => l.includes("| ") && l.includes("Scanning files — 12 found"),
+        ),
+      ).toBe(true);
+      expect(
+        logs.some((l) =>
+          l.includes("Linking entrypoints & slices — done (3 slices)"),
+        ),
+      ).toBe(true);
     });
   });
 
@@ -452,7 +598,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -473,7 +624,7 @@ class GraphQLView:
             "class GraphQLView(View):",
             "    def dispatch(self, request, *args, **kwargs):",
             "        return None",
-          ].join("\n")
+          ].join("\n"),
         );
         put(
           "saleor/graphql/management/commands/get_graphql_schema.py",
@@ -481,7 +632,7 @@ class GraphQLView:
             "class Command:",
             "    def handle(self, *args, **options):",
             "        return 'schema'",
-          ].join("\n")
+          ].join("\n"),
         );
         put(
           "saleor/urls.py",
@@ -494,7 +645,7 @@ class GraphQLView:
             "urlpatterns = [",
             '    re_path(r"^graphql/$", csrf_exempt(GraphQLView.as_view(schema=schema)), name="api"),',
             "]",
-          ].join("\n")
+          ].join("\n"),
         );
 
         await new IngestionPipeline(repo, root).run(config);
@@ -506,7 +657,11 @@ class GraphQLView:
         expect(byUri.architecture_style).toBe("django-graphql");
         expect(byUri.entrypoint?.controller).toBe("GraphQLView");
         expect(byUri.entrypoint?.action).toBe("dispatch");
-        expect(byUri.chain?.some((n) => n.stage === "validation" && n.symbol === "schema")).toBe(true);
+        expect(
+          byUri.chain?.some(
+            (n) => n.stage === "validation" && n.symbol === "schema",
+          ),
+        ).toBe(true);
 
         const byClass = tracer.trace("GraphQLView");
         expect(byClass.found).toBe(true);
@@ -525,7 +680,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "src", allowed_dependencies: ["app"], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src",
+          allowed_dependencies: ["app"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -534,7 +694,12 @@ class GraphQLView:
       };
 
       try {
-        put("package.json", JSON.stringify({ dependencies: { express: "^4.18.0", "express-graphql": "^0.12.0" } }));
+        put(
+          "package.json",
+          JSON.stringify({
+            dependencies: { express: "^4.18.0", "express-graphql": "^0.12.0" },
+          }),
+        );
         put(
           "src/server.ts",
           [
@@ -543,7 +708,7 @@ class GraphQLView:
             "const schema = {};",
             "const app = express();",
             'app.use("/graphql", graphqlHTTP({ schema }));',
-          ].join("\n")
+          ].join("\n"),
         );
 
         await new IngestionPipeline(repo, root).run(config);
@@ -566,7 +731,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -576,7 +746,9 @@ class GraphQLView:
 
       try {
         execFileSync("git", ["init", "-q"], { cwd: root });
-        execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+        execFileSync("git", ["config", "user.email", "test@example.com"], {
+          cwd: root,
+        });
         execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
 
         put("pyproject.toml", '[project]\nname = "saleor"\n');
@@ -589,26 +761,59 @@ class GraphQLView:
         await new IngestionPipeline(repo, root).run(config);
 
         // Stage a comment-only edit in saleor/core/events.py
-        put("saleor/core/events.py", "# clean comment\ndef call_event(fn):\n    return fn()\n");
+        put(
+          "saleor/core/events.py",
+          "# clean comment\ndef call_event(fn):\n    return fn()\n",
+        );
         execFileSync("git", ["add", "saleor/core/events.py"], { cwd: root });
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-        const verdict = await evaluateBoundary(evaluator, config, { scope: "staged" }, repo, root);
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
+        const verdict = await evaluateBoundary(
+          evaluator,
+          config,
+          { scope: "staged" },
+          repo,
+          root,
+        );
 
         expect(verdict.payload.status).toBe("approved");
-        expect((verdict.payload as { total_checked?: number }).total_checked).toBe(1);
-        expect((verdict.payload as { total_violations?: number }).total_violations).toBe(0);
-        expect((verdict.payload as { resolution_issues?: unknown[] }).resolution_issues).toEqual([]);
-        expect((verdict.payload as { background_resolution_issues_count?: number }).background_resolution_issues_count).toBe(1);
+        expect(
+          (verdict.payload as { total_checked?: number }).total_checked,
+        ).toBe(1);
+        expect(
+          (verdict.payload as { total_violations?: number }).total_violations,
+        ).toBe(0);
+        expect(
+          (verdict.payload as { resolution_issues?: unknown[] })
+            .resolution_issues,
+        ).toEqual([]);
+        expect(
+          (verdict.payload as { background_resolution_issues_count?: number })
+            .background_resolution_issues_count,
+        ).toBe(1);
 
         // Now stage the file that actually has an unresolved import -> must report unknown
         execFileSync("git", ["add", "saleor/account/forms.py"], { cwd: root });
         put("saleor/account/forms.py", "# touched\nimport phonenumbers\n");
         execFileSync("git", ["add", "saleor/account/forms.py"], { cwd: root });
 
-        const dirtyVerdict = await evaluateBoundary(evaluator, config, { scope: "staged" }, repo, root);
+        const dirtyVerdict = await evaluateBoundary(
+          evaluator,
+          config,
+          { scope: "staged" },
+          repo,
+          root,
+        );
         expect(dirtyVerdict.payload.status).toBe("unknown");
-        expect(((dirtyVerdict.payload as { resolution_issues?: unknown[] }).resolution_issues ?? []).length).toBe(1);
+        expect(
+          (
+            (dirtyVerdict.payload as { resolution_issues?: unknown[] })
+              .resolution_issues ?? []
+          ).length,
+        ).toBe(1);
       } finally {
         db.close();
         rmSync(root, { recursive: true, force: true });
@@ -621,7 +826,12 @@ class GraphQLView:
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        saleor: { root: "saleor", allowed_dependencies: ["saleor"], forbidden_dependencies: [], archetypes: {} },
+        saleor: {
+          root: "saleor",
+          allowed_dependencies: ["saleor"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const put = (p: string, s: string) => {
@@ -646,7 +856,7 @@ class GraphQLView:
             "",
             "def parse_id(value, expected_type):",
             "    return int(value)",
-          ].join("\n")
+          ].join("\n"),
         );
         put(
           "saleor/app/management/commands/app_set_active.py",
@@ -660,7 +870,7 @@ class GraphQLView:
             "    def handle(self, *args, **options):",
             "        pk = parse_id(options['id'], 'App')",
             "        return pk",
-          ].join("\n")
+          ].join("\n"),
         );
 
         await new IngestionPipeline(repo, root).run(config);

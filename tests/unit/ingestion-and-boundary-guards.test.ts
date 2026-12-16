@@ -12,14 +12,17 @@ import { TopologyDetector } from "../../src/core/discovery/topology-detector.ts"
 import { buildNavigation } from "../../src/core/discovery/navigation.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
 import { detectArchetype } from "../../src/core/parser/extractors/base.ts";
-import { GoSemanticExtractor } from "../../src/core/parser/extractors/go-semantic.ts";
-import { LaravelSemanticExtractor } from "../../src/core/parser/extractors/laravel-semantic.ts";
+import { GoSemanticExtractor } from "../../src/core/slice/go-semantic.ts";
+import { LaravelSemanticExtractor } from "../../src/core/slice/laravel-semantic.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
 import { VerticalSliceTracer } from "../../src/core/resolver/vertical-slice-tracer.ts";
 import { handleCheckBoundary } from "../../src/mcp/tools/boundary.ts";
 import { handleSymbolTool } from "../../src/mcp/tools/symbol.ts";
 import { readSeptumResource } from "../../src/mcp/resources-and-prompts.ts";
-import { WorkspaceManager, resolveServerWorkspace } from "../../src/mcp/workspace-manager.ts";
+import {
+  WorkspaceManager,
+  resolveServerWorkspace,
+} from "../../src/mcp/workspace-manager.ts";
 import type { ExecutionChainNode } from "../../src/types/index.ts";
 
 const BIN_PATH = path.resolve(import.meta.dir, "../../bin/septum.ts");
@@ -51,23 +54,49 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
       const root = createTempDir("septum-hook-remediation-");
       writeFiles(root, {
         "README.md": "# Title\nhello\nhello\n",
-        "src/billing/repo.ts": "export function save() { return 1; }\nexport function save2() { return 1; }\n",
+        "src/billing/repo.ts":
+          "export function save() { return 1; }\nexport function save2() { return 1; }\n",
         "src/orders/order.ts": "export const order = 1;\n",
       });
 
       const db = new SeptumDatabase(path.join(root, ".septum/septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
-        repo.setMeta("settings_json", JSON.stringify({ enforcement: "strict", db_path: ".septum/septum.db", ignore_patterns: [] }));
-        repo.upsertDomain("billing", { root: "src/billing", allowed_dependencies: [], forbidden_dependencies: ["orders"] }, root);
-        repo.upsertDomain("orders", { root: "src/orders", allowed_dependencies: [], forbidden_dependencies: [] }, root);
+        repo.setMeta(
+          "settings_json",
+          JSON.stringify({
+            enforcement: "strict",
+            db_path: ".septum/septum.db",
+            ignore_patterns: [],
+          }),
+        );
+        repo.upsertDomain(
+          "billing",
+          {
+            root: "src/billing",
+            allowed_dependencies: [],
+            forbidden_dependencies: ["orders"],
+          },
+          root,
+        );
+        repo.upsertDomain(
+          "orders",
+          {
+            root: "src/orders",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+          },
+          root,
+        );
       } finally {
         db.close();
       }
 
       // Auto-created .septum/.gitignore
       expect(fs.existsSync(path.join(root, ".septum/.gitignore"))).toBe(true);
-      expect(fs.readFileSync(path.join(root, ".septum/.gitignore"), "utf-8")).toBe("*\n");
+      expect(
+        fs.readFileSync(path.join(root, ".septum/.gitignore"), "utf-8"),
+      ).toBe("*\n");
 
       const runHook = (payload: Record<string, unknown>) =>
         spawnSync("bun", ["run", BIN_PATH, "hook", "pre-write"], {
@@ -78,7 +107,14 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
         });
 
       // 1a. edit_file on Antigravity brain artifact with old_string/new_string must pass (exit 0)
-      const artifactTarget = path.join(os.homedir(), ".gemini", "antigravity", "brain", "conv-123", "implementation_plan.md");
+      const artifactTarget = path.join(
+        os.homedir(),
+        ".gemini",
+        "antigravity",
+        "brain",
+        "conv-123",
+        "implementation_plan.md",
+      );
       const artifactEdit = runHook({
         tool_name: "edit_file",
         tool_input: {
@@ -88,7 +124,9 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
         },
       });
       expect(artifactEdit.status).toBe(0);
-      expect(JSON.parse(artifactEdit.stdout.trim())).toEqual({ decision: "ask" });
+      expect(JSON.parse(artifactEdit.stdout.trim())).toEqual({
+        decision: "ask",
+      });
 
       // 1b. Non-source .md inside workspace with non-matching old_string passes without throwing hook edit mismatch
       const mdEdit = runHook({
@@ -122,7 +160,9 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
         },
       });
       expect(ambiguousViolation.status).toBe(1);
-      expect(JSON.parse(ambiguousViolation.stdout.trim()).decision).toBe("deny");
+      expect(JSON.parse(ambiguousViolation.stdout.trim()).decision).toBe(
+        "deny",
+      );
 
       // 1e. Mixed apply_patch touching README.md + bad source file must NOT short-circuit on README.md
       const mixedPatch = runHook({
@@ -153,18 +193,32 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
       writeFiles(rootB, { "package.json": '{"name":"b"}' });
 
       // Single clientRoot wins over stale fallbackRoot
-      expect(resolveServerWorkspace({ clientRoots: [rootB], fallbackRoot: rootA })).toBe(fs.realpathSync(rootB));
+      expect(
+        resolveServerWorkspace({ clientRoots: [rootB], fallbackRoot: rootA }),
+      ).toBe(fs.realpathSync(rootB));
 
       // Multiple clientRoots without workspacePath/filePath must throw explicit ambiguity error
-      expect(() => resolveServerWorkspace({ clientRoots: [rootA, rootB] })).toThrow(/Ambiguous workspace/i);
+      expect(() =>
+        resolveServerWorkspace({ clientRoots: [rootA, rootB] }),
+      ).toThrow(/Ambiguous workspace/i);
 
       // Explicit workspacePath resolves cleanly even with multiple clientRoots
-      expect(resolveServerWorkspace({ workspacePath: rootB, clientRoots: [rootA, rootB] })).toBe(fs.realpathSync(rootB));
+      expect(
+        resolveServerWorkspace({
+          workspacePath: rootB,
+          clientRoots: [rootA, rootB],
+        }),
+      ).toBe(fs.realpathSync(rootB));
 
       const manager = new WorkspaceManager();
       try {
-        manager.setClientRoots([{ uri: `file://${rootA}` }, { uri: `file://${rootB}` }]);
-        await expect(readSeptumResource(manager, "septum://health")).rejects.toThrow(/Ambiguous workspace/i);
+        manager.setClientRoots([
+          { uri: `file://${rootA}` },
+          { uri: `file://${rootB}` },
+        ]);
+        await expect(
+          readSeptumResource(manager, "septum://health"),
+        ).rejects.toThrow(/Ambiguous workspace/i);
       } finally {
         await manager.close();
       }
@@ -176,9 +230,17 @@ describe("Audit Remediation Suite (Hook, Workspace, Polyglot, Go, Laravel, Bound
       const root = createTempDir("septum-polyglot-mono-");
       writeFiles(root, {
         "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
-        "package.json": JSON.stringify({ name: "pos-platform-monorepo", private: true }),
-        "apps/retail-pos/package.json": JSON.stringify({ name: "retail-pos", dependencies: { nuxt: "^3.15.0" } }),
-        "apps/retail-pos/tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }),
+        "package.json": JSON.stringify({
+          name: "pos-platform-monorepo",
+          private: true,
+        }),
+        "apps/retail-pos/package.json": JSON.stringify({
+          name: "retail-pos",
+          dependencies: { nuxt: "^3.15.0" },
+        }),
+        "apps/retail-pos/tsconfig.json": JSON.stringify({
+          compilerOptions: { strict: true },
+        }),
         "apps/retail-pos/app/composables/useCashierPosController.ts": `import { ref } from '#imports';
 export function useCashierPosController() {
   const count = ref(0);
@@ -189,7 +251,8 @@ export function getCustomerInitials(name: string) {
 }
 `,
         "backend/go.mod": "module example.com/pos/backend\n\ngo 1.24\n",
-        "backend/internal/platform/db.go": "package platform\ntype DB struct{}\n",
+        "backend/internal/platform/db.go":
+          "package platform\ntype DB struct{}\n",
         "backend/internal/modules/procurement/return_repo.go": `package procurement
 import "example.com/pos/backend/internal/platform"
 type ReturnRepo struct { db *platform.DB }
@@ -203,11 +266,22 @@ func main() { _ = &procurement.ReturnRepo{} }
 
       const topology = TopologyDetector.detect(root);
       expect(topology.domains["retail-pos"]).toBeDefined();
-      expect(topology.domains["backend-procurement"]?.root).toBe(path.join("backend", "internal", "modules", "procurement"));
-      expect(topology.domains["backend-platform"]?.root).toBe(path.join("backend", "internal", "platform"));
-      expect(topology.domains["backend-cmd-api"]?.root).toBe(path.join("backend", "cmd", "api"));
+      expect(topology.domains["backend-procurement"]?.root).toBe(
+        path.join("backend", "internal", "modules", "procurement"),
+      );
+      expect(topology.domains["backend-platform"]?.root).toBe(
+        path.join("backend", "internal", "platform"),
+      );
+      expect(topology.domains["backend-cmd-api"]?.root).toBe(
+        path.join("backend", "cmd", "api"),
+      );
 
-      expect(detectArchetype("apps/retail-pos/app/composables/useCashierPosController.ts", {})).toBe("unknown");
+      expect(
+        detectArchetype(
+          "apps/retail-pos/app/composables/useCashierPosController.ts",
+          {},
+        ),
+      ).toBe("unknown");
 
       const db = new SeptumDatabase(":memory:");
       try {
@@ -219,7 +293,9 @@ func main() { _ = &procurement.ReturnRepo{} }
         const nav = buildNavigation(repo, {}, root, config);
         expect(nav.health.unresolved_imports).toBe(0);
         const entryTargets = nav.entrypoints.map((e) => e.target);
-        expect(entryTargets.some((t) => t.includes("usecashierpos"))).toBe(false);
+        expect(entryTargets.some((t) => t.includes("usecashierpos"))).toBe(
+          false,
+        );
         expect(nav.health.unclassified_folders ?? []).toHaveLength(0);
       } finally {
         db.close();
@@ -274,10 +350,14 @@ func routes(h *orders.OrderHandler) {
       });
 
       const slices = await new GoSemanticExtractor().extractSlices(root);
-      const orderSlice = slices.find((s) => s.http_method === "POST" && s.route_uri === "/orders");
+      const orderSlice = slices.find(
+        (s) => s.http_method === "POST" && s.route_uri === "/orders",
+      );
       expect(orderSlice).toBeDefined();
 
-      const chain: ExecutionChainNode[] = JSON.parse(orderSlice!.execution_chain_json);
+      const chain: ExecutionChainNode[] = JSON.parse(
+        orderSlice!.execution_chain_json,
+      );
       const serviceNode = chain.find((n) => n.stage === "service");
       const repoNode = chain.find((n) => n.stage === "repository");
       expect(serviceNode?.symbol).toBe("orderService::PlaceOrder");
@@ -293,14 +373,17 @@ func routes(h *orders.OrderHandler) {
     it("indexes routes/, avoids false layer warnings, surfaces HTTP routes ahead of CLI commands, traces Service->Action->Model, and links tests", async () => {
       const root = createTempDir("septum-laravel-full-");
       const files: Record<string, string> = {
-        "artisan": "#!/usr/bin/env php\n",
+        artisan: "#!/usr/bin/env php\n",
         "composer.json": JSON.stringify({
           require: { "inertiajs/inertia-laravel": "^1.0" },
           autoload: { "psr-4": { "App\\": "app/" } },
         }),
         "composer.lock": JSON.stringify({
           packages: [
-            { name: "inertiajs/inertia-laravel", autoload: { "psr-4": { "Inertia\\": "src/" } } },
+            {
+              name: "inertiajs/inertia-laravel",
+              autoload: { "psr-4": { "Inertia\\": "src/" } },
+            },
           ],
         }),
         "routes/web.php": `<?php
@@ -391,7 +474,9 @@ class AuditCommand${pad} {
       // 5a. Topology & realistic policies -> 0 warnings and routes/ registered
       const topology = TopologyDetector.detect(root);
       expect(topology.domains.routes).toBeDefined();
-      expect(topology.domains.actions?.allowed_dependencies).toContain("models");
+      expect(topology.domains.actions?.allowed_dependencies).toContain(
+        "models",
+      );
       expect(topology.domains.http?.allowed_dependencies).toContain("services");
 
       const db = new SeptumDatabase(":memory:");
@@ -402,17 +487,39 @@ class AuditCommand${pad} {
         config.domains = topology.domains;
         await new IngestionPipeline(repo, root).run(config);
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-        const audit = await evaluateBoundary(evaluator, config, { scope: "all" }, repo, root);
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
+        const audit = await evaluateBoundary(
+          evaluator,
+          config,
+          { scope: "all" },
+          repo,
+          root,
+        );
         expect(audit.payload.status).toBe("approved");
         expect((audit.payload as any).total_warnings).toBe(0);
 
         // 5b. HTTP route appears in catalog entrypoints ahead of 22 CLI commands (including domain='routes')
         const nav = buildNavigation(repo, {}, root, config);
         expect(nav.health.unclassified_folders ?? []).toHaveLength(0);
-        expect(nav.entrypoints.some((ep) => ep.method === "POST" && ep.target === "/penjualan")).toBe(true);
-        const routesNav = buildNavigation(repo, { domain: "routes" }, root, config);
-        expect(routesNav.entrypoints.some((ep) => ep.method === "POST" && ep.target === "/penjualan")).toBe(true);
+        expect(
+          nav.entrypoints.some(
+            (ep) => ep.method === "POST" && ep.target === "/penjualan",
+          ),
+        ).toBe(true);
+        const routesNav = buildNavigation(
+          repo,
+          { domain: "routes" },
+          root,
+          config,
+        );
+        expect(
+          routesNav.entrypoints.some(
+            (ep) => ep.method === "POST" && ep.target === "/penjualan",
+          ),
+        ).toBe(true);
 
         // 5c. Deep vertical slice traces Controller -> PenjualanService -> ApplyServiceDepositsAction -> Penjualan
         const tracer = new VerticalSliceTracer(repo, root);
@@ -421,10 +528,25 @@ class AuditCommand${pad} {
         const chain = sliceRes.chain!;
         const guardNode = chain.find((n) => n.stage === "guard");
         expect(guardNode?.guards).toEqual(["auth", "role:admin"]);
-        expect(chain.some((n) => n.stage === "service" && n.symbol === "PenjualanService")).toBe(true);
-        expect(chain.some((n) => n.stage === "action" && n.symbol === "ApplyServiceDepositsAction" && n.file === "app/Actions/Penjualan/ApplyServiceDepositsAction.php")).toBe(true);
-        expect(chain.some((n) => n.stage === "transaction" && n.locking === true)).toBe(true);
-        const entityNode = chain.find((n) => n.stage === "entity" && n.symbol === "Penjualan");
+        expect(
+          chain.some(
+            (n) => n.stage === "service" && n.symbol === "PenjualanService",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some(
+            (n) =>
+              n.stage === "action" &&
+              n.symbol === "ApplyServiceDepositsAction" &&
+              n.file === "app/Actions/Penjualan/ApplyServiceDepositsAction.php",
+          ),
+        ).toBe(true);
+        expect(
+          chain.some((n) => n.stage === "transaction" && n.locking === true),
+        ).toBe(true);
+        const entityNode = chain.find(
+          (n) => n.stage === "entity" && n.symbol === "Penjualan",
+        );
         expect(entityNode?.observers).toContain("PenjualanObserver");
         const ctrlNode = chain.find((n) => n.stage === "controller");
         expect(ctrlNode?.n_plus_one_hints?.length).toBeGreaterThan(0);
@@ -444,9 +566,14 @@ class AuditCommand${pad} {
         const ctxRes = await handleSymbolTool(
           repo,
           config,
-          { action: "context", symbol: "PenjualanController::store", format: "json", workspace_path: root },
+          {
+            action: "context",
+            symbol: "PenjualanController::store",
+            format: "json",
+            workspace_path: root,
+          },
           undefined,
-          root
+          root,
         );
         const ctxPayload = JSON.parse(ctxRes.content[0]!.text);
         expect(ctxPayload.response_contract).toEqual({
@@ -463,12 +590,19 @@ class AuditCommand${pad} {
         const impactRes = await handleSymbolTool(
           repo,
           config,
-          { action: "impact", symbol: "PenjualanController::store", format: "json", workspace_path: root },
+          {
+            action: "impact",
+            symbol: "PenjualanController::store",
+            format: "json",
+            workspace_path: root,
+          },
           undefined,
-          root
+          root,
         );
         const impactPayload = JSON.parse(impactRes.content[0]!.text);
-        expect(impactPayload.related_tests).toContain("tests/Feature/PenjualanTest.php");
+        expect(impactPayload.related_tests).toContain(
+          "tests/Feature/PenjualanTest.php",
+        );
       } finally {
         db.close();
       }
@@ -484,11 +618,25 @@ class AuditCommand${pad} {
         "src/billing/invoice.ts": "export const inv = 1;\n",
         "src/shared/util.ts": "export const util = 1;\n",
       });
-      expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
-      expect(Bun.spawnSync(["git", "config", "user.email", "test@example.com"], { cwd: root }).exitCode).toBe(0);
-      expect(Bun.spawnSync(["git", "config", "user.name", "Tester"], { cwd: root }).exitCode).toBe(0);
-      expect(Bun.spawnSync(["git", "add", "."], { cwd: root }).exitCode).toBe(0);
-      expect(Bun.spawnSync(["git", "commit", "-q", "-m", "init"], { cwd: root }).exitCode).toBe(0);
+      expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(
+        0,
+      );
+      expect(
+        Bun.spawnSync(["git", "config", "user.email", "test@example.com"], {
+          cwd: root,
+        }).exitCode,
+      ).toBe(0);
+      expect(
+        Bun.spawnSync(["git", "config", "user.name", "Tester"], { cwd: root })
+          .exitCode,
+      ).toBe(0);
+      expect(Bun.spawnSync(["git", "add", "."], { cwd: root }).exitCode).toBe(
+        0,
+      );
+      expect(
+        Bun.spawnSync(["git", "commit", "-q", "-m", "init"], { cwd: root })
+          .exitCode,
+      ).toBe(0);
 
       const db = new SeptumDatabase(":memory:");
       try {
@@ -496,22 +644,43 @@ class AuditCommand${pad} {
         const config = ConfigLoader.getDefaultConfig();
         config.settings.enforcement = "warn";
         config.domains = {
-          orders: { root: "src/orders", allowed_dependencies: [], forbidden_dependencies: ["billing"], archetypes: {} },
-          billing: { root: "src/billing", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-          shared: { root: "src/shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+          orders: {
+            root: "src/orders",
+            allowed_dependencies: [],
+            forbidden_dependencies: ["billing"],
+            archetypes: {},
+          },
+          billing: {
+            root: "src/billing",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          shared: {
+            root: "src/shared",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         };
         await new IngestionPipeline(repo, root).run(config);
 
         // Make an unstaged forbidden import AND an unlisted dependency warning
-        fs.writeFileSync(path.join(root, "src/orders/order.ts"), "import { inv } from '../billing/invoice';\nimport { util } from '../shared/util';\nexport const x = inv + util;\n");
+        fs.writeFileSync(
+          path.join(root, "src/orders/order.ts"),
+          "import { inv } from '../billing/invoice';\nimport { util } from '../shared/util';\nexport const x = inv + util;\n",
+        );
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
         const wtRes = await handleCheckBoundary(
           evaluator,
           config,
           { scope: "changed", severity: "violations_only", format: "json" },
           repo,
-          root
+          root,
         );
         const wtPayload = JSON.parse(wtRes.content[0]!.text);
         expect(wtPayload.scope).toBe("working_tree");

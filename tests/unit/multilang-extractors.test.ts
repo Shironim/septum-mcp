@@ -47,17 +47,54 @@ impl OrderService {
       // Verify dependencies
       const deps = result.dependencies;
       expect(deps.length).toBe(3);
-      expect(deps.some((d) => d.target.includes("HashMap") && d.is_external === true)).toBe(true);
-      expect(deps.some((d) => d.target.includes("domain::model::Order") && d.is_external === false)).toBe(true);
-      expect(deps.some((d) => d.target.includes("Serialize") && d.is_external === true)).toBe(true);
+      expect(
+        deps.some(
+          (d) => d.target.includes("HashMap") && d.is_external === true,
+        ),
+      ).toBe(true);
+      expect(
+        deps.some(
+          (d) =>
+            d.target.includes("domain::model::Order") &&
+            d.is_external === false,
+        ),
+      ).toBe(true);
+      expect(
+        deps.some(
+          (d) => d.target.includes("Serialize") && d.is_external === true,
+        ),
+      ).toBe(true);
 
       // Verify symbols
       const symbols = result.symbols;
-      expect(symbols.some((s) => s.name === "OrderStatus" && s.kind === "enum" && s.visibility === "public")).toBe(true);
-      expect(symbols.some((s) => s.name === "OrderService" && s.kind === "struct" && s.visibility === "public")).toBe(true);
-      expect(symbols.some((s) => s.name === "Processable" && s.kind === "interface" && s.visibility === "public")).toBe(true);
+      expect(
+        symbols.some(
+          (s) =>
+            s.name === "OrderStatus" &&
+            s.kind === "enum" &&
+            s.visibility === "public",
+        ),
+      ).toBe(true);
+      expect(
+        symbols.some(
+          (s) =>
+            s.name === "OrderService" &&
+            s.kind === "struct" &&
+            s.visibility === "public",
+        ),
+      ).toBe(true);
+      expect(
+        symbols.some(
+          (s) =>
+            s.name === "Processable" &&
+            s.kind === "interface" &&
+            s.visibility === "public",
+        ),
+      ).toBe(true);
 
-      const cancelMethod = symbols.find((s) => s.name === "OrderService::cancel_order");
+      const cancelMethod = symbols.find(
+        (s) => s.name === "OrderService::cancel_order",
+      );
       expect(cancelMethod).toBeDefined();
       expect(cancelMethod?.kind).toBe("method");
       expect(cancelMethod?.visibility).toBe("public");
@@ -96,19 +133,32 @@ public class OrderService {
 }
       `.trim();
 
-      const result = await engine.parseFile("src/main/java/com/example/OrderService.java", javaCode);
+      const result = await engine.parseFile(
+        "src/main/java/com/example/OrderService.java",
+        javaCode,
+      );
       expect(result.status).toBe("parsed");
 
       // Dependencies
-      expect(result.dependencies.some((d) => d.target.includes("java.util.List"))).toBe(true);
-      expect(result.dependencies.some((d) => d.target.includes("org.springframework.stereotype.Service"))).toBe(true);
+      expect(
+        result.dependencies.some((d) => d.target.includes("java.util.List")),
+      ).toBe(true);
+      expect(
+        result.dependencies.some((d) =>
+          d.target.includes("org.springframework.stereotype.Service"),
+        ),
+      ).toBe(true);
 
       // Symbols
-      const classSymbol = result.symbols.find((s) => s.name === "OrderService" && s.kind === "class");
+      const classSymbol = result.symbols.find(
+        (s) => s.name === "OrderService" && s.kind === "class",
+      );
       expect(classSymbol).toBeDefined();
       expect(classSymbol?.visibility).toBe("public");
 
-      const methodSymbol = result.symbols.find((s) => s.name === "OrderService.validateAndProcess");
+      const methodSymbol = result.symbols.find(
+        (s) => s.name === "OrderService.validateAndProcess",
+      );
       expect(methodSymbol).toBeDefined();
       expect(methodSymbol?.kind).toBe("method");
       expect(methodSymbol?.visibility).toBe("public");
@@ -151,19 +201,32 @@ namespace App.Controllers
 }
       `.trim();
 
-      const result = await engine.parseFile("Controllers/OrderController.cs", csharpCode);
+      const result = await engine.parseFile(
+        "Controllers/OrderController.cs",
+        csharpCode,
+      );
       expect(result.status).toBe("parsed");
 
       // Usings
-      expect(result.dependencies.some((d) => d.target.includes("System"))).toBe(true);
-      expect(result.dependencies.some((d) => d.target.includes("Microsoft.AspNetCore.Mvc"))).toBe(true);
+      expect(result.dependencies.some((d) => d.target.includes("System"))).toBe(
+        true,
+      );
+      expect(
+        result.dependencies.some((d) =>
+          d.target.includes("Microsoft.AspNetCore.Mvc"),
+        ),
+      ).toBe(true);
 
       // Symbols
-      const classSymbol = result.symbols.find((s) => s.name.includes("OrderController") && s.kind === "class");
+      const classSymbol = result.symbols.find(
+        (s) => s.name.includes("OrderController") && s.kind === "class",
+      );
       expect(classSymbol).toBeDefined();
       expect(classSymbol?.visibility).toBe("public");
 
-      const methodSymbol = result.symbols.find((s) => s.name.includes("ProcessOrder") && s.kind === "method");
+      const methodSymbol = result.symbols.find(
+        (s) => s.name.includes("ProcessOrder") && s.kind === "method",
+      );
       expect(methodSymbol).toBeDefined();
       expect(methodSymbol?.visibility).toBe("public");
       expect(methodSymbol?.line_count).toBeGreaterThan(5);
@@ -198,18 +261,39 @@ module Billing
 end
       `.trim();
 
-      const result = await engine.parseFile("services/invoice_service.rb", rubyCode);
+      const result = await engine.parseFile(
+        "services/invoice_service.rb",
+        rubyCode,
+      );
       expect(result.status).toBe("parsed");
 
       // Dependencies
-      expect(result.dependencies.some((d) => d.target === "json" && d.is_external === true)).toBe(true);
-      expect(result.dependencies.some((d) => d.target.includes("models/order") && d.is_external === false)).toBe(true);
+      expect(
+        result.dependencies.some(
+          (d) => d.target === "json" && d.is_external === true,
+        ),
+      ).toBe(true);
+      expect(
+        result.dependencies.some(
+          (d) => d.target.includes("models/order") && d.is_external === false,
+        ),
+      ).toBe(true);
 
       // Symbols
-      expect(result.symbols.some((s) => s.name.includes("Billing") && s.kind === "interface")).toBe(true);
-      expect(result.symbols.some((s) => s.name.includes("InvoiceService") && s.kind === "class")).toBe(true);
+      expect(
+        result.symbols.some(
+          (s) => s.name.includes("Billing") && s.kind === "interface",
+        ),
+      ).toBe(true);
+      expect(
+        result.symbols.some(
+          (s) => s.name.includes("InvoiceService") && s.kind === "class",
+        ),
+      ).toBe(true);
 
-      const methodSymbol = result.symbols.find((s) => s.name.includes("generate_invoice"));
+      const methodSymbol = result.symbols.find((s) =>
+        s.name.includes("generate_invoice"),
+      );
       expect(methodSymbol).toBeDefined();
       expect(methodSymbol?.kind).toBe("method");
       expect(methodSymbol?.visibility).toBe("public");

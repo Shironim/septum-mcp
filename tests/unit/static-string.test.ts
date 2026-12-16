@@ -22,9 +22,10 @@ describe("Python static string values for semantic extraction", () => {
     ['prefix + "/orders"', undefined],
   ] as const) {
     it(`decodes or refuses ${source}`, async () => {
-      const result = await parseWithTreeSitter("python", source, root => {
+      const result = await parseWithTreeSitter("python", source, (root) => {
         let value = root.firstNamedChild?.firstNamedChild;
-        if (value?.type === "parenthesized_expression") value = value.firstNamedChild;
+        if (value?.type === "parenthesized_expression")
+          value = value.firstNamedChild;
         return { value: readPythonStaticString(value) };
       });
       expect(result).not.toBeNull();

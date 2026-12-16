@@ -23,15 +23,21 @@ export class OrderService {
     const constSym = ast.symbols.find((s) => s.name === "API_BASE_URL");
     expect(constSym?.kind).toBe("constant");
 
-    const apiKeySym = ast.symbols.find((s) => s.name === "OrderService::apiKey");
+    const apiKeySym = ast.symbols.find(
+      (s) => s.name === "OrderService::apiKey",
+    );
     expect(apiKeySym?.kind).toBe("property");
     expect(apiKeySym?.visibility).toBe("public");
 
-    const retrySym = ast.symbols.find((s) => s.name === "OrderService::retryCount");
+    const retrySym = ast.symbols.find(
+      (s) => s.name === "OrderService::retryCount",
+    );
     expect(retrySym?.kind).toBe("property");
     expect(retrySym?.visibility).toBe("private");
 
-    const methodSym = ast.symbols.find((s) => s.name === "OrderService::createOrder");
+    const methodSym = ast.symbols.find(
+      (s) => s.name === "OrderService::createOrder",
+    );
     expect(methodSym?.kind).toBe("method");
   });
 
@@ -50,14 +56,20 @@ class PaymentGateway {
     const extractor = new PHPExtractor();
     const ast = await extractor.extract("PaymentGateway.php", phpCode);
 
-    const constSym = ast.symbols.find((s) => s.name === "PaymentGateway::DEFAULT_CURRENCY");
+    const constSym = ast.symbols.find(
+      (s) => s.name === "PaymentGateway::DEFAULT_CURRENCY",
+    );
     expect(constSym?.kind).toBe("property");
 
-    const propSym = ast.symbols.find((s) => s.name === "PaymentGateway::$secretKey");
+    const propSym = ast.symbols.find(
+      (s) => s.name === "PaymentGateway::$secretKey",
+    );
     expect(propSym?.kind).toBe("property");
     expect(propSym?.visibility).toBe("private");
 
-    const methodSym = ast.symbols.find((s) => s.name === "PaymentGateway::charge");
+    const methodSym = ast.symbols.find(
+      (s) => s.name === "PaymentGateway::charge",
+    );
     expect(methodSym?.kind).toBe("method");
   });
 

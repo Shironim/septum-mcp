@@ -6,7 +6,7 @@ import {
   GetSymbolImpactSchema,
   GetSymbolSchema,
   LocateSymbolSchema,
-  TraceVerticalSliceSchema,
+  SliceToolSchema,
 } from "../../src/mcp/schemas.ts";
 import { handleGetSymbol } from "../../src/mcp/tools/symbol.ts";
 import { handleGetSymbolImpact } from "../../src/mcp/tools/symbol.ts";
@@ -38,7 +38,9 @@ describe("Symbol & Query Parameter Symmetry", () => {
 
   describe("Schema-Level Symmetrical Mapping", () => {
     it("LocateSymbolSchema mirrors 'symbol' input to 'query'", () => {
-      const parsed = LocateSymbolSchema.safeParse({ symbol: "OrderService::cancel" });
+      const parsed = LocateSymbolSchema.safeParse({
+        symbol: "OrderService::cancel",
+      });
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("OrderService::cancel");
@@ -47,7 +49,9 @@ describe("Symbol & Query Parameter Symmetry", () => {
     });
 
     it("LocateSymbolSchema mirrors 'query' input to 'symbol'", () => {
-      const parsed = LocateSymbolSchema.safeParse({ query: "OrderService::cancel" });
+      const parsed = LocateSymbolSchema.safeParse({
+        query: "OrderService::cancel",
+      });
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("OrderService::cancel");
@@ -65,7 +69,9 @@ describe("Symbol & Query Parameter Symmetry", () => {
     });
 
     it("GetSymbolImpactSchema mirrors 'query' input to 'symbol'", () => {
-      const parsed = GetSymbolImpactSchema.safeParse({ query: "OrderRepository" });
+      const parsed = GetSymbolImpactSchema.safeParse({
+        query: "OrderRepository",
+      });
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.symbol).toBe("OrderRepository");
@@ -73,8 +79,10 @@ describe("Symbol & Query Parameter Symmetry", () => {
       }
     });
 
-    it("TraceVerticalSliceSchema mirrors 'symbol' input to 'query'", () => {
-      const parsed = TraceVerticalSliceSchema.safeParse({ symbol: "OrderController@index" });
+    it("SliceToolSchema mirrors 'symbol' input to 'query'", () => {
+      const parsed = SliceToolSchema.safeParse({
+        symbol: "OrderController@index",
+      });
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.query).toBe("OrderController@index");
@@ -86,7 +94,10 @@ describe("Symbol & Query Parameter Symmetry", () => {
   describe("Handler-Level Runtime Fallback Symmetry", () => {
     it("handleGetSymbol resolves successfully when caller provides 'query' instead of 'symbol'", () => {
       // @ts-expect-error test fallback
-      const result = handleGetSymbol(repo, mockConfig, { query: "MissingEntity" , format: "json"});
+      const result = handleGetSymbol(repo, mockConfig, {
+        query: "MissingEntity",
+        format: "json",
+      });
       const payload = JSON.parse(result.content[0].text);
 
       expect(payload.found).toBe(false);
@@ -94,9 +105,12 @@ describe("Symbol & Query Parameter Symmetry", () => {
       expect(payload.message).toContain("MissingEntity");
     });
 
-    it("handleGetSymbolImpact resolves successfully when caller provides 'query' instead of 'symbol'", () => {
+    it("handleGetSymbolImpact resolves successfully when caller provides 'query' instead of 'symbol'", async () => {
       // @ts-expect-error test fallback
-      const result = handleGetSymbolImpact(repo, mockConfig, { query: "MissingEntity" , format: "json"});
+      const result = await handleGetSymbolImpact(repo, mockConfig, {
+        query: "MissingEntity",
+        format: "json",
+      });
       const payload = JSON.parse(result.content[0].text);
 
       expect(payload.target_symbol).toBe("MissingEntity");
@@ -106,7 +120,8 @@ describe("Symbol & Query Parameter Symmetry", () => {
     it("handleLocateSymbol resolves successfully when caller provides 'symbol' instead of 'query'", async () => {
       const result = await handleLocateSymbol(repo, mockConfig, {
         symbol: "MissingEntity",
-       format: "json"});
+        format: "json",
+      });
 
       expect(result.content[0].type).toBe("text");
       const json = JSON.parse(result.content[0].text);
@@ -118,7 +133,13 @@ describe("Symbol & Query Parameter Symmetry", () => {
   describe("PHP Namespace Search Normalization (PHP-01)", () => {
     beforeEach(() => {
       const domainId = repo.upsertDomain("billing", { root: "src/billing" });
-      const fileId = repo.upsertFile(domainId, "src/billing/OrderController.php", "controller", "dummyhash", 30);
+      const fileId = repo.upsertFile(
+        domainId,
+        "src/billing/OrderController.php",
+        "controller",
+        "dummyhash",
+        30,
+      );
       repo.replaceFileSymbols(fileId, [
         {
           name: "App\\Http\\Controllers\\OrderController",
@@ -142,15 +163,21 @@ describe("Symbol & Query Parameter Symmetry", () => {
     });
 
     it("matches symbols queried with full namespace", () => {
-      const matches = repo.findSymbolsByName("App\\Http\\Controllers\\OrderController::index");
+      const matches = repo.findSymbolsByName(
+        "App\\Http\\Controllers\\OrderController::index",
+      );
       expect(matches.length).toBe(1);
-      expect(matches[0].name).toBe("App\\Http\\Controllers\\OrderController::index");
+      expect(matches[0].name).toBe(
+        "App\\Http\\Controllers\\OrderController::index",
+      );
     });
 
     it("matches symbols queried with un-namespaced Class::method", () => {
       const matches = repo.findSymbolsByName("OrderController::index");
       expect(matches.length).toBe(1);
-      expect(matches[0].name).toBe("App\\Http\\Controllers\\OrderController::index");
+      expect(matches[0].name).toBe(
+        "App\\Http\\Controllers\\OrderController::index",
+      );
     });
 
     it("matches class queried with bare short name", () => {
@@ -162,7 +189,9 @@ describe("Symbol & Query Parameter Symmetry", () => {
     it("matches method queried with bare function name", () => {
       const matches = repo.findSymbolsByName("index");
       expect(matches.length).toBe(1);
-      expect(matches[0].name).toBe("App\\Http\\Controllers\\OrderController::index");
+      expect(matches[0].name).toBe(
+        "App\\Http\\Controllers\\OrderController::index",
+      );
     });
 
     it("returns empty when query does not match", () => {
@@ -174,7 +203,13 @@ describe("Symbol & Query Parameter Symmetry", () => {
   describe("Go Receiver & Method Disambiguation (GO-01)", () => {
     beforeEach(() => {
       const domainId = repo.upsertDomain("billing", { root: "src/billing" });
-      const fileId = repo.upsertFile(domainId, "src/billing/handlers.go", "handler", "gohash", 60);
+      const fileId = repo.upsertFile(
+        domainId,
+        "src/billing/handlers.go",
+        "handler",
+        "gohash",
+        60,
+      );
       repo.replaceFileSymbols(fileId, [
         {
           name: "OrderHandler",
@@ -263,4 +298,3 @@ describe("Symbol & Query Parameter Symmetry", () => {
     });
   });
 });
-

@@ -9,7 +9,10 @@ import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
 import { SeptumError } from "../../src/core/errors.ts";
 import { BoundaryEvaluator } from "../../src/core/boundary/evaluator.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
-import { listSeptumResources, readSeptumResource } from "../../src/mcp/resources-and-prompts.ts";
+import {
+  listSeptumResources,
+  readSeptumResource,
+} from "../../src/mcp/resources-and-prompts.ts";
 import { TOOL_CATALOG } from "../../src/mcp/tool-catalog.ts";
 import { WorkspaceManager } from "../../src/mcp/workspace-manager.ts";
 import { handleMapTool } from "../../src/mcp/tools/map.ts";
@@ -20,7 +23,9 @@ import { handleSymbolTool } from "../../src/mcp/tools/symbol.ts";
 describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
   it("exposes ui://septum/app.html resource with text/html;profile=mcp-app and serves bundled HTML under 10 MiB", async () => {
     const listed = listSeptumResources();
-    const uiRes = listed.resources.find((r) => r.uri === "ui://septum/app.html");
+    const uiRes = listed.resources.find(
+      (r) => r.uri === "ui://septum/app.html",
+    );
     expect(uiRes).toBeDefined();
     expect(uiRes?.mimeType).toBe("text/html;profile=mcp-app");
     expect((uiRes as any)?._meta?.ui?.prefersBorder).toBe(true);
@@ -59,12 +64,18 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     expect((boundaryTool?._meta as any)?.ui).toBeUndefined();
     expect((symbolTool?._meta as any)?.ui).toBeUndefined();
 
-    expect((sliceTool?._meta as any)?.ui?.resourceUri).toBe("ui://septum/app.html");
+    expect((sliceTool?._meta as any)?.ui?.resourceUri).toBe(
+      "ui://septum/app.html",
+    );
     expect((sliceTool?._meta as any)?.ui?.visibility).toEqual(["model", "app"]);
 
-    expect((appTool?._meta as any)?.ui?.resourceUri).toBe("ui://septum/app.html");
+    expect((appTool?._meta as any)?.ui?.resourceUri).toBe(
+      "ui://septum/app.html",
+    );
     expect((appTool?._meta as any)?.ui?.visibility).toEqual(["model", "app"]);
-    expect((appTool?._meta as any)?.["com.google.antigravity/ui"]?.entrypoints).toEqual([
+    expect(
+      (appTool?._meta as any)?.["com.google.antigravity/ui"]?.entrypoints,
+    ).toEqual([
       { type: "aux_pane", title: "Septum Architecture" },
       { type: "global", title: "Septum" },
     ]);
@@ -94,27 +105,65 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     const repo = new SeptumRepository(db.raw);
     const config = ConfigLoader.getDefaultConfig();
     config.domains = {
-      app: { root: "src", allowed_dependencies: ["app"], forbidden_dependencies: [], archetypes: {} },
+      app: {
+        root: "src",
+        allowed_dependencies: ["app"],
+        forbidden_dependencies: [],
+        archetypes: {},
+      },
     };
 
     try {
       mkdirSync(dirname(join(root, "src/index.ts")), { recursive: true });
-      writeFileSync(join(root, "src/index.ts"), "export function ping() { return 1; }\n");
+      writeFileSync(
+        join(root, "src/index.ts"),
+        "export function ping() { return 1; }\n",
+      );
       await new IngestionPipeline(repo, root).run(config);
 
-      const mapRes = await handleMapTool(repo, config, { action: "catalog", format: "text", workspace_path: root }, root);
+      const mapRes = await handleMapTool(
+        repo,
+        config,
+        { action: "catalog", format: "text", workspace_path: root },
+        root,
+      );
       expect((mapRes as any).structuredContent?.schema).toBe("navigation/v1");
       expect((mapRes as any).structuredContent?.workspace_root).toBe(root);
 
-      const symRes = await handleSymbolTool(repo, config, { action: "locate", query: "ping", format: "text", workspace_path: root }, undefined, root);
+      const symRes = await handleSymbolTool(
+        repo,
+        config,
+        {
+          action: "locate",
+          query: "ping",
+          format: "text",
+          workspace_path: root,
+        },
+        undefined,
+        root,
+      );
       expect((symRes as any).structuredContent?.status).toBe("success");
 
-      const sliceRes = await handleTraceVerticalSlice(repo, config, { query: "ping", format: "text", workspace_path: root }, root);
+      const sliceRes = await handleTraceVerticalSlice(
+        repo,
+        config,
+        { query: "ping", format: "text", workspace_path: root },
+        root,
+      );
       expect((sliceRes as any).structuredContent?.query).toBe("ping");
       expect((sliceRes as any).structuredContent?.workspace_root).toBe(root);
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-      const boundaryRes = await handleBoundaryTool(evaluator, config, { scope: "all", format: "text", workspace_path: root }, repo, root);
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
+      const boundaryRes = await handleBoundaryTool(
+        evaluator,
+        config,
+        { scope: "all", format: "text", workspace_path: root },
+        repo,
+        root,
+      );
       expect((boundaryRes as any).structuredContent?.status).toBe("approved");
       expect((boundaryRes as any).structuredContent?.workspace_root).toBe(root);
     } finally {
@@ -137,17 +186,21 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       manager.lastRoot = rootB;
 
       const healthLast = await readSeptumResource(manager, "septum://health");
-      expect(JSON.parse(healthLast.contents[0]!.text).workspace_root).toBe(rootB);
+      expect(JSON.parse(healthLast.contents[0]!.text).workspace_root).toBe(
+        rootB,
+      );
 
       const healthExplicitA = await readSeptumResource(
         manager,
-        `septum://health?workspace=${encodeURIComponent(rootA)}`
+        `septum://health?workspace=${encodeURIComponent(rootA)}`,
       );
-      expect(JSON.parse(healthExplicitA.contents[0]!.text).workspace_root).toBe(rootA);
+      expect(JSON.parse(healthExplicitA.contents[0]!.text).workspace_root).toBe(
+        rootA,
+      );
 
       const appsGuide = await readSeptumResource(
         manager,
-        `septum://apps?workspace=${encodeURIComponent(rootA)}`
+        `septum://apps?workspace=${encodeURIComponent(rootA)}`,
       );
       const parsedApps = JSON.parse(appsGuide.contents[0]!.text);
       expect(parsedApps.ui_resource).toBe("ui://septum/app.html");
@@ -162,8 +215,10 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
   });
 
   it("strips structuredContent for headless septum_symbol on text format while preserving workspace_root on UI-bound tools", async () => {
-    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const { Client } =
+      await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } =
+      await import("@modelcontextprotocol/sdk/inMemory.js");
     const { createMcpServer } = await import("../../src/mcp/server.ts");
 
     const root = mkdtempSync(join(tmpdir(), "septum-transport-shaping-"));
@@ -171,34 +226,56 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     manager.initialRoot = root;
     const server = createMcpServer(manager);
     const client = new Client({ name: "test-client", version: "1.0.0" }, {});
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
 
     try {
       mkdirSync(join(root, ".septum"), { recursive: true });
       mkdirSync(join(root, "src"), { recursive: true });
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "src", allowed_dependencies: ["app"], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src",
+          allowed_dependencies: ["app"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       writeFileSync(join(root, "septum.config.json"), JSON.stringify(config));
-      writeFileSync(join(root, "src/index.ts"), "export function ping() { return 1; }\n");
+      writeFileSync(
+        join(root, "src/index.ts"),
+        "export function ping() { return 1; }\n",
+      );
 
       const db = new SeptumDatabase(join(root, ".septum/septum.db"));
       const repo = new SeptumRepository(db.raw);
       await new IngestionPipeline(repo, root).run(config);
       db.close();
 
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
 
       const symText = await client.callTool({
         name: "septum_symbol",
-        arguments: { action: "locate", query: "ping", format: "text", workspace_path: root },
+        arguments: {
+          action: "locate",
+          query: "ping",
+          format: "text",
+          workspace_path: root,
+        },
       });
       expect(symText.structuredContent).toBeUndefined();
 
       const symJson = await client.callTool({
         name: "septum_symbol",
-        arguments: { action: "locate", query: "ping", format: "json", workspace_path: root },
+        arguments: {
+          action: "locate",
+          query: "ping",
+          format: "json",
+          workspace_path: root,
+        },
       });
       expect((symJson.structuredContent as any)?.workspace_root).toBe(root);
 
@@ -228,32 +305,61 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       mkdirSync(join(root, "src/models"), { recursive: true });
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        factories: { root: "src/factories", allowed_dependencies: ["models"], forbidden_dependencies: [], archetypes: {} },
+        factories: {
+          root: "src/factories",
+          allowed_dependencies: ["models"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       writeFileSync(join(root, "septum.config.json"), JSON.stringify(config));
       writeFileSync(join(root, "src/models/user.ts"), "export class User {}\n");
-      writeFileSync(join(root, "src/factories/user-factory.ts"), 'import { User } from "../models/user";\nexport const makeUser = () => new User();\n');
+      writeFileSync(
+        join(root, "src/factories/user-factory.ts"),
+        'import { User } from "../models/user";\nexport const makeUser = () => new User();\n',
+      );
 
       const db = new SeptumDatabase(join(root, ".septum/septum.db"));
       try {
         const repo = new SeptumRepository(db.raw);
         await new IngestionPipeline(repo, root).run(config);
 
-        const nav = await handleMapTool(repo, config, { action: "catalog", domain: "factories", format: "json" }, root);
+        const nav = await handleMapTool(
+          repo,
+          config,
+          { action: "catalog", domain: "factories", format: "json" },
+          root,
+        );
         const navJson = JSON.parse(nav.content[0]!.text);
         expect(navJson.health.coverage).toBe("partial");
         expect(navJson.health.unresolved_imports).toBe(0);
         expect(navJson.health.incomplete_imports).toBe(1);
         expect(navJson.health.reasons).toContain("target_not_fully_indexed");
 
-        const navText = await handleMapTool(repo, config, { action: "catalog", domain: "factories", format: "text" }, root);
+        const navText = await handleMapTool(
+          repo,
+          config,
+          { action: "catalog", domain: "factories", format: "text" },
+          root,
+        );
         expect(navText.content[0]!.text).toContain("unresolved=0 incomplete=1");
 
-        const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
-        const boundary = await handleBoundaryTool(evaluator, config, { scope: "domain", domain: "factories", format: "json" }, repo, root);
+        const evaluator = new BoundaryEvaluator(
+          repo,
+          new ModuleResolver(root, repo),
+        );
+        const boundary = await handleBoundaryTool(
+          evaluator,
+          config,
+          { scope: "domain", domain: "factories", format: "json" },
+          repo,
+          root,
+        );
         const boundaryJson = JSON.parse(boundary.content[0]!.text);
         expect(boundaryJson.status).toBe("unknown");
-        expect(boundaryJson.incomplete_reasons.target_not_fully_indexed).toBe(1);
+        expect(boundaryJson.incomplete_reasons.target_not_fully_indexed).toBe(
+          1,
+        );
         expect(boundaryJson.message).not.toContain("empty graph");
         expect(boundaryJson.message).toContain("1 target(s) not fully indexed");
       } finally {
@@ -271,7 +377,12 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       mkdirSync(join(root, "src"), { recursive: true });
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "src", allowed_dependencies: ["app"], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src",
+          allowed_dependencies: ["app"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       writeFileSync(join(root, "septum.config.json"), JSON.stringify(config));
       writeFileSync(join(root, "src/index.ts"), "export const ok = true;\n");
@@ -283,7 +394,10 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
 
       manager.initialRoot = root;
       manager.lastRoot = root;
-      const health = JSON.parse((await readSeptumResource(manager, "septum://health")).contents[0]!.text);
+      const health = JSON.parse(
+        (await readSeptumResource(manager, "septum://health")).contents[0]!
+          .text,
+      );
       expect(manager.size).toBe(0);
       expect(health.workspace_root).toBe(root);
       expect(health.status).toBe("complete");
@@ -298,9 +412,12 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
   });
 
   it("uses MCP client roots/list (filtering unsafe $HOME) and updates on notifications/roots/list_changed", async () => {
-    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-    const { ListRootsRequestSchema } = await import("@modelcontextprotocol/sdk/types.js");
+    const { Client } =
+      await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } =
+      await import("@modelcontextprotocol/sdk/inMemory.js");
+    const { ListRootsRequestSchema } =
+      await import("@modelcontextprotocol/sdk/types.js");
     const { homedir } = await import("node:os");
     const { pathToFileURL } = await import("node:url");
     const { createMcpServer } = await import("../../src/mcp/server.ts");
@@ -311,21 +428,29 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
     const server = createMcpServer(manager);
     const client = new Client(
       { name: "roots-client", version: "1.0.0" },
-      { capabilities: { roots: { listChanged: true } } }
+      { capabilities: { roots: { listChanged: true } } },
     );
     let advertisedRoots = [
       { uri: pathToFileURL(homedir()).href, name: "home" },
       { uri: pathToFileURL(rootA).href, name: "repoA" },
     ];
-    client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: advertisedRoots }));
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    client.setRequestHandler(ListRootsRequestSchema, async () => ({
+      roots: advertisedRoots,
+    }));
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
 
     try {
       for (const root of [rootA, rootB]) {
         mkdirSync(join(root, "src"), { recursive: true });
         const config = ConfigLoader.getDefaultConfig();
         config.domains = {
-          app: { root: "src", allowed_dependencies: ["app"], forbidden_dependencies: [], archetypes: {} },
+          app: {
+            root: "src",
+            allowed_dependencies: ["app"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
         };
         writeFileSync(join(root, "septum.config.json"), JSON.stringify(config));
         writeFileSync(join(root, "src/index.ts"), "export const ok = true;\n");
@@ -335,7 +460,10 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
         db.close();
       }
 
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
 
       const mapA = await client.callTool({
         name: "septum_map",
@@ -345,7 +473,10 @@ describe("MCP Server Audit Fixes & MCP App UI (SEP-1865)", () => {
       expect((mapA.structuredContent as any)?.workspace_root).toBe(rootA);
 
       const healthA = await client.readResource({ uri: "septum://health" });
-      expect(JSON.parse((healthA.contents[0] as { text: string }).text).workspace_root).toBe(rootA);
+      expect(
+        JSON.parse((healthA.contents[0] as { text: string }).text)
+          .workspace_root,
+      ).toBe(rootA);
 
       advertisedRoots = [{ uri: pathToFileURL(rootB).href, name: "repoB" }];
       await client.sendRootsListChanged();

@@ -19,10 +19,10 @@ describe("source parser recovery status", () => {
     it(`distinguishes clean and recovered ASTs in ${file}`, async () => {
       const parsed = await engine.parseFile(file, clean);
       expect(parsed.status).toBe("parsed");
-      expect(parsed.symbols.some(s => s.name === symbol)).toBe(true);
+      expect(parsed.symbols.some((s) => s.name === symbol)).toBe(true);
       const recovered = await engine.parseFile(file, `${clean}\n${malformed}`);
       expect(recovered.status).toBe("degraded");
-      expect(recovered.symbols.some(s => s.name === symbol)).toBe(true);
+      expect(recovered.symbols.some((s) => s.name === symbol)).toBe(true);
     });
   }
 });

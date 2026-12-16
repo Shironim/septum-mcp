@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { NestJsSemanticExtractor } from "../../src/core/parser/extractors/nestjs-semantic.ts";
+import { NestJsSemanticExtractor } from "../../src/core/slice/nestjs-semantic.ts";
 
 describe("TS-03 — NestJS Semantic AST Extractor (AST-Native & Async)", () => {
   let tmpDir: string;
@@ -58,11 +58,34 @@ export class OrdersController {
     expect(postSlice?.action_name).toBe("createOrder");
 
     const postChain = JSON.parse(postSlice!.execution_chain_json);
-    expect(postChain.some((c: any) => c.stage === "ingress" && c.symbol === "POST /api/v1/orders")).toBe(true);
-    expect(postChain.some((c: any) => c.stage === "guard" && c.symbol === "AuthGuard")).toBe(true);
-    expect(postChain.some((c: any) => c.stage === "validation" && c.symbol === "CreateOrderDto")).toBe(true);
-    expect(postChain.some((c: any) => c.stage === "controller" && c.symbol === "OrdersController::createOrder")).toBe(true);
-    expect(postChain.some((c: any) => c.stage === "service" && c.symbol === "OrderService::create")).toBe(true);
+    expect(
+      postChain.some(
+        (c: any) => c.stage === "ingress" && c.symbol === "POST /api/v1/orders",
+      ),
+    ).toBe(true);
+    expect(
+      postChain.some(
+        (c: any) => c.stage === "guard" && c.symbol === "AuthGuard",
+      ),
+    ).toBe(true);
+    expect(
+      postChain.some(
+        (c: any) => c.stage === "validation" && c.symbol === "CreateOrderDto",
+      ),
+    ).toBe(true);
+    expect(
+      postChain.some(
+        (c: any) =>
+          c.stage === "controller" &&
+          c.symbol === "OrdersController::createOrder",
+      ),
+    ).toBe(true);
+    expect(
+      postChain.some(
+        (c: any) =>
+          c.stage === "service" && c.symbol === "OrderService::create",
+      ),
+    ).toBe(true);
 
     // 2. GET route verification
     const getSlice = slices.find((s) => s.http_method === "GET");
@@ -71,9 +94,16 @@ export class OrdersController {
     expect(getSlice?.action_name).toBe("getOrder");
 
     const getChain = JSON.parse(getSlice!.execution_chain_json);
-    expect(getChain.some((c: any) => c.stage === "service" && c.symbol === "OrderService::findById")).toBe(true);
+    expect(
+      getChain.some(
+        (c: any) =>
+          c.stage === "service" && c.symbol === "OrderService::findById",
+      ),
+    ).toBe(true);
     // Uncalled service should NOT be hallucinated into execution chain
-    expect(getChain.some((c: any) => c.symbol?.includes("UncalledService"))).toBe(false);
+    expect(
+      getChain.some((c: any) => c.symbol?.includes("UncalledService")),
+    ).toBe(false);
   });
 
   it("handles stacked decorators and ignores decorator text in comments and strings", async () => {
@@ -119,7 +149,7 @@ export class Order {
   id: number;
   total: number;
 }
-      `.trim()
+      `.trim(),
     );
 
     // 2. Service injecting TypeORM repository
@@ -140,7 +170,7 @@ export class OrderService {
     return this.orderRepository.save(data);
   }
 }
-      `.trim()
+      `.trim(),
     );
 
     // 3. Controller
@@ -159,7 +189,7 @@ export class OrdersController {
     return this.orderService.create(payload);
   }
 }
-      `.trim()
+      `.trim(),
     );
 
     const slices = await extractor.extractSlices(tmpDir);
@@ -190,4 +220,3 @@ export class OrdersController {
     expect(entityNode?.file).toBe("src/order.entity.ts");
   });
 });
-

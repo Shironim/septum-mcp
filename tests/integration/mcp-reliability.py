@@ -97,10 +97,13 @@ with tempfile.TemporaryDirectory(prefix='septum-mcp-regression-') as temporary:
         assert tools['septum_app']['_meta']['ui'] == {
             'resourceUri': 'ui://septum/app.html', 'visibility': ['model', 'app'],
         }, tools['septum_app']
-        for name in ('septum_map', 'septum_slice', 'septum_boundary'):
+        assert tools['septum_slice']['_meta']['ui'] == {
+            'resourceUri': 'ui://septum/app.html', 'visibility': ['model', 'app'],
+        }, tools['septum_slice']
+        for name in ('septum_map', 'septum_boundary', 'septum_symbol'):
             assert 'ui' not in tools[name].get('_meta', {}), tools[name]
         app_guide = request('resources/read', {'uri': 'septum://apps'})
-        assert json.loads(app_guide['contents'][0]['text'])['open_via_tools'] == ['septum_app']
+        assert json.loads(app_guide['contents'][0]['text'])['open_via_tools'] == ['septum_app', 'septum_slice']
         open_apps = request('prompts/get', {'name': 'open-apps', 'arguments': {'workspace_path': str(a)}})
         instruction = open_apps['messages'][0]['content']['text']
         assert 'Call `septum_app`' in instruction and 'side pane' in instruction, instruction

@@ -1,3 +1,4 @@
+import { buildScopedImportRelationships } from "../src/core/resolver/dependency-analysis.ts";
 import { describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -26,7 +27,15 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
         forbidden_dependencies: [],
         archetypes: {},
       });
-      const fileId = repo.upsertFile(domainId, "app/service.ts", "service", "hash1", 10, 0, 100);
+      const fileId = repo.upsertFile(
+        domainId,
+        "app/service.ts",
+        "service",
+        "hash1",
+        10,
+        0,
+        100,
+      );
       repo.replaceFileSymbols(fileId, [
         {
           name: "App\\Services\\OrderService::createOrder",
@@ -43,7 +52,7 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
           `EXPLAIN QUERY PLAN
            SELECT s.*, f.path AS file_path, f.content_hash AS indexed_content_hash, d.name AS domain_name
            FROM symbols s JOIN files f ON s.file_id = f.id JOIN domains d ON f.domain_id = d.id
-           WHERE (s.name = ? OR s.leaf_name = ?)`
+           WHERE (s.name = ? OR s.leaf_name = ?)`,
         )
         .all("createOrder", "createOrder");
 
@@ -67,21 +76,40 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
     try {
       mkdirSync(join(root, "app"), { recursive: true });
       mkdirSync(join(root, "shared"), { recursive: true });
-      writeFileSync(join(root, "app/main.ts"), `import { helper } from "../shared/helper";\nexport function main() { return helper(); }\n`);
-      writeFileSync(join(root, "shared/helper.ts"), `export function helper() { return 1; }\n`);
+      writeFileSync(
+        join(root, "app/main.ts"),
+        `import { helper } from "../shared/helper";\nexport function main() { return helper(); }\n`,
+      );
+      writeFileSync(
+        join(root, "shared/helper.ts"),
+        `export function helper() { return 1; }\n`,
+      );
 
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: ["shared"], forbidden_dependencies: [], archetypes: {} },
-        shared: { root: "shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: ["shared"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        shared: {
+          root: "shared",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
 
       const spy = spyOn(repo, "getImportEvidence");
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const res = await handleCheckBoundary(
         evaluator,
         config,
@@ -91,7 +119,7 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
           format: "json",
         },
         repo,
-        root
+        root,
       );
       const payload = JSON.parse(res.content[0]!.text);
       expect(payload.status).toBe("approved");
@@ -139,7 +167,10 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       ] as const) {
         mkdirSync(join(r, "src"), { recursive: true });
         writeFileSync(join(r, "package.json"), JSON.stringify({ name }));
-        writeFileSync(join(r, "septum.config.json"), JSON.stringify({ domains: { src: { root: "src" } } }));
+        writeFileSync(
+          join(r, "septum.config.json"),
+          JSON.stringify({ domains: { src: { root: "src" } } }),
+        );
         writeFileSync(join(r, "src/index.ts"), `export const ${name} = 1;\n`);
       }
 
@@ -161,7 +192,10 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
 
         await aEnteredPromise;
         // Workspace B must complete immediately without waiting for Workspace A
-        const resultB = await manager.runInWorkspace(leaseB.context, async () => "B");
+        const resultB = await manager.runInWorkspace(
+          leaseB.context,
+          async () => "B",
+        );
         expect(resultB).toBe("B");
 
         releaseA();
@@ -182,14 +216,19 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
     const db = new SeptumDatabase(":memory:");
     try {
       execFileSync("git", ["init", "-q"], { cwd: root });
-      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+      execFileSync("git", ["config", "user.email", "test@example.com"], {
+        cwd: root,
+      });
       execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
 
       const put = (file: string, content: string) => {
         mkdirSync(dirname(join(root, file)), { recursive: true });
         writeFileSync(join(root, file), content);
       };
-      put("app/main.ts", `import { ok } from "../shared/ok";\nexport function main() { return ok(); }\n`);
+      put(
+        "app/main.ts",
+        `import { ok } from "../shared/ok";\nexport function main() { return ok(); }\n`,
+      );
       put("shared/ok.ts", `export function ok() { return 1; }\n`);
       put("domain_b/b.ts", `export function b() { return 2; }\n`);
 
@@ -199,19 +238,40 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: ["shared"], forbidden_dependencies: ["domain_b"], archetypes: {} },
-        shared: { root: "shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
-        domain_b: { root: "domain_b", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: ["shared"],
+          forbidden_dependencies: ["domain_b"],
+          archetypes: {},
+        },
+        shared: {
+          root: "shared",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        domain_b: {
+          root: "domain_b",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
       await pipeline.run(config);
 
       // Stage a forbidden import in app/main.ts without touching domain_b/b.ts or shared/ok.ts
-      put("app/main.ts", `import { b } from "../domain_b/b";\nexport function main() { return b(); }\n`);
+      put(
+        "app/main.ts",
+        `import { b } from "../domain_b/b";\nexport function main() { return b(); }\n`,
+      );
       execFileSync("git", ["add", "app/main.ts"], { cwd: root });
 
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const result = await auditStagedFiles(evaluator, config, root, repo);
       expect(result.files).toEqual(["app/main.ts"]);
       expect(result.violations.length).toBeGreaterThan(0);
@@ -228,7 +288,9 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
     const resolveSpy = spyOn(ImportResolver.prototype, "resolve");
     try {
       execFileSync("git", ["init", "-q"], { cwd: root });
-      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+      execFileSync("git", ["config", "user.email", "test@example.com"], {
+        cwd: root,
+      });
       execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
 
       const put = (file: string, content: string) => {
@@ -238,8 +300,14 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       put("package.json", '{"name":"staged-once"}\n');
       put("shared/a.ts", "export const a = 1;\n");
       put("shared/b.ts", "export const b = 2;\n");
-      put("app/f1.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b;\n`);
-      put("app/f2.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b;\n`);
+      put(
+        "app/f1.ts",
+        `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b;\n`,
+      );
+      put(
+        "app/f2.ts",
+        `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b;\n`,
+      );
 
       execFileSync("git", ["add", "."], { cwd: root });
       execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: root });
@@ -247,18 +315,37 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "app", allowed_dependencies: ["shared"], forbidden_dependencies: [], archetypes: {} },
-        shared: { root: "shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "app",
+          allowed_dependencies: ["shared"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        shared: {
+          root: "shared",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
       await new IngestionPipeline(repo, root).run(config);
 
       // Modify and stage app/f1.ts + app/f2.ts (4 total imports)
-      put("app/f1.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b + 1;\n`);
-      put("app/f2.ts", `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b + 2;\n`);
+      put(
+        "app/f1.ts",
+        `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f1 = a + b + 1;\n`,
+      );
+      put(
+        "app/f2.ts",
+        `import { a } from "../shared/a";\nimport { b } from "../shared/b";\nexport const f2 = a + b + 2;\n`,
+      );
       execFileSync("git", ["add", "app/f1.ts", "app/f2.ts"], { cwd: root });
 
       resolveSpy.mockClear();
-      const evaluator = new BoundaryEvaluator(repo, new ModuleResolver(root, repo));
+      const evaluator = new BoundaryEvaluator(
+        repo,
+        new ModuleResolver(root, repo),
+      );
       const result = await auditStagedFiles(evaluator, config, root, repo);
       expect(result.violations).toEqual([]);
       // 4 dependencies total -> resolved once each (not 2x or 3x across proposal & cycle checks)
@@ -278,8 +365,14 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
         mkdirSync(dirname(join(root, file)), { recursive: true });
         writeFileSync(join(root, file), content);
       };
-      put("package.json", '{"name":"resolved-idx","dependencies":{"zod":"^3.0.0"}}\n');
-      put("tsconfig.json", '{"compilerOptions":{"paths":{"@alias":["src/shared/index.ts"]}}}\n');
+      put(
+        "package.json",
+        '{"name":"resolved-idx","dependencies":{"zod":"^3.0.0"}}\n',
+      );
+      put(
+        "tsconfig.json",
+        '{"compilerOptions":{"paths":{"@alias":["src/shared/index.ts"]}}}\n',
+      );
       put("src/shared/index.ts", "export const secret = 42;\n");
       put("src/app/styles.css", "body {}\n");
       put(
@@ -295,8 +388,18 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       const repo = new SeptumRepository(db.raw);
       const config = ConfigLoader.getDefaultConfig();
       config.domains = {
-        app: { root: "src/app", allowed_dependencies: ["shared"], forbidden_dependencies: [], archetypes: {} },
-        shared: { root: "src/shared", allowed_dependencies: [], forbidden_dependencies: [], archetypes: {} },
+        app: {
+          root: "src/app",
+          allowed_dependencies: ["shared"],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
+        shared: {
+          root: "src/shared",
+          allowed_dependencies: [],
+          forbidden_dependencies: [],
+          archetypes: {},
+        },
       };
 
       const pipeline = new IngestionPipeline(repo, root);
@@ -312,7 +415,7 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
            FROM dependencies dep
            JOIN files f ON dep.source_file_id = f.id
            JOIN domains d ON f.domain_id = d.id
-           WHERE dep.resolved_target_file IN (?)`
+           WHERE dep.resolved_target_file IN (?)`,
         )
         .all("src/shared/index.ts");
       const details = planRows.map((r) => r.detail).join(" | ");
@@ -330,19 +433,33 @@ describe("Big-O Complexity & Concurrency Guardrails", () => {
       expect(assetRow?.resolved_target_file).toBeNull();
 
       // Verify getScopedImportRelationships finds inbound @alias -> src/shared/index.ts without full table scan
-      const fullScanSpy = spyOn(repo.dependencies, "getAllDependenciesWithDomains");
-      const scoped = repo.getScopedImportRelationships(root, {
+      const fullScanSpy = spyOn(
+        repo.dependencies,
+        "getAllDependenciesWithDomains",
+      );
+      const scoped = buildScopedImportRelationships(repo.dependencies, root, {
         sourceOrTargetPaths: new Set(["src/shared/index.ts"]),
       });
       expect(fullScanSpy.mock.calls.length).toBe(0);
-      expect(scoped.some((e) => e.source.file === "src/app/main.ts" && e.resolution.source.target === "@alias")).toBe(true);
+      expect(
+        scoped.some(
+          (e) =>
+            e.source.file === "src/app/main.ts" &&
+            e.resolution.source.target === "@alias",
+        ),
+      ).toBe(true);
       fullScanSpy.mockRestore();
 
       // Verify JIT single-file ingestFile also populates resolved_target_file
       put("src/shared/helper.ts", "export const helper = 99;\n");
-      put("src/app/jit.ts", `import { helper } from "../shared/helper";\nexport const h = helper;\n`);
+      put(
+        "src/app/jit.ts",
+        `import { helper } from "../shared/helper";\nexport const h = helper;\n`,
+      );
       await pipeline.ingestFile(join(root, "src/app/jit.ts"), config);
-      const jitRows = repo.getDependencyResolutionRows({ filePaths: ["src/app/jit.ts"] });
+      const jitRows = repo.getDependencyResolutionRows({
+        filePaths: ["src/app/jit.ts"],
+      });
       expect(jitRows).toHaveLength(1);
       expect(jitRows[0]!.resolved_target_file).toBe("src/shared/helper.ts");
     } finally {

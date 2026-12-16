@@ -8,7 +8,9 @@ import { TopologyDetector } from "../../src/core/discovery/topology-detector.ts"
 
 describe("F2-02: Domain Registration & Topology Preservation on Repeat Init", () => {
   it("should preserve manual domain root, dependencies, and archetypes on repeat init", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-domain-preserve-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-domain-preserve-"),
+    );
     const dbPath = path.join(tmpDir, ".septum", "septum.db");
 
     try {
@@ -16,12 +18,21 @@ describe("F2-02: Domain Registration & Topology Preservation on Repeat Init", ()
       fs.mkdirSync(path.join(tmpDir, "src", "core"), { recursive: true });
       fs.mkdirSync(path.join(tmpDir, "src", "cli"), { recursive: true });
       fs.mkdirSync(path.join(tmpDir, "src", "types"), { recursive: true });
-      fs.writeFileSync(path.join(tmpDir, "src", "core", "index.ts"), "export const core = 1;\n");
-      fs.writeFileSync(path.join(tmpDir, "src", "cli", "index.ts"), "export const cli = 1;\n");
-      fs.writeFileSync(path.join(tmpDir, "src", "types", "index.ts"), "export const types = 1;\n");
+      fs.writeFileSync(
+        path.join(tmpDir, "src", "core", "index.ts"),
+        "export const core = 1;\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "src", "cli", "index.ts"),
+        "export const cli = 1;\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "src", "types", "index.ts"),
+        "export const types = 1;\n",
+      );
       fs.writeFileSync(
         path.join(tmpDir, "package.json"),
-        JSON.stringify({ name: "fixture-preserve", version: "1.0.0" })
+        JSON.stringify({ name: "fixture-preserve", version: "1.0.0" }),
       );
 
       // 2. Initial DB setup with custom domain policy
@@ -47,9 +58,15 @@ describe("F2-02: Domain Registration & Topology Preservation on Repeat Init", ()
       const coreRecord = repo.domains.getDomainByName("core");
       expect(coreRecord).toBeDefined();
       expect(coreRecord?.root_path).toBe("manual/core");
-      expect(JSON.parse(coreRecord?.allowed_deps_json || "[]")).toEqual(["billing"]);
-      expect(JSON.parse(coreRecord?.forbidden_deps_json || "[]")).toEqual(["orders"]);
-      expect(JSON.parse(coreRecord?.archetypes_json || "{}")).toEqual({ widget: "*.ts" });
+      expect(JSON.parse(coreRecord?.allowed_deps_json || "[]")).toEqual([
+        "billing",
+      ]);
+      expect(JSON.parse(coreRecord?.forbidden_deps_json || "[]")).toEqual([
+        "orders",
+      ]);
+      expect(JSON.parse(coreRecord?.archetypes_json || "{}")).toEqual({
+        widget: "*.ts",
+      });
 
       // 5. Verify that user-domain is preserved
       const userDomainRecord = repo.domains.getDomainByName("user-domain");
@@ -80,15 +97,20 @@ describe("F2-02: Domain Registration & Topology Preservation on Repeat Init", ()
   });
 
   it("should reset policies when forceResetPolicies is explicitly true", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "septum-domain-force-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "septum-domain-force-"),
+    );
     const dbPath = path.join(tmpDir, ".septum", "septum.db");
 
     try {
       fs.mkdirSync(path.join(tmpDir, "src", "core"), { recursive: true });
-      fs.writeFileSync(path.join(tmpDir, "src", "core", "index.ts"), "export const core = 1;\n");
+      fs.writeFileSync(
+        path.join(tmpDir, "src", "core", "index.ts"),
+        "export const core = 1;\n",
+      );
       fs.writeFileSync(
         path.join(tmpDir, "package.json"),
-        JSON.stringify({ name: "fixture-force", version: "1.0.0" })
+        JSON.stringify({ name: "fixture-force", version: "1.0.0" }),
       );
 
       const db = new SeptumDatabase(dbPath);

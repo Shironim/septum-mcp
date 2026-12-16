@@ -10,8 +10,14 @@ describe("septum sync command", () => {
     rmSync(tempFixture, { recursive: true, force: true });
     mkdirSync(join(tempFixture, "src"), { recursive: true });
     mkdirSync(join(tempFixture, ".septum"), { recursive: true });
-    writeFileSync(join(tempFixture, "package.json"), JSON.stringify({ name: "sync-fixture" }));
-    writeFileSync(join(tempFixture, "src", "index.ts"), "export const hello = 'world';\n");
+    writeFileSync(
+      join(tempFixture, "package.json"),
+      JSON.stringify({ name: "sync-fixture" }),
+    );
+    writeFileSync(
+      join(tempFixture, "src", "index.ts"),
+      "export const hello = 'world';\n",
+    );
   });
 
   afterEach(() => {
@@ -19,6 +25,8 @@ describe("septum sync command", () => {
   });
 
   it("runs sync command without errors against isolated disposable fixture", async () => {
-    await expect(handleSyncCommand({ json: true, workspaceRoot: tempFixture })).resolves.toBeUndefined();
+    await expect(
+      handleSyncCommand({ json: true, workspaceRoot: tempFixture }),
+    ).resolves.toBeUndefined();
   });
 });
