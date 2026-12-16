@@ -71,3 +71,4 @@ report*.txt
 
 # Strata AST cache
 .strata/
+.repomix-parts/
