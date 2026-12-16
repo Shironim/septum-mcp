@@ -5,7 +5,7 @@
 [![Version: 0.7.0](https://img.shields.io/badge/Version-0.7.0-blue)](package.json)
 [![Runtime: Bun](https://img.shields.io/badge/Runtime-Bun-black?logo=bun)](https://bun.sh)
 [![Protocol: Model Context Protocol](https://img.shields.io/badge/Protocol-MCP-green)](https://modelcontextprotocol.io/)
-[![Database: SQLite WAL](https://img.shields.io/badge/Database-SQLite%20(bun:sqlite)-003B57?logo=sqlite)](https://sqlite.org/)
+[![Database: SQLite WAL](<https://img.shields.io/badge/Database-SQLite%20(bun:sqlite)-003B57?logo=sqlite>)](https://sqlite.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
 Septum is a local static-analysis MCP server and CLI that keeps AI coding agents oriented and within architectural boundaries. Instead of reading entire files or guessing module rules, agents query a local SQLite AST index (`.septum/septum.db`) for compact domain maps, budget-bounded symbol context, static flow slices, and deterministic import/boundary checks before and after edits.
@@ -26,7 +26,7 @@ Septum is a local static-analysis MCP server and CLI that keeps AI coding agents
 - **Entrypoint Adapters:** Selected patterns in Laravel, Symfony, MCP/CLI, NestJS, Express, Fastify, Hono, Elysia, Next.js App Router, FastAPI, Django, Flask, and Go.
 - **Import Resolution:** Supported patterns across JS/TS, PHP, Python manifests/lockfiles, Go workspaces/replacements, Rust Cargo/modules, Ruby literal requires/gems, Java source projects, and C# namespaces/project references.
 
-> **Static Analysis Scope:** Septum evaluates source files and dependency policies statically—it does not execute the target application or establish complete runtime call graphs. Application behavior still requires application tests. See [implemented features](docs/feature/README.md) and [import resolution](docs/feature/import-resolution.md) for full tool contracts and known limits.
+> **Static Analysis Scope:** Septum evaluates source files and dependency policies statically—it does not execute the target application or establish complete runtime call graphs. Application behavior still requires application tests. See [tools overview](docs/site/tools/index.md) and [import resolution](docs/site/architecture/import-resolution.md) for full tool contracts and known limits.
 
 ---
 
@@ -37,11 +37,13 @@ Septum is a local static-analysis MCP server and CLI that keeps AI coding agents
 Precompiled executables bundle the runtime:
 
 **Linux & macOS:**
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shironim/septum-mcp/master/install.sh | bash
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 irm https://raw.githubusercontent.com/Shironim/septum-mcp/master/install.ps1 | iex
 ```
@@ -96,23 +98,24 @@ If your MCP client is not configured via `septum init`, add Septum to your harne
   }
 }
 ```
-*(Or use `"command": "bunx", "args": ["@dimassetoid/septum-mcp", "serve"]` when invoking through Bun.)*
+
+_(Or use `"command": "bunx", "args": ["@dimassetoid/septum-mcp", "serve"]` when invoking through Bun.)_
 
 ---
 
 ## CLI Reference
 
-| Command | Description |
-|---|---|
-| `septum init [--yes] [--harness <list>] [--force]` | Scaffold or refresh Septum-managed agent integrations (4 harnesses) and update `.septum/septum.db` topology/index by default while preserving user hooks and other MCP servers; `--force` overwrites user-customized managed configs |
-| `septum sync [--prune-empty] [--json]` | Synchronize AST and update `.septum/septum.db` using `git-delta`, adaptive parallel Tree-sitter worker pool (`SEPTUM_DISABLE_WORKERS=1`), or full scan |
-| `septum classify <path> <label> [--note <text>] [--remove] [--json]` | Confirm and store (or remove) a label in SQLite for an unclassified non-domain folder |
-| `septum check [--strict] [--staged] [--domain <name>] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots |
-| `septum stats [workspace] [--json]` | Summarize recent MCP tool calls, error rates, and latency/size percentiles from `.septum/septum.log` |
-| `septum hook pre-write [--claude\|--codex\|--opencode\|--exit-code-2]` | Reconstruct supported candidate edits from stdin and evaluate their imports (interception depends on client hook configuration) |
-| `septum serve [--no-daemon]` | Start the MCP server (auto-attaches/spawns shared user daemon via `$XDG_RUNTIME_DIR/septum-mcp/daemon.sock` or `~/.septum/run/daemon.sock`; override via `SEPTUM_DAEMON_DIR`, or pass `--no-daemon` / `SEPTUM_NO_DAEMON=1`) |
-| `septum daemon status \| stop` | Inspect or stop the shared local Septum background daemon (`SEPTUM_DAEMON_DIR`, `SEPTUM_DAEMON_IDLE_MS`) |
-| `septum update [version] [--check] [--json]` | Update Septum to the latest (or specified) version across `standalone`, `bun-global`, or `npm-global` installations |
+| Command                                                                                                                       | Description                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `septum init [--yes] [--harness <list>] [--force]`                                                                            | Scaffold or refresh Septum-managed agent integrations (4 harnesses) and update `.septum/septum.db` topology/index by default while preserving user hooks and other MCP servers; `--force` overwrites user-customized managed configs |
+| `septum sync [--prune-empty] [--json]`                                                                                        | Synchronize AST and update `.septum/septum.db` using `git-delta`, adaptive parallel Tree-sitter worker pool (`SEPTUM_DISABLE_WORKERS=1`), or full scan                                                                               |
+| `septum classify <path> <label> [--note <text>] [--remove] [--json]`                                                          | Confirm and store (or remove) a label in SQLite for an unclassified non-domain folder                                                                                                                                                |
+| `septum check [--strict] [--staged] [--domain <name>] [--baseline \| --save-baseline \| --clear-baseline] [--force] [--json]` | Verify boundary rules, detect leaks/cycles, and diff or manage legacy baseline snapshots                                                                                                                                             |
+| `septum stats [workspace] [--json]`                                                                                           | Summarize recent MCP tool calls, error rates, and latency/size percentiles from `.septum/septum.log`                                                                                                                                 |
+| `septum hook pre-write [--claude\|--codex\|--opencode\|--exit-code-2]`                                                        | Reconstruct supported candidate edits from stdin and evaluate their imports (interception depends on client hook configuration)                                                                                                      |
+| `septum serve [--no-daemon]`                                                                                                  | Start the MCP server (auto-attaches/spawns shared user daemon via `$XDG_RUNTIME_DIR/septum-mcp/daemon.sock` or `~/.septum/run/daemon.sock`; override via `SEPTUM_DAEMON_DIR`, or pass `--no-daemon` / `SEPTUM_NO_DAEMON=1`)          |
+| `septum daemon status \| stop`                                                                                                | Inspect or stop the shared local Septum background daemon (`SEPTUM_DAEMON_DIR`, `SEPTUM_DAEMON_IDLE_MS`)                                                                                                                             |
+| `septum update [version] [--check] [--json]`                                                                                  | Update Septum to the latest (or specified) version across `standalone`, `bun-global`, or `npm-global` installations                                                                                                                  |
 
 ---
 
@@ -126,7 +129,10 @@ import { createSeptumEngine } from "@dimassetoid/septum-mcp";
 const engine = createSeptumEngine({ workspacePath: process.cwd() });
 try {
   await engine.sync();
-  const catalog = await engine.map({ dependency_granularity: "file", include_analysis: true });
+  const catalog = await engine.map({
+    dependency_granularity: "file",
+    include_analysis: true,
+  });
   const boundary = await engine.checkBoundary({ scope: "all" });
   console.log(catalog.health, boundary.status);
 } finally {
@@ -138,10 +144,11 @@ try {
 
 ## Documentation
 
-- [Implemented Features & Limits](docs/feature/README.md) — Tool behaviors, language coverage, and verification scope
-- [MCP Resources, Prompts & Apps](docs/feature/mcp-resources-and-prompts.md) — Workspace resources, workflow playbooks, and the Septum Architecture UI
-- [Symbol Context Contract](docs/feature/symbol-context-contract.md) — Deep context selection, byte budgets, and pagination
-- [Import Resolution](docs/feature/import-resolution.md) — Supported static targets and unresolved boundaries
+- [Tools Overview & Limits](docs/site/tools/index.md) — Tool behaviors, language coverage, and verification scope
+- [MCP Resources, Prompts & Apps](docs/site/guide/resources-and-prompts.md) — Workspace resources, workflow playbooks, and the Septum Architecture UI
+- [Hooks & Git Integration](docs/site/guide/hooks.md) — Pre-write CLI hooks, shell wrappers, and pre-commit checks
+- [Symbol Context Contract](docs/site/contracts/symbol-context-contract.md) — Deep context selection, byte budgets, and pagination
+- [Import Resolution](docs/site/architecture/import-resolution.md) — Supported static targets and unresolved boundaries
 
 ---
 

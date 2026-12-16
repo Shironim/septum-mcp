@@ -11,10 +11,12 @@ Septum coordinates domain policy, static AST indexing, and filesystem change tra
 ## Policy & Database Ownership
 
 ### SQLite Single Source of Truth (`policy_owner: "database"`)
+
 - `.septum/septum.db` is the sole policy owner (`policy_owner: "database"`). Registered domains, dependency policies (`allowed_dependencies`, `forbidden_dependencies`), folder classifications (`folder_labels`), enforcement mode (`warn` | `strict`), and ignore patterns are all stored in SQLite.
 - Registering or updating domains via `septum_map(action: "register")` or classifying non-domain folders via `septum_map(action: "classify")` / `septum classify` writes directly to `.septum/septum.db` and bumps `workspace_revision`.
 
 ### Database Location
+
 - Default path: `<workspace_root>/.septum/septum.db`.
 - While `settings.db_path` supports custom paths, MCP initialization checks and generated hook wrappers look for `.septum/septum.db` at the default location.
 
@@ -24,14 +26,14 @@ Septum coordinates domain policy, static AST indexing, and filesystem change tra
 
 The local database operates in WAL mode (`PRAGMA journal_mode = WAL`, with bounded exponential-backoff retry for `SQLITE_BUSY` during concurrent WAL and schema initialization), foreign keys enabled, and schema version `PRAGMA user_version = 5`:
 
-| Table | Stored Static Facts |
-|---|---|
-| `domains` | Registered domain names, physical roots, and allowed/forbidden dependency policies. |
-| `files` | Workspace-relative paths, content hashes, language metadata, and archetypes. |
-| `symbols` | Extracted symbol names, leaf names, kinds, signatures, and indexed line spans. |
-| `dependencies` | Extracted import statements, resolved target references, and source lines. |
-| `vertical_slices` | Stored static entrypoint records and relationship chains. |
-| `repo_meta` | Sync status (`running`, `complete`, `error`), settings JSON, revisions, observed inputs, and diagnostics. |
+| Table                | Stored Static Facts                                                                                                                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domains`            | Registered domain names, physical roots, and allowed/forbidden dependency policies.                                                                                                                                                |
+| `files`              | Workspace-relative paths, content hashes, language metadata, and archetypes.                                                                                                                                                       |
+| `symbols`            | Extracted symbol names, leaf names, kinds, signatures, and indexed line spans.                                                                                                                                                     |
+| `dependencies`       | Extracted import statements, resolved target references, and source lines.                                                                                                                                                         |
+| `vertical_slices`    | Stored static entrypoint records and relationship chains.                                                                                                                                                                          |
+| `repo_meta`          | Sync status (`running`, `complete`, `error`), settings JSON, revisions, observed inputs, and diagnostics.                                                                                                                          |
 | `boundary_snapshots` | Saved baseline violation/warning snapshots (`snapshot_key`, `scope`, `domain`, `workspace_revision`, `enforcement_mode`, partial flags/reasons, violations, and warnings) used by `septum_boundary` and `septum check --baseline`. |
 
 Database records are a derivative static index, never authoritative application state. If a corrupt database file is encountered, initialization surfaces an error rather than silently overwriting the file.

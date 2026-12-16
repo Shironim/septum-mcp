@@ -16,8 +16,8 @@ badge: UI Tool
 
 ## Parameters & Metadata
 
-| Parameter | Behavior |
-|---|---|
+| Parameter        | Behavior                                                          |
+| ---------------- | ----------------------------------------------------------------- |
 | `workspace_path` | Optional explicit workspace root path in multi-root environments. |
 
 - **UI Resource URI:** `ui://septum/app.html` (`text/html;profile=mcp-app`, `prefersBorder: true`).

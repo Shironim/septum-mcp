@@ -1,7 +1,7 @@
 ---
 title: Resources, App & Prompts
 description: Built-in MCP resources, the interactive Septum Architecture UI, and guided workflow prompts.
-badge: v0.7.2
+badge: v0.7.3
 ---
 
 Alongside its analysis tools, Septum exposes the `septum_app` MCP App tool, five MCP resources, a resource template (`septum://domain/{name}`), and five workflow prompts.
@@ -16,14 +16,14 @@ Alongside its analysis tools, Septum exposes the `septum_app` MCP App tool, five
 
 All `septum://` data resources accept an optional `?workspace=<path>` query parameter; otherwise they resolve via MCP client roots, the most recently used workspace from tool calls, or the server's initial workspace.
 
-| URI | Content Type | Description |
-| :--- | :--- | :--- |
-| `septum://domains` | `application/json` | Compact module/domain catalog (same data as `septum_map`). |
-| `septum://health` | `application/json` | Sync status, last sync time, indexed counts, and watcher state without triggering a re-index. |
-| `septum://boundaries` | `application/json` | Workspace-wide static boundary audit (same as `septum_boundary` with `scope: "all"`). |
-| `septum://apps` | `application/json` | MCP App entrypoint (`septum_app`), coverage diagnostics, and suggested next actions. |
-| `septum://domain/{name}` | `application/json` | Detailed view for a single registered module/domain. |
-| `ui://septum/app.html` | `text/html;profile=mcp-app` | Interactive **Septum Architecture** UI panel for exploring domains, slices, and boundary audits. |
+| URI                      | Content Type                | Description                                                                                      |
+| :----------------------- | :-------------------------- | :----------------------------------------------------------------------------------------------- |
+| `septum://domains`       | `application/json`          | Compact module/domain catalog (same data as `septum_map`).                                       |
+| `septum://health`        | `application/json`          | Sync status, last sync time, indexed counts, and watcher state without triggering a re-index.    |
+| `septum://boundaries`    | `application/json`          | Workspace-wide static boundary audit (same as `septum_boundary` with `scope: "all"`).            |
+| `septum://apps`          | `application/json`          | MCP App entrypoint (`septum_app`), coverage diagnostics, and suggested next actions.             |
+| `septum://domain/{name}` | `application/json`          | Detailed view for a single registered module/domain.                                             |
+| `ui://septum/app.html`   | `text/html;profile=mcp-app` | Interactive **Septum Architecture** UI panel for exploring domains, slices, and boundary audits. |
 
 ## Workflow Prompts
 

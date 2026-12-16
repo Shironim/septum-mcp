@@ -13,12 +13,14 @@ badge: Contract
 Applied automatically for `.ts`, `.mts`, `.cts`, and `.tsx` declarations (`/\.(?:ts|mts|cts|tsx)$/`) when bounded source options are not supplied, or explicitly via `context_mode: "deep"`.
 
 ### How It Works
+
 - Creates an isolated in-memory TypeScript program (`noLib: true`, `noResolve: true`) informed by indexed import relationships rather than loading the entire workspace dependency graph.
 - Selects the target declaration followed by supporting local and imported declarations/type contracts up to **`max_depth`** import edges (default `2`, accepted range `1–4`).
 - For type-only supporting classes, projects public instance signatures while omitting constructor bodies, private/protected/static members, and initializers.
 - Supports limited static pruning for known literal call arguments (`selection` items).
 
 ### Bounds & Output Items
+
 - **Byte Budget (`budget_bytes`):** Default `16,384` bytes (accepted range `2,048–2,097,152` bytes), measured over the serialized content response envelope (not an LLM token count).
 - **Selection Caps:** Maximum `256` items, `64` bound files, and `8 MiB` selected source reads.
 - **Item Kinds:** `source` (with 1-based inclusive spans and UTF-16 fragment offsets), `type_contract`, `relationship`, `selection`, and `diagnostic`.

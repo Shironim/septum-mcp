@@ -20,13 +20,13 @@ badge: Flow Tool
 
 ## Query Matching & Parameters
 
-| Parameter | Behavior |
-|---|---|
-| `query` | Required. Matches HTTP method/URI (`POST /orders`, `/orders/{id}`), controller actions (`OrderController@store`, `OrderController::store`), triggers (`JOB ProcessOrderJob`, `CLI order:cleanup`, `EVENT OrderPlacedListener`), or token-scored task phrases. |
-| `max_depth` | Defaults to `5`, clamped to `1–8` hops in the returned chain. Use `6–8` for deep Event/Job/Queue traces. |
-| `controller_file` | Optional exact catalog controller/handler file hint used to disambiguate when multiple routes or actions match. |
-| `format` | `"text"` (default compact summary) or `"json"` (structured payload). |
-| `workspace_path` | Explicit workspace root path in multi-root environments. |
+| Parameter         | Behavior                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`           | Required. Matches HTTP method/URI (`POST /orders`, `/orders/{id}`), controller actions (`OrderController@store`, `OrderController::store`), triggers (`JOB ProcessOrderJob`, `CLI order:cleanup`, `EVENT OrderPlacedListener`), or token-scored task phrases. |
+| `max_depth`       | Defaults to `5`, clamped to `1–8` hops in the returned chain. Use `6–8` for deep Event/Job/Queue traces.                                                                                                                                                      |
+| `controller_file` | Optional exact catalog controller/handler file hint used to disambiguate when multiple routes or actions match.                                                                                                                                               |
+| `format`          | `"text"` (default compact summary) or `"json"` (structured payload).                                                                                                                                                                                          |
+| `workspace_path`  | Explicit workspace root path in multi-root environments.                                                                                                                                                                                                      |
 
 When multiple entrypoints match or tie on relevance score, `septum_slice` returns `status: "ambiguous"` with bounded alternatives rather than silently guessing one chain.
 
@@ -36,12 +36,12 @@ When multiple entrypoints match or tie on relevance score, `septum_slice` return
 
 During `septum sync` or on-demand refresh, Septum runs **13 semantic adapters** complemented by generic call-graph fallback and GraphQL entrypoint normalization:
 
-| Ecosystem | Registered Semantic Adapters (13) |
-|---|---|
-| **PHP** | Laravel, Symfony |
-| **TypeScript / JavaScript** | NestJS, Express, Fastify, Hono, Elysia, Next.js App Router, MCP / CLI |
-| **Python** | FastAPI, Django, Flask |
-| **Go** | Go HTTP patterns (selected standard HTTP / Gin / Echo / Chi / Fiber routing) |
+| Ecosystem                   | Registered Semantic Adapters (13)                                            |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| **PHP**                     | Laravel, Symfony                                                             |
+| **TypeScript / JavaScript** | NestJS, Express, Fastify, Hono, Elysia, Next.js App Router, MCP / CLI        |
+| **Python**                  | FastAPI, Django, Flask                                                       |
+| **Go**                      | Go HTTP patterns (selected standard HTTP / Gin / Echo / Chi / Fiber routing) |
 
 ---
 

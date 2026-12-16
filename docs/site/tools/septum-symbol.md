@@ -18,6 +18,7 @@ badge: AST Tool
 ## Actions
 
 ### 1. Locate (`action: "locate"`, default)
+
 Searches indexed declarations by name, container/member syntax (`Class::method`, `obj->method`, `module.fn`), or supported PHP/Python error traces:
 
 ```json
@@ -35,17 +36,19 @@ Searches indexed declarations by name, container/member syntax (`Class::method`,
 - Symbols spanning more than 300 lines carry a `complexity_smell` flag (a line-count signal, not control-flow complexity).
 
 ### 2. Context (`action: "context"` or alias `"inspect"`)
+
 Retrieves declaration source and supporting context using one of two engines:
 
-| Selection Condition | Engine |
-|---|---|
+| Selection Condition                                                                                                               | Engine                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `context_mode: "deep"` on `.ts`/`.tsx`/`.mts`/`.cts`, or automatic on `/\.(?:ts\|mts\|cts\|tsx)$/` without bounded source options | **Deep TypeScript Context** (`referenced-typescript-declarations/v4`) — selects target and supporting local/imported declarations and type contracts up to `max_depth` import edges (default `2`, range `1–4`) within `budget_bytes`. See [Deep & Source Context](/docs/contracts/symbol-context-contract). |
-| `context_mode: "deep"` on non-TS extensions | **Universal Deep Context** (`referenced-universal-declarations/v1`) — returns target implementation, target-line import relationships, and direct outbound symbol dependencies within `budget_bytes` (default `65,536` bytes, up to `32` items). |
-| `context_mode: "source"`, automatic on non-TS extension, or `include_source` / `source_start_line` / `source_line_limit` supplied | **Bounded Source Inspection** — reads up to `120` lines by default (capped at `200` lines) inside the declaration, verifying the current disk hash against the index (`source_slice.status`). |
+| `context_mode: "deep"` on non-TS extensions                                                                                       | **Universal Deep Context** (`referenced-universal-declarations/v1`) — returns target implementation, target-line import relationships, and direct outbound symbol dependencies within `budget_bytes` (default `65,536` bytes, up to `32` items).                                                            |
+| `context_mode: "source"`, automatic on non-TS extension, or `include_source` / `source_start_line` / `source_line_limit` supplied | **Bounded Source Inspection** — reads up to `120` lines by default (capped at `200` lines) inside the declaration, verifying the current disk hash against the index (`source_slice.status`).                                                                                                               |
 
-*(Note: `context_mode: "deep"` rejects `include_source`, `source_start_line`, and `source_line_limit`; bounded source mode rejects `continuation` and `budget_bytes`/`max_depth` when paired with bounded source options. When `semantic_depth: 2` or short slices <= 15 lines are inspected in source mode, Septum may attempt heuristic 1-hop delegation expansion—treat delegated snippets as static hints rather than verified runtime callees.)*
+_(Note: `context_mode: "deep"` rejects `include_source`, `source_start_line`, and `source_line_limit`; bounded source mode rejects `continuation` and `budget_bytes`/`max_depth` when paired with bounded source options. Pass `target_mode: "summary"` to emit only the target's signature at hop 0 so hop-1 callees fit on page 1. When `semantic_depth: 2` or short slices <= 15 lines are inspected in source mode, Septum may attempt heuristic 1-hop delegation expansion—treat delegated snippets as static hints rather than verified runtime callees.)_
 
 ### 3. Read Slice (`action: "read_slice"`)
+
 Reads a bounded line range directly from a file or `symbol_ref` with optional SHA-256 freshness validation:
 
 ```json
@@ -62,6 +65,7 @@ Reads a bounded line range directly from a file or `symbol_ref` with optional SH
 - Verifies workspace containment and compares the disk file SHA-256 hash against `symbol_ref.indexed_content_hash`, `expected_content_hash`, or the indexed hash. If the file changed on disk, returns `status: "stale_source"` (`code: "STALE_SOURCE"`) and recommends `septum_map(action: 'sync')`.
 
 ### 4. Impact (`action: "impact"`)
+
 Inspects static dependency hints for a declaration:
 
 ```json

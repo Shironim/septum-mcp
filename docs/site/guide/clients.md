@@ -24,6 +24,7 @@ During `septum init` (or non-interactively via `--harness`), Septum can scaffold
 If you configure your MCP client manually, point it to `septum serve` (or via `bunx`).
 
 ### Using the Standalone Binary
+
 ```json
 {
   "mcpServers": {
@@ -36,6 +37,7 @@ If you configure your MCP client manually, point it to `septum serve` (or via `b
 ```
 
 ### Using `bunx`
+
 ```json
 {
   "mcpServers": {
