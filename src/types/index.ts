@@ -264,35 +264,6 @@ export interface FileConnectionsSummary {
   imported_by?: string[];
 }
 
-/** @deprecated Legacy declaration-catalog response; scheduled for removal in v0.7.0. */
-export interface DomainCatalogResponse {
-  domain: string;
-  root: string;
-  detail_level?: "compact" | "full";
-  total_files?: number;
-  showing_files?: number;
-  allowed_dependencies: string[];
-  forbidden_dependencies: string[];
-  files: Array<{
-    path: string;
-    archetype: ArchetypeKind;
-    line_count?: number;
-    connections?: FileConnectionsSummary;
-    declarations?: SymbolReference[];
-    symbols: Array<{
-      name: string;
-      kind: SymbolKind;
-      line_span?: string;
-      methods_count?: number;
-      properties_count?: number;
-      properties?: string[];
-      methods?: string[];
-      signatures?: string[];
-    }>;
-  }>;
-  agent_hint?: string;
-}
-
 /** Navigation facts omit source, signatures and declaration identities. */
 export interface NavigationFile {
   path: string;
