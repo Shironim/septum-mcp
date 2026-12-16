@@ -15,7 +15,7 @@ pre-commit:
       glob: "*.{js,jsx,ts,tsx,mjs,cjs}"
       env:
         ESLINT_FAST: "1"
-      run: bunx eslint --max-warnings=0 {staged_files}
+      run: bunx eslint --no-warn-ignored --max-warnings=0 {staged_files}
 
 commit-msg:
   commands:
