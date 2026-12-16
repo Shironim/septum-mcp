@@ -16,18 +16,19 @@ export interface VersionCacheEntry {
 }
 
 export const SEPTUM_PACKAGE_NAME: string = packageJson.name || "septum";
+/** @public Referenced dynamically in version tests. */
 export const SEPTUM_CURRENT_VERSION: string = packageJson.version;
 export const SEPTUM_VERSION: string = packageJson.version;
-export const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-export const DEFAULT_TIMEOUT_MS = 1500; // 1.5s strict timeout
-export const DEFAULT_FAILURE_BACKOFF_MS = 15 * 60 * 1000; // 15 mins backoff on network failure
+const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DEFAULT_TIMEOUT_MS = 1500; // 1.5s strict timeout
 
-export function getDefaultCachePath(): string {
+function getDefaultCachePath(): string {
   return path.join(os.homedir(), ".septum", "version-check.json");
 }
 
 export function parseSemver(v: string): [number, number, number] {
-  const clean = (v.trim().replace(/^v/, "").split("-")[0] ?? "").split("+")[0] ?? "";
+  const clean =
+    (v.trim().replace(/^v/, "").split("-")[0] ?? "").split("+")[0] ?? "";
   const [maj, min, patch] = clean.split(".").map((n) => parseInt(n, 10));
   return [
     maj !== undefined && Number.isFinite(maj) ? maj : 0,
@@ -47,7 +48,9 @@ export function isNewerVersion(current: string, latest: string): boolean {
   return lPatch > cPatch;
 }
 
-export function readVersionCache(cachePath: string = getDefaultCachePath()): VersionCacheEntry | null {
+export function readVersionCache(
+  cachePath: string = getDefaultCachePath(),
+): VersionCacheEntry | null {
   try {
     if (!fs.existsSync(cachePath)) return null;
     const raw = fs.readFileSync(cachePath, "utf8");
@@ -55,7 +58,10 @@ export function readVersionCache(cachePath: string = getDefaultCachePath()): Ver
     if (parsed && typeof parsed.last_checked === "number") {
       return {
         last_checked: parsed.last_checked,
-        latest_version: typeof parsed.latest_version === "string" ? parsed.latest_version.trim() : null,
+        latest_version:
+          typeof parsed.latest_version === "string"
+            ? parsed.latest_version.trim()
+            : null,
       };
     }
   } catch {
@@ -66,7 +72,7 @@ export function readVersionCache(cachePath: string = getDefaultCachePath()): Ver
 
 export function writeVersionCache(
   cachePath: string = getDefaultCachePath(),
-  entry: VersionCacheEntry
+  entry: VersionCacheEntry,
 ): void {
   try {
     const dir = path.dirname(cachePath);
@@ -81,7 +87,7 @@ export function writeVersionCache(
 
 export async function fetchLatestNpmVersion(
   packageName: string = SEPTUM_PACKAGE_NAME,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<string | null> {
   const encodedName = packageName.startsWith("@")
     ? "@" + encodeURIComponent(packageName.slice(1))
@@ -127,7 +133,7 @@ export interface CheckVersionOptions {
 }
 
 export async function checkRuntimeVersion(
-  options: CheckVersionOptions = {}
+  options: CheckVersionOptions = {},
 ): Promise<RuntimeVersionMeta> {
   const currentVersion = options.currentVersion ?? SEPTUM_CURRENT_VERSION;
   const packageName = options.packageName ?? SEPTUM_PACKAGE_NAME;
@@ -141,7 +147,11 @@ export async function checkRuntimeVersion(
 
   let latestVersion: string | null = null;
 
-  if (!options.forceRefresh && cached && now - cached.last_checked < cacheTtlMs) {
+  if (
+    !options.forceRefresh &&
+    cached &&
+    now - cached.last_checked < cacheTtlMs
+  ) {
     latestVersion = cached.latest_version;
   } else {
     try {
@@ -169,7 +179,7 @@ export async function checkRuntimeVersion(
   }
 
   const updateAvailable = Boolean(
-    latestVersion && isNewerVersion(currentVersion, latestVersion)
+    latestVersion && isNewerVersion(currentVersion, latestVersion),
   );
 
   return {
@@ -181,7 +191,11 @@ export async function checkRuntimeVersion(
 }
 
 export function getCachedRuntimeVersion(
-  options: { currentVersion?: string; packageName?: string; cachePath?: string } = {}
+  options: {
+    currentVersion?: string;
+    packageName?: string;
+    cachePath?: string;
+  } = {},
 ): RuntimeVersionMeta {
   const currentVersion = options.currentVersion ?? SEPTUM_CURRENT_VERSION;
   const packageName = options.packageName ?? SEPTUM_PACKAGE_NAME;
@@ -189,7 +203,7 @@ export function getCachedRuntimeVersion(
   const cached = readVersionCache(cachePath);
   const latestVersion = cached?.latest_version ?? null;
   const updateAvailable = Boolean(
-    latestVersion && isNewerVersion(currentVersion, latestVersion)
+    latestVersion && isNewerVersion(currentVersion, latestVersion),
   );
 
   return {

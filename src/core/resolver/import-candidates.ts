@@ -1,14 +1,27 @@
+import { buildImportRelationships } from "./dependency-analysis.ts";
 import { dirname, join, normalize } from "node:path";
-import type { FileRecord, ImportRelationship } from "../../types/index.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+import type {
+  DependencyQueryStore,
+  DomainRecord,
+  FileRecord,
+  ImportRelationship,
+  SymbolRecord,
+} from "../../types/index.ts";
 import { ImportResolver } from "./import-resolver.ts";
+
+export interface ImportCandidateRepository {
+  readonly dependencies: DependencyQueryStore;
+  getAllDomains?(): Array<Pick<DomainRecord, "root_path">>;
+  findSymbolsByName(name: string): Array<SymbolRecord & { file_path: string }>;
+  getMeta?(key: string): string | null | undefined;
+}
 
 export class ImportCandidateResolver {
   private hasWorkspaceEvidence = false;
   private evidenceByFile = new Map<string, Map<string, ImportRelationship>>();
 
   constructor(
-    private readonly repo: SeptumRepository,
+    private readonly repo: ImportCandidateRepository,
     private readonly projectRoot: string,
     private readonly indexedFiles: ReadonlyMap<string, FileRecord>,
     private readonly findFile: (path: string) => FileRecord | undefined,
@@ -21,7 +34,9 @@ export class ImportCandidateResolver {
 
   private indexEvidence(relationships: ImportRelationship[]): void {
     for (const edge of relationships) {
-      const byTarget = this.evidenceByFile.get(edge.source.file) ?? new Map<string, ImportRelationship>();
+      const byTarget =
+        this.evidenceByFile.get(edge.source.file) ??
+        new Map<string, ImportRelationship>();
       this.evidenceByFile.set(edge.source.file, byTarget);
       const target = edge.resolution.source.target;
       if (!byTarget.has(target)) byTarget.set(target, edge);
@@ -31,14 +46,36 @@ export class ImportCandidateResolver {
   /**
    * Resolve an import target path (relative or alias) to a FileRecord in the catalog.
    */
-  public resolveImportTargets(sourceFilePath: string, importTarget: string): FileRecord[] {
-    if (!this.hasWorkspaceEvidence && !this.evidenceByFile.has(sourceFilePath)) {
+  public resolveImportTargets(
+    sourceFilePath: string,
+    importTarget: string,
+  ): FileRecord[] {
+    if (
+      !this.hasWorkspaceEvidence &&
+      !this.evidenceByFile.has(sourceFilePath)
+    ) {
       this.evidenceByFile.set(sourceFilePath, new Map());
-      this.indexEvidence(this.repo.getImportRelationships(this.projectRoot, sourceFilePath));
+      this.indexEvidence(
+        buildImportRelationships(
+          this.repo.dependencies,
+          this.projectRoot,
+          sourceFilePath,
+        ),
+      );
     }
     const evidence = this.evidenceByFile.get(sourceFilePath)?.get(importTarget);
-    if (evidence && (evidence.freshness !== "current" || evidence.index_coverage !== "complete")) return [];
-    const result = evidence?.resolution ?? new ImportResolver(this.projectRoot, this.repo.getAllDomains?.().map(domain => domain.root_path) ?? []).resolve(importTarget, sourceFilePath);
+    if (
+      evidence &&
+      (evidence.freshness !== "current" ||
+        evidence.index_coverage !== "complete")
+    )
+      return [];
+    const result =
+      evidence?.resolution ??
+      new ImportResolver(
+        this.projectRoot,
+        this.repo.getAllDomains?.().map((domain) => domain.root_path) ?? [],
+      ).resolve(importTarget, sourceFilePath);
     if (result.status !== "resolved" || result.coverage === "conditional") {
       // Fallback: check symbols in repository (e.g. PHP namespace classes, Go packages, Python modules)
       const matching = this.repo.findSymbolsByName(importTarget);
@@ -56,13 +93,18 @@ export class ImportCandidateResolver {
       }
       return [];
     }
-    return result.targets.flatMap(target => target.files).flatMap(file => {
-      const indexed = this.findFile(file);
-      return indexed ? [indexed] : [];
-    });
+    return result.targets
+      .flatMap((target) => target.files)
+      .flatMap((file) => {
+        const indexed = this.findFile(file);
+        return indexed ? [indexed] : [];
+      });
   }
 
-  public resolveImportToFile(sourceFilePath: string, importTarget: string): FileRecord | undefined {
+  public resolveImportToFile(
+    sourceFilePath: string,
+    importTarget: string,
+  ): FileRecord | undefined {
     if (this.repo.getMeta?.("workspace_root")) {
       const targets = this.resolveImportTargets(sourceFilePath, importTarget);
       return targets.length === 1 ? targets[0] : undefined;
@@ -70,7 +112,10 @@ export class ImportCandidateResolver {
     // 1. Relative import (./ or ../)
     if (importTarget.startsWith(".")) {
       const sourceDir = dirname(sourceFilePath);
-      const combined = normalize(join(sourceDir, importTarget)).replace(/\\/g, "/");
+      const combined = normalize(join(sourceDir, importTarget)).replace(
+        /\\/g,
+        "/",
+      );
 
       const candidates = [
         combined,
@@ -106,10 +151,16 @@ export class ImportCandidateResolver {
     }
 
     // 3. Basename search fallback
-    const baseTarget = importTarget.split("/").pop()?.replace(/\.[^.]+$/, "");
+    const baseTarget = importTarget
+      .split("/")
+      .pop()
+      ?.replace(/\.[^.]+$/, "");
     if (baseTarget && baseTarget.length > 3) {
       for (const [norm, file] of this.indexedFiles.entries()) {
-        if (norm.includes(`/${baseTarget.toLowerCase()}.`) || norm.endsWith(`/${baseTarget.toLowerCase()}`)) {
+        if (
+          norm.includes(`/${baseTarget.toLowerCase()}.`) ||
+          norm.endsWith(`/${baseTarget.toLowerCase()}`)
+        ) {
           return file;
         }
       }

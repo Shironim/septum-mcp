@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
-import type { ArchetypeKind, DomainRecord, FileRecord } from "../../../types/index.ts";
+import type {
+  ArchetypeKind,
+  DomainRecord,
+  FileRecord,
+} from "../../../types/index.ts";
 
 export class FileRepository {
   constructor(private db: Database) {}
@@ -18,7 +22,9 @@ export class FileRepository {
 
   public getFilesByDomain(domainId: number): FileRecord[] {
     return this.db
-      .query<FileRecord, [number]>("SELECT * FROM files WHERE domain_id = ? ORDER BY path ASC")
+      .query<FileRecord, [number]>(
+        "SELECT * FROM files WHERE domain_id = ? ORDER BY path ASC",
+      )
       .all(domainId);
   }
 
@@ -42,10 +48,13 @@ export class FileRepository {
     contentHash: string,
     lineCount: number,
     mtimeMs: number = 0,
-    sizeBytes: number = 0
+    sizeBytes: number = 0,
   ): number {
     const row = this.db
-      .query<{ id: number }, [number, string, string, string, number, number, number]>(
+      .query<
+        { id: number },
+        [number, string, string, string, number, number, number]
+      >(
         `INSERT INTO files (domain_id, path, archetype, content_hash, line_count, mtime_ms, size_bytes)
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(path) DO UPDATE SET
@@ -56,30 +65,46 @@ export class FileRepository {
            mtime_ms = excluded.mtime_ms,
            size_bytes = excluded.size_bytes,
            last_scanned_at = CURRENT_TIMESTAMP
-         RETURNING id`
+         RETURNING id`,
       )
-      .get(domainId, path, archetype, contentHash, lineCount, mtimeMs, sizeBytes);
+      .get(
+        domainId,
+        path,
+        archetype,
+        contentHash,
+        lineCount,
+        mtimeMs,
+        sizeBytes,
+      );
     return row ? Number(row.id) : 0;
   }
 
-  public updateFileMetadataOnly(id: number, mtimeMs: number, sizeBytes: number): void {
+  public updateFileMetadataOnly(
+    id: number,
+    mtimeMs: number,
+    sizeBytes: number,
+  ): void {
     this.db
       .query(
         `UPDATE files 
          SET mtime_ms = ?, size_bytes = ?, last_scanned_at = CURRENT_TIMESTAMP 
-         WHERE id = ?`
+         WHERE id = ?`,
       )
       .run(mtimeMs, sizeBytes, id);
   }
 
   public deleteFilesNotInPaths(domainId: number, validPaths: string[]): number {
     if (validPaths.length === 0) {
-      const res = this.db.query("DELETE FROM files WHERE domain_id = ?").run(domainId);
+      const res = this.db
+        .query("DELETE FROM files WHERE domain_id = ?")
+        .run(domainId);
       return Number(res.changes);
     }
     const existingFiles = this.getFilesByDomain(domainId);
     const validSet = new Set(validPaths);
-    const idsToDelete = existingFiles.filter((f) => !validSet.has(f.path)).map((f) => f.id);
+    const idsToDelete = existingFiles
+      .filter((f) => !validSet.has(f.path))
+      .map((f) => f.id);
     if (idsToDelete.length === 0) return 0;
 
     const chunkSize = 200;
@@ -87,7 +112,9 @@ export class FileRepository {
     for (let i = 0; i < idsToDelete.length; i += chunkSize) {
       const chunk = idsToDelete.slice(i, i + chunkSize);
       const placeholders = chunk.map(() => "?").join(",");
-      const res = this.db.query(`DELETE FROM files WHERE id IN (${placeholders})`).run(...chunk);
+      const res = this.db
+        .query(`DELETE FROM files WHERE id IN (${placeholders})`)
+        .run(...chunk);
       totalDeleted += Number(res.changes);
     }
     return totalDeleted;
@@ -102,7 +129,7 @@ export class FileRepository {
   }
 
   public getFileWithDomain(
-    filePath: string
+    filePath: string,
   ): { file: FileRecord; domain: DomainRecord } | null {
     const file = this.getFileByPath(filePath);
     if (!file) return null;
@@ -116,12 +143,15 @@ export class FileRepository {
   }
 
   public rebindFilesToDomain(rootPrefix: string, domainId: number): number {
-    const normalized = rootPrefix.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+    const normalized = rootPrefix
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "");
     if (!normalized || normalized === ".") return 0;
     const escapedPrefix = normalized.replace(/[\\%_]/g, "\\$&");
     const result = this.db.run(
       "UPDATE files SET domain_id = ? WHERE (path = ? OR path LIKE ? || '/%' ESCAPE '\\')",
-      [domainId, normalized, escapedPrefix]
+      [domainId, normalized, escapedPrefix],
     );
     return result.changes;
   }

@@ -1,7 +1,16 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
 import { findBraceBlockEnd } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 import type { CodeExtractor } from "./base.ts";
 import type Parser from "web-tree-sitter";
 
@@ -26,10 +35,15 @@ export class JavaExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "java";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("java", content, (rootNode) =>
-      this.extractFromAst(rootNode, filePath, content),
-      () => this.extractFallback(filePath, content)
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "java",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, filePath, content),
+      () => this.extractFallback(filePath, content),
     );
     if (astResult) {
       return astResult;
@@ -48,12 +62,11 @@ export class JavaExtractor implements CodeExtractor {
 
   private extractFromAst(
     rootNode: Parser.SyntaxNode,
-    filePath: string,
-    content: string
+    _filePath: string,
+    content: string,
   ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
     const getVisibility = (node: Parser.SyntaxNode): Visibility => {
       const modifiers = node.namedChildren.find((c) => c.type === "modifiers");
@@ -66,9 +79,15 @@ export class JavaExtractor implements CodeExtractor {
       return "private";
     };
 
-    const processClassBody = (bodyNode: Parser.SyntaxNode, className: string): void => {
+    const processClassBody = (
+      bodyNode: Parser.SyntaxNode,
+      className: string,
+    ): void => {
       for (const member of bodyNode.namedChildren) {
-        if (member.type === "method_declaration" || member.type === "constructor_declaration") {
+        if (
+          member.type === "method_declaration" ||
+          member.type === "constructor_declaration"
+        ) {
           const nameNode =
             member.childForFieldName("name") ??
             member.namedChildren.find((c) => c.type === "identifier");
@@ -81,7 +100,7 @@ export class JavaExtractor implements CodeExtractor {
           const nestingDepth = calculateAstControlFlowNesting(
             member,
             JAVA_CONTROL_FLOW_NODES,
-            JAVA_FUNCTION_BOUNDARY_NODES
+            JAVA_FUNCTION_BOUNDARY_NODES,
           );
 
           symbols.push({
@@ -105,10 +124,17 @@ export class JavaExtractor implements CodeExtractor {
       }
     };
 
-    const processTopLevel = (node: Parser.SyntaxNode, parentName?: string): void => {
+    const processTopLevel = (
+      node: Parser.SyntaxNode,
+      parentName?: string,
+    ): void => {
       if (node.type === "import_declaration") {
-        const pathNode = node.namedChildren.find((c) => c.type === "scoped_identifier" || c.type === "identifier");
-        const rawImport = pathNode ? pathNode.text + (node.namedChildren.some(c => c.type === "asterisk") ? ".*" : "")
+        const pathNode = node.namedChildren.find(
+          (c) => c.type === "scoped_identifier" || c.type === "identifier",
+        );
+        const rawImport = pathNode
+          ? pathNode.text +
+            (node.namedChildren.some((c) => c.type === "asterisk") ? ".*" : "")
           : node.text.replace(/^import\s+(?:static\s+)?|;$/g, "").trim();
         const leafSymbol = rawImport.split(".").pop() || rawImport;
 
@@ -142,8 +168,8 @@ export class JavaExtractor implements CodeExtractor {
           node.type === "interface_declaration"
             ? "interface"
             : node.type === "enum_declaration"
-            ? "enum"
-            : "class";
+              ? "enum"
+              : "class";
 
         symbols.push({
           name: fullName,
@@ -163,7 +189,7 @@ export class JavaExtractor implements CodeExtractor {
               c.type === "class_body" ||
               c.type === "interface_body" ||
               c.type === "enum_body" ||
-              c.type === "record_body"
+              c.type === "record_body",
           );
         if (bodyNode) {
           processClassBody(bodyNode, fullName);
@@ -178,10 +204,10 @@ export class JavaExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 
-  private extractFallback(filePath: string, content: string): ParsedFileAST {
+  private extractFallback(_filePath: string, content: string): ParsedFileAST {
+    const lines = content.split("\n");
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -205,15 +231,26 @@ export class JavaExtractor implements CodeExtractor {
         continue;
       }
 
-      const classMatch = /^(?:(?:public|protected|private|static|final|abstract)\s+)*(?:class|interface|enum|record)\s+([a-zA-Z0-9_]+)/.exec(trimmed);
+      const classMatch =
+        /^(?:(?:public|protected|private|static|final|abstract)\s+)*(?:class|interface|enum|record)\s+([a-zA-Z0-9_]+)/.exec(
+          trimmed,
+        );
       if (classMatch && classMatch[1] !== undefined) {
         const name = classMatch[1];
         const lineEnd = findBraceBlockEnd(lines, i);
         symbols.push({
           name,
-          kind: trimmed.includes("interface") ? "interface" : trimmed.includes("enum") ? "enum" : "class",
+          kind: trimmed.includes("interface")
+            ? "interface"
+            : trimmed.includes("enum")
+              ? "enum"
+              : "class",
           signature: trimmed.replace(/\{$/, "").trim(),
-          visibility: trimmed.startsWith("public") ? "public" : trimmed.startsWith("protected") ? "protected" : "private",
+          visibility: trimmed.startsWith("public")
+            ? "public"
+            : trimmed.startsWith("protected")
+              ? "protected"
+              : "private",
           line_start: lineNum,
           line_end: lineEnd,
           line_count: Math.max(1, lineEnd - lineNum + 1),

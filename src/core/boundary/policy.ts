@@ -42,6 +42,10 @@ export function evaluateDomainEdgePolicy(
     return { policy_status: "allowed" };
   }
 
+  if (sourceCfg.role === "composition_root" && config.domains[targetDomain]) {
+    return { policy_status: "allowed" };
+  }
+
   if (config.settings.enforcement === "strict") {
     return {
       policy_status: "forbidden",

@@ -34,8 +34,14 @@ export interface SelfUpdateDeps {
   platform?: NodeJS.Platform;
   arch?: string;
   fetchFn?: typeof fetch;
-  runCommandFn?: (bin: string, args: string[]) => { status: number; stderr?: string; stdout?: string };
-  fsOps?: Pick<typeof fs, "writeFileSync" | "chmodSync" | "renameSync" | "unlinkSync" | "existsSync">;
+  runCommandFn?: (
+    bin: string,
+    args: string[],
+  ) => { status: number; stderr?: string; stdout?: string };
+  fsOps?: Pick<
+    typeof fs,
+    "writeFileSync" | "chmodSync" | "renameSync" | "unlinkSync" | "existsSync"
+  >;
   timeoutMs?: number;
 }
 
@@ -43,13 +49,13 @@ const GITHUB_REPO = "Shironim/septum-mcp";
 const BINARY_PREFIX = "septum";
 const PACKAGE_MANAGER_TIMEOUT_MS = 120_000;
 
-export function normalizeVersion(raw: string): string {
+function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^v/, "");
 }
 
 export function detectInstallChannel(
   execPath: string = process.execPath,
-  entryPath: string = process.argv[1] ?? ""
+  entryPath: string = process.argv[1] ?? "",
 ): InstallChannel {
   const execBase = path.basename(execPath).toLowerCase();
   const isRuntime =
@@ -58,12 +64,19 @@ export function detectInstallChannel(
     execBase === "node" ||
     execBase === "node.exe";
 
-  if (!isRuntime || entryPath.startsWith("/$bunfs/") || entryPath.startsWith("B:/~BUN/")) {
+  if (
+    !isRuntime ||
+    entryPath.startsWith("/$bunfs/") ||
+    entryPath.startsWith("B:/~BUN/")
+  ) {
     return "standalone";
   }
 
   const normalizedEntry = entryPath.replace(/\\/g, "/");
-  if (execBase.startsWith("bun") || normalizedEntry.includes("/.bun/install/global/")) {
+  if (
+    execBase.startsWith("bun") ||
+    normalizedEntry.includes("/.bun/install/global/")
+  ) {
     return "bun-global";
   }
 
@@ -73,7 +86,7 @@ export function detectInstallChannel(
 export function resolveReleaseAssetName(
   binaryPrefix: string,
   platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch
+  arch: string = process.arch,
 ): string {
   const osMap: Partial<Record<NodeJS.Platform, string>> = {
     linux: "linux",
@@ -88,7 +101,9 @@ export function resolveReleaseAssetName(
   const targetOs = osMap[platform];
   const targetArch = archMap[arch];
   if (!targetOs || !targetArch) {
-    throw new Error(`Unsupported platform for standalone binary update: ${platform}/${arch}`);
+    throw new Error(
+      `Unsupported platform for standalone binary update: ${platform}/${arch}`,
+    );
   }
   if (platform === "win32" && targetArch !== "x64") {
     throw new Error(`Unsupported Windows architecture: ${arch}`);
@@ -98,33 +113,44 @@ export function resolveReleaseAssetName(
   return `${binaryPrefix}-${targetOs}-${targetArch}${ext}`;
 }
 
-export function parseChecksumForAsset(checksumsText: string, assetName: string): string | null {
+export function parseChecksumForAsset(
+  checksumsText: string,
+  assetName: string,
+): string | null {
   for (const line of checksumsText.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const match = trimmed.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-    if (match && match[1] !== undefined && match[2] !== undefined && path.basename(match[2].trim()) === assetName) {
+    if (
+      match &&
+      match[1] !== undefined &&
+      match[2] !== undefined &&
+      path.basename(match[2].trim()) === assetName
+    ) {
       return match[1].toLowerCase();
     }
   }
   return null;
 }
 
-export async function fetchLatestGithubReleaseVersion(
+async function fetchLatestGithubReleaseVersion(
   repo: string,
   fetchFn: typeof fetch = fetch,
-  timeoutMs: number = 5000
+  timeoutMs: number = 5000,
 ): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchFn(`https://api.github.com/repos/${repo}/releases/latest`, {
-      signal: controller.signal,
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": `${BINARY_PREFIX}-self-update`,
+    const res = await fetchFn(
+      `https://api.github.com/repos/${repo}/releases/latest`,
+      {
+        signal: controller.signal,
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": `${BINARY_PREFIX}-self-update`,
+        },
       },
-    });
+    );
     if (!res.ok) return null;
     const data = (await res.json()) as { tag_name?: unknown };
     if (typeof data.tag_name === "string" && data.tag_name.trim()) {
@@ -140,7 +166,7 @@ export async function fetchLatestGithubReleaseVersion(
 
 export async function runSelfUpdate(
   options: SelfUpdateOptions = {},
-  deps: SelfUpdateDeps = {}
+  deps: SelfUpdateDeps = {},
 ): Promise<SelfUpdateResult> {
   const execPath = deps.execPath ?? process.execPath;
   const entryPath = deps.entryPath ?? process.argv[1] ?? "";
@@ -151,7 +177,9 @@ export async function runSelfUpdate(
   const timeoutMs = deps.timeoutMs ?? 15000;
   const channel = detectInstallChannel(execPath, entryPath);
 
-  const requestedVersion = options.version ? normalizeVersion(options.version) : null;
+  const requestedVersion = options.version
+    ? normalizeVersion(options.version)
+    : null;
   const targetVersion =
     requestedVersion ??
     (channel === "standalone"
@@ -159,7 +187,9 @@ export async function runSelfUpdate(
       : await fetchLatestNpmVersion(SEPTUM_PACKAGE_NAME, timeoutMs));
 
   if (!targetVersion) {
-    throw new Error(`Unable to resolve latest version for ${SEPTUM_PACKAGE_NAME} (${channel}).`);
+    throw new Error(
+      `Unable to resolve latest version for ${SEPTUM_PACKAGE_NAME} (${channel}).`,
+    );
   }
 
   const updateAvailable = requestedVersion
@@ -187,21 +217,35 @@ export async function runSelfUpdate(
 
     const checksumRes = await fetchFn(`${baseUrl}/checksums.txt`);
     if (!checksumRes.ok) {
-      throw new Error(`Failed to fetch checksums.txt for v${targetVersion} (HTTP ${checksumRes.status}).`);
+      throw new Error(
+        `Failed to fetch checksums.txt for v${targetVersion} (HTTP ${checksumRes.status}).`,
+      );
     }
-    const expectedHash = parseChecksumForAsset(await checksumRes.text(), assetName);
+    const expectedHash = parseChecksumForAsset(
+      await checksumRes.text(),
+      assetName,
+    );
     if (!expectedHash) {
-      throw new Error(`Checksum entry for ${assetName} not found in v${targetVersion} checksums.txt.`);
+      throw new Error(
+        `Checksum entry for ${assetName} not found in v${targetVersion} checksums.txt.`,
+      );
     }
 
     const binRes = await fetchFn(`${baseUrl}/${assetName}`);
     if (!binRes.ok) {
-      throw new Error(`Failed to download ${assetName} for v${targetVersion} (HTTP ${binRes.status}).`);
+      throw new Error(
+        `Failed to download ${assetName} for v${targetVersion} (HTTP ${binRes.status}).`,
+      );
     }
     const bytes = Buffer.from(await binRes.arrayBuffer());
-    const actualHash = createHash("sha256").update(bytes).digest("hex").toLowerCase();
+    const actualHash = createHash("sha256")
+      .update(bytes)
+      .digest("hex")
+      .toLowerCase();
     if (actualHash !== expectedHash) {
-      throw new Error(`SHA-256 checksum mismatch for ${assetName}: expected ${expectedHash}, got ${actualHash}.`);
+      throw new Error(
+        `SHA-256 checksum mismatch for ${assetName}: expected ${expectedHash}, got ${actualHash}.`,
+      );
     }
 
     const tmpPath = `${execPath}.tmp-${process.pid}`;
@@ -255,7 +299,8 @@ export async function runSelfUpdate(
         res.error && "code" in res.error && res.error.code === "ETIMEDOUT"
           ? `timed out after ${PACKAGE_MANAGER_TIMEOUT_MS}ms`
           : res.error?.message;
-      const stderr = [res.stderr?.trim(), errMsg].filter(Boolean).join("; ") || undefined;
+      const stderr =
+        [res.stderr?.trim(), errMsg].filter(Boolean).join("; ") || undefined;
       return {
         status: res.status ?? 1,
         stdout: res.stdout,
@@ -266,7 +311,7 @@ export async function runSelfUpdate(
   const proc = runCmd(pmBin, pmArgs);
   if (proc.status !== 0) {
     throw new Error(
-      `Failed to update via '${pmBin} ${pmArgs.join(" ")}': ${proc.stderr || proc.stdout || `exit code ${proc.status}`}`
+      `Failed to update via '${pmBin} ${pmArgs.join(" ")}': ${proc.stderr || proc.stdout || `exit code ${proc.status}`}`,
     );
   }
 

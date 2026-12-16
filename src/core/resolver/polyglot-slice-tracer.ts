@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ExecutionChainNode, FileRecord, SymbolRecord } from "../../types/index.ts";
+import type {
+  ExecutionChainNode,
+  FileRecord,
+  SymbolRecord,
+} from "../../types/index.ts";
 import { readOptionalSourceFile } from "../resources/source-files.ts";
 import type { TracerDependency } from "./ast-method-tracer.ts";
+import { escapeRegExp } from "./path-resolver.ts";
 
 export interface PolyglotSliceTracerContext {
   projectRoot: string;
@@ -12,28 +17,45 @@ export interface PolyglotSliceTracerContext {
   fileDependencies: (fileId: number) => TracerDependency[];
   extractImportedSymbolNames: (statement: string) => string[];
   resolveImportTargets: (fromPath: string, target: string) => FileRecord[];
-  resolveImportToFile: (fromPath: string, target: string) => FileRecord | undefined;
-  resolveExecutableSymbol: (symbols: SymbolRecord[], preferredNames: string[]) => SymbolRecord | undefined;
+  resolveImportToFile: (
+    fromPath: string,
+    target: string,
+  ) => FileRecord | undefined;
+  resolveExecutableSymbol: (
+    symbols: SymbolRecord[],
+    preferredNames: string[],
+  ) => SymbolRecord | undefined;
   isExecutableSymbol: (symbol: SymbolRecord) => boolean;
   detectStage: (filePath: string, archetype: string) => string;
 }
 
-const IGNORED_LOCAL_CALL_NAMES = new Set(["constructor", "__init__", "new", "main", "get", "set"]);
+const IGNORED_LOCAL_CALL_NAMES = new Set([
+  "constructor",
+  "__init__",
+  "new",
+  "main",
+  "get",
+  "set",
+]);
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function isIdentifierReferencedInScope(scopeText: string, name: string): boolean {
+function isIdentifierReferencedInScope(
+  scopeText: string,
+  name: string,
+): boolean {
   if (!name) return false;
   const check = (candidate: string) =>
-    new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(candidate)}(?![A-Za-z0-9_$])`).test(scopeText);
+    new RegExp(
+      `(?<![A-Za-z0-9_$])${escapeRegExp(candidate)}(?![A-Za-z0-9_$])`,
+    ).test(scopeText);
   if (check(name)) return true;
   const camel = name.charAt(0).toLowerCase() + name.slice(1);
   return camel !== name && check(camel);
 }
 
-function readLinesSafe(projectRoot: string, filePath: string): string[] | undefined {
+function readLinesSafe(
+  projectRoot: string,
+  filePath: string,
+): string[] | undefined {
   const fullPath = resolve(projectRoot, filePath);
   if (!existsSync(fullPath)) return undefined;
   try {
@@ -53,19 +75,28 @@ export function traversePolyglotMethodDependencies(
   startFile: FileRecord,
   methodBody: string,
   methodSymbol: SymbolRecord,
-  chain: ExecutionChainNode[]
+  chain: ExecutionChainNode[],
 ): void {
   const visitedFiles = new Set<string>([startFile.path]);
   let scopeText = (methodSymbol.signature || "") + "\n" + methodBody;
 
   // 1. Bridge same-file local helper calls (Go, Python, PHP, Rust, etc.)
-  const localSymbols = ctx.fileSymbols(startFile.id).filter((s) => ctx.isExecutableSymbol(s));
-  const fileLines = localSymbols.length > 1 ? readLinesSafe(ctx.projectRoot, startFile.path) : undefined;
+  const localSymbols = ctx
+    .fileSymbols(startFile.id)
+    .filter((s) => ctx.isExecutableSymbol(s));
+  const fileLines =
+    localSymbols.length > 1
+      ? readLinesSafe(ctx.projectRoot, startFile.path)
+      : undefined;
   if (fileLines) {
-    const visitedLocal = new Set<string>([`${methodSymbol.name}:${methodSymbol.line_start}`]);
-    const localQueue: Array<{ symbol: SymbolRecord; body: string; depth: number }> = [
-      { symbol: methodSymbol, body: methodBody, depth: 0 },
-    ];
+    const visitedLocal = new Set<string>([
+      `${methodSymbol.name}:${methodSymbol.line_start}`,
+    ]);
+    const localQueue: Array<{
+      symbol: SymbolRecord;
+      body: string;
+      depth: number;
+    }> = [{ symbol: methodSymbol, body: methodBody, depth: 0 }];
 
     while (localQueue.length > 0 && chain.length < ctx.maxChainNodes) {
       const current = localQueue.shift()!;
@@ -75,17 +106,23 @@ export function traversePolyglotMethodDependencies(
         if (chain.length >= ctx.maxChainNodes) break;
         const candKey = `${candidate.name}:${candidate.line_start}`;
         if (visitedLocal.has(candKey)) continue;
-        const shortName = candidate.name.split(/::|@|\./).pop() || candidate.name;
-        if (shortName.length < 2 || IGNORED_LOCAL_CALL_NAMES.has(shortName)) continue;
+        const shortName =
+          candidate.name.split(/::|@|\./).pop() || candidate.name;
+        if (shortName.length < 2 || IGNORED_LOCAL_CALL_NAMES.has(shortName))
+          continue;
 
         const callPattern = new RegExp(
-          `(?:\\b(?:self|this|\\$this|[a-zA-Z_]\\w*)\\s*(?:\\.|->|::)\\s*|\\b)${escapeRegExp(shortName)}\\s*\\(`
+          `(?:\\b(?:self|this|\\$this|[a-zA-Z_]\\w*)\\s*(?:\\.|->|::)\\s*|\\b)${escapeRegExp(shortName)}\\s*\\(`,
         );
         if (!callPattern.test(current.body)) continue;
 
         visitedLocal.add(candKey);
         const stage = ctx.detectStage(startFile.path, startFile.archetype);
-        if (!chain.some((c) => c.file === startFile.path && c.symbol === candidate.name)) {
+        if (
+          !chain.some(
+            (c) => c.file === startFile.path && c.symbol === candidate.name,
+          )
+        ) {
           chain.push({
             stage,
             symbol: candidate.name,
@@ -95,7 +132,10 @@ export function traversePolyglotMethodDependencies(
             relationship: {
               kind: "calls",
               derivation: "source",
-              source: { file: startFile.path, line: current.symbol.line_start || 1 },
+              source: {
+                file: startFile.path,
+                line: current.symbol.line_start || 1,
+              },
               reason: "local_call_site",
             },
           });
@@ -106,7 +146,11 @@ export function traversePolyglotMethodDependencies(
         const candidateBody = fileLines.slice(start, end).join("\n");
         if (candidateBody) {
           scopeText += `\n${candidate.signature || ""}\n${candidateBody}`;
-          localQueue.push({ symbol: candidate, body: candidateBody, depth: current.depth + 1 });
+          localQueue.push({
+            symbol: candidate,
+            body: candidateBody,
+            depth: current.depth + 1,
+          });
         }
       }
     }
@@ -119,21 +163,30 @@ export function traversePolyglotMethodDependencies(
     if (/^\s*(?:import|export)\s+type\b/.test(dep.statement)) continue;
     if (chain.length >= ctx.maxChainNodes) break;
     const importedNames = ctx.extractImportedSymbolNames(dep.statement);
-    const baseTarget = dep.target.split(/[\/\\]/).pop()?.replace(/\.[^.]+$/, "") || "";
+    const baseTarget =
+      dep.target
+        .split(/[\/\\]/)
+        .pop()
+        ?.replace(/\.[^.]+$/, "") || "";
 
-    const referencedNames = importedNames.filter((name) => isIdentifierReferencedInScope(scopeText, name));
+    const referencedNames = importedNames.filter((name) =>
+      isIdentifierReferencedInScope(scopeText, name),
+    );
     const isReferenced =
       importedNames.length > 0
         ? referencedNames.length > 0
-        : baseTarget.length > 0 && isIdentifierReferencedInScope(scopeText, baseTarget);
+        : baseTarget.length > 0 &&
+          isIdentifierReferencedInScope(scopeText, baseTarget);
 
     if (!isReferenced) continue;
 
     const resolvedFiles = ctx.hasWorkspaceRoot
       ? ctx.resolveImportTargets(startFile.path, dep.target)
       : dep.is_external
-      ? []
-      : [ctx.resolveImportToFile(startFile.path, dep.target)].filter((file): file is FileRecord => !!file);
+        ? []
+        : [ctx.resolveImportToFile(startFile.path, dep.target)].filter(
+            (file): file is FileRecord => !!file,
+          );
 
     for (const resolvedFile of resolvedFiles) {
       if (!resolvedFile || resolvedFile.path === startFile.path) continue;
@@ -149,10 +202,18 @@ export function traversePolyglotMethodDependencies(
               (s.name === refName ||
                 s.name.endsWith(`::${refName}`) ||
                 s.name.endsWith(`@${refName}`) ||
-                s.name.endsWith(`.${refName}`))
+                s.name.endsWith(`.${refName}`)),
           );
-          const resolved = direct ?? ctx.resolveExecutableSymbol(fileSymbols, [refName]);
-          if (resolved && !matchedSymbols.some((m) => m.name === resolved.name && m.line_start === resolved.line_start)) {
+          const resolved =
+            direct ?? ctx.resolveExecutableSymbol(fileSymbols, [refName]);
+          if (
+            resolved &&
+            !matchedSymbols.some(
+              (m) =>
+                m.name === resolved.name &&
+                m.line_start === resolved.line_start,
+            )
+          ) {
             matchedSymbols.push(resolved);
           }
         }
@@ -175,7 +236,7 @@ export function traversePolyglotMethodDependencies(
             c.file === resolvedFile.path &&
             (c.relationship?.kind === "calls" ||
               c.symbol === symbolDisplay ||
-              c.symbol.split(/[\\:]/).pop() === shortSymbolDisplay)
+              c.symbol.split(/[\\:]/).pop() === shortSymbolDisplay),
         );
 
         if (!existingNode) {
@@ -188,7 +249,11 @@ export function traversePolyglotMethodDependencies(
             relationship: {
               kind: "imports",
               derivation: "source",
-              source: { file: startFile.path, line: dep.line_number, statement: dep.statement },
+              source: {
+                file: startFile.path,
+                line: dep.line_number,
+                statement: dep.statement,
+              },
               reason: "import referenced in method scope; not proof of a call",
             },
           });

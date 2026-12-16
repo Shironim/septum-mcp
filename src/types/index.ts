@@ -56,11 +56,30 @@ export interface SeptumConfig {
   domains: Record<string, DomainConfig>;
 }
 
+export type DomainRole = "module" | "composition_root" | "shared" | "platform";
+
+export interface LayerRule {
+  layer: string;
+  patterns?: string[];
+  allowed_layers?: string[];
+  forbidden_layers?: string[];
+  forbidden_imports?: string[];
+}
+
+export interface ConcernRule {
+  concern: string;
+  call_patterns: string[];
+  allowed_layers: string[];
+  forbidden_layers?: string[];
+}
+
 export interface DomainConfig {
   root: string;
+  role?: DomainRole;
   allowed_dependencies?: string[];
   forbidden_dependencies?: string[];
   archetypes?: Record<string, string>;
+  layer_policy?: LayerRule[];
   description?: string;
 }
 
@@ -68,9 +87,11 @@ export interface DomainRecord {
   id: number;
   name: string;
   root_path: string;
+  role?: DomainRole;
   allowed_deps_json: string;
   forbidden_deps_json: string;
   archetypes_json: string;
+  layer_policy_json?: string;
   created_at: string;
   updated_at: string;
 }
@@ -86,7 +107,6 @@ export interface FileRecord {
   size_bytes: number;
   last_scanned_at: string;
 }
-
 
 export interface SymbolReference {
   file_path: string;
@@ -147,9 +167,18 @@ export interface ExtractedSymbol {
   nesting_depth?: number;
 }
 
-export interface ResolutionTarget { kind: "file" | "package"; files: string[] }
+export interface ResolutionTarget {
+  kind: "file" | "package";
+  files: string[];
+}
 export interface ImportResolution {
-  status: "resolved" | "external" | "asset" | "unresolved" | "ambiguous" | "unsupported";
+  status:
+    | "resolved"
+    | "external"
+    | "asset"
+    | "unresolved"
+    | "ambiguous"
+    | "unsupported";
   targets: ResolutionTarget[];
   reason: string;
   coverage: "partial" | "conditional";
@@ -162,7 +191,12 @@ export interface ImportRelationship {
   index_coverage: "complete" | "partial";
   import_binding?: { kind: string; alias?: string };
   derivation: "source";
-  source: { file: string; line: number; statement: string; indexed_content_hash: string };
+  source: {
+    file: string;
+    line: number;
+    statement: string;
+    indexed_content_hash: string;
+  };
   resolution: ImportResolution;
   target_domains: string[];
   freshness: "current" | "stale" | "unavailable";
@@ -177,12 +211,28 @@ export interface ExtractedDependency {
 }
 
 export interface ParserDiagnostic {
-  code: "extractor_unavailable" | "grammar_unsupported" | "runtime_unavailable" | "grammar_missing" | "grammar_invalid" | "parse_failed" | "extraction_failed" | "syntax_recovery";
+  code:
+    | "extractor_unavailable"
+    | "grammar_unsupported"
+    | "runtime_unavailable"
+    | "grammar_missing"
+    | "grammar_invalid"
+    | "parse_failed"
+    | "extraction_failed"
+    | "syntax_recovery";
   message: string;
 }
 
 export interface ParsedFileAST {
-  extraction?: { method: "tree-sitter" | "fallback" | "template-scanner" | "embedded-script" | "unsupported"; coverage: "partial" | "none" };
+  extraction?: {
+    method:
+      | "tree-sitter"
+      | "fallback"
+      | "template-scanner"
+      | "embedded-script"
+      | "unsupported";
+    coverage: "partial" | "none";
+  };
   diagnostics?: ParserDiagnostic[];
   status?: "parsed" | "unsupported" | "degraded";
   symbols: ExtractedSymbol[];
@@ -193,7 +243,9 @@ export type BoundaryViolationRule =
   | "forbidden_dependency"
   | "disallowed_dependency"
   | "unmapped_domain"
-  | "circular_dependency";
+  | "circular_dependency"
+  | "layer_violation"
+  | "forbidden_layer_import";
 
 export interface BoundaryViolation {
   file: string;
@@ -271,7 +323,19 @@ export interface NavigationEntrypoint {
 }
 
 export interface ExecutionChainNode {
-  relationship?: { kind: "imports" | "declares" | "member_of" | "calls" | "route_binding" | "schema_binding" | "implements"; derivation: "source" | "inferred"; source?: { file: string; line: number; statement?: string }; reason: string };
+  relationship?: {
+    kind:
+      | "imports"
+      | "declares"
+      | "member_of"
+      | "calls"
+      | "route_binding"
+      | "schema_binding"
+      | "implements";
+    derivation: "source" | "inferred";
+    source?: { file: string; line: number; statement?: string };
+    reason: string;
+  };
   parent_symbol?: string;
   depth?: number;
 
@@ -316,7 +380,10 @@ export interface ExecutionChainNode {
   response_contract?: {
     kind: "inertia" | "json" | "view";
     target?: string;
-    props?: Array<{ key: string; evaluation: "eager" | "closure" | "lazy" | "defer" }>;
+    props?: Array<{
+      key: string;
+      evaluation: "eager" | "closure" | "lazy" | "defer";
+    }>;
   };
 }
 
@@ -459,3 +526,96 @@ export interface GetSymbolImpactResponse {
   inbound_callers: InboundCaller[];
 }
 
+export interface IndexedDependency {
+  source_file: string;
+  source_domain: string;
+  line_number: number;
+  target: string;
+  statement: string;
+  is_external: boolean;
+}
+
+export interface DependencyQueryStore {
+  getWorkspaceRootMeta(): string | undefined;
+  getIndexedFilesForEvidence(
+    sourceFile?: string,
+  ): Array<{ path: string; content_hash: string; domain_id: number }>;
+  getDomainsForEvidence(): Array<{ name: string; root_path: string }>;
+  hasIndexedFile(path: string): boolean;
+  getAllDependenciesWithDomains(
+    sourceFile?: string,
+  ): Array<IndexedDependency & { resolved_target_file?: string | null }>;
+  getDependenciesForFiles(filePaths: string[]): IndexedDependency[];
+  getDependenciesBySourceOrResolvedTarget?(
+    paths: string[],
+  ): Array<IndexedDependency & { resolved_target_file?: string | null }>;
+  getNullResolvedInternalDependencies?(): Array<
+    IndexedDependency & { resolved_target_file?: string | null }
+  >;
+  getIndexedFilesByPaths(
+    filePaths: string[],
+  ): Array<{ path: string; content_hash: string; domain_id: number }>;
+  getAllFileSummaries(): Array<{ id: number; domain_id: number; path: string }>;
+  getAllInternalDependencyTargets(): Array<{
+    source_file_id: number;
+    target_symbol_or_path: string;
+  }>;
+  findImpactMethodCandidates(
+    trimmed: string,
+    container: string,
+    method: string,
+    domain?: string,
+  ): Array<{
+    name: string;
+    kind: string;
+    signature: string;
+    line_start: number;
+    line_end: number;
+    file_path: string;
+    domain_name?: string | null;
+  }>;
+  findImpactContainerCandidates(
+    trimmed: string,
+    container: string,
+    domain?: string,
+  ): Array<{
+    name: string;
+    kind: string;
+    line_start: number;
+    line_end: number;
+    file_path: string;
+    domain_name?: string | null;
+  }>;
+  queryDependenciesForImpact(patterns: {
+    container: string;
+    trimmed: string;
+    stems: string[];
+  }): Array<{
+    file: string;
+    line_number: number;
+    target_symbol_or_path: string;
+    import_statement: string;
+    domain_name?: string | null;
+  }>;
+  findSameDirectoryPackageFiles(
+    dirs: string[],
+  ): Array<{ path: string; domain_name: string | null }>;
+  findSymbolsForFiles(filePaths: string[]): Array<{
+    name: string;
+    kind: string;
+    signature: string;
+    line_start: number;
+    line_end: number;
+    path: string;
+  }>;
+  findFileSymbolNames(cleanPath: string): string[];
+  queryDependenciesForFileInbound(
+    cleanPath: string,
+    baseName: string,
+    symbolNames: string[],
+  ): Array<{
+    file: string;
+    target: string;
+    stmt: string;
+  }>;
+}

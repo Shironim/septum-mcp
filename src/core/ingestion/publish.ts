@@ -1,24 +1,45 @@
 import { existsSync, statSync, type Stats } from "node:fs";
 import { relative, resolve } from "node:path";
-import type { ArchetypeKind, ExtractedDependency, ParsedFileAST } from "../../types/index.ts";
+import type {
+  ArchetypeKind,
+  ExtractedDependency,
+  ParsedFileAST,
+} from "../../types/index.ts";
 import { DomainRootConflictError } from "../config/domain-ownership.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { SEMANTIC_FINGERPRINT } from "../parser/semantic-revision.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
-import { ImportResolver, RESOLVER_REVISION } from "../resolver/import-resolver.ts";
+import {
+  ImportResolver,
+  RESOLVER_REVISION,
+} from "../resolver/import-resolver.ts";
 import { ModuleResolver } from "../resolver/module-resolver.ts";
 import { rebuildSliceCatalog } from "../resolver/slice-catalog.ts";
 import { shouldIgnoreSourcePath } from "../resources/ignore.ts";
-import { readSourceFile, SourceFileLimitError, type SkippedSourceFile } from "../resources/source-files.ts";
+import {
+  readSourceFile,
+  SourceFileLimitError,
+  type SkippedSourceFile,
+} from "../resources/source-files.ts";
 import type { SourceInventory } from "../resources/source-inventory.ts";
 import { captureSeptumGitBaseline } from "./git-delta.ts";
 import { computeContentHash } from "./hasher.ts";
-import { DEFAULT_PARALLEL_PARSE_THRESHOLD, parseFilesInWorkerPool } from "./parse-pool.ts";
-import type { IngestionMetrics, IngestionRunOptions, VerifiedFileEntry } from "./types.ts";
-import { computeSemanticRevisionState, verifyWorkspaceStability } from "./workspace-scanner.ts";
+import {
+  DEFAULT_PARALLEL_PARSE_THRESHOLD,
+  parseFilesInWorkerPool,
+} from "./parse-pool.ts";
+import type {
+  IngestionMetrics,
+  IngestionRunOptions,
+  VerifiedFileEntry,
+} from "./types.ts";
+import {
+  computeSemanticRevisionState,
+  verifyWorkspaceStability,
+} from "./workspace-scanner.ts";
 
 export interface PublishParsedFileInput {
   relPath: string;
@@ -28,7 +49,9 @@ export interface PublishParsedFileInput {
   mtimeMs: number;
   sizeBytes: number;
   ast: ParsedFileAST;
-  resolvedDependencies?: Array<ExtractedDependency & { resolved_target_file?: string | null }>;
+  resolvedDependencies?: Array<
+    ExtractedDependency & { resolved_target_file?: string | null }
+  >;
 }
 
 export interface ParseCandidateInput {
@@ -39,9 +62,9 @@ export interface ParseCandidateInput {
 }
 
 export async function parseCandidatesBatch(
-  parserEngine: ASTParserEngine,
+  parserEngine: IngestionParserEngine,
   candidates: ReadonlyArray<ParseCandidateInput>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<ParsedFileAST[]> {
   let asts: ParsedFileAST[] | undefined;
 
@@ -73,18 +96,35 @@ export async function parseCandidatesBatch(
   return asts;
 }
 
-export function recordSyncFailure(repo: SeptumRepository, error: unknown): void {
+export function recordSyncFailure(
+  repo: IngestionRepository,
+  error: unknown,
+): void {
   repo.setMeta("sync_state", "error");
   repo.setMeta("sync_error", String(error));
-  repo.setMeta("sync_error_code", error instanceof DomainRootConflictError ? error.code : "");
+  repo.setMeta(
+    "sync_error_code",
+    error instanceof DomainRootConflictError ? error.code : "",
+  );
 }
 
-export function ensureParserFingerprint(repo: SeptumRepository, rebuild = false): void {
+export function ensureParserFingerprint(
+  repo: IngestionRepository,
+  rebuild = false,
+): void {
   const revision = PARSER_FINGERPRINT;
   if (!rebuild && repo.getMeta("parser_revision") === revision) return;
   repo.runInTransaction(() => {
     for (const file of repo.getAllFiles()) {
-      repo.upsertFile(file.domain_id, file.path, file.archetype, "", file.line_count, -1, -1);
+      repo.upsertFile(
+        file.domain_id,
+        file.path,
+        file.archetype,
+        "",
+        file.line_count,
+        -1,
+        -1,
+      );
     }
     repo.clearVerticalSlices();
     repo.setMeta("slices_dirty", "1");
@@ -92,39 +132,47 @@ export function ensureParserFingerprint(repo: SeptumRepository, rebuild = false)
   });
 }
 
-export function resolveSingleTargetFile(
+function resolveSingleTargetFile(
   resolver: ImportResolver,
   target: string,
   sourceFile: string,
-  statement: string
+  statement: string,
 ): string | null {
   const resolution = resolver.resolve(target, sourceFile, statement);
-  if (resolution.status !== "resolved" || resolution.coverage === "conditional") return null;
+  if (resolution.status !== "resolved" || resolution.coverage === "conditional")
+    return null;
   const files = [...new Set(resolution.targets.flatMap((t) => t.files))];
   return files.length === 1 ? files[0]! : null;
 }
 
 export function refreshResolvedDependencyTargets(
-  repo: SeptumRepository,
+  repo: IngestionRepository,
   projectRoot: string,
   config: ValidatedSeptumConfig,
-  options: { fullRefresh: boolean; updatedPaths: ReadonlySet<string> }
+  options: { fullRefresh: boolean; updatedPaths: ReadonlySet<string> },
 ): number {
   if (!options.fullRefresh && options.updatedPaths.size === 0) return 0;
 
-  const packageRoots = Object.values(config.domains).map((domain) => domain.root);
-  const resolver = new ImportResolver(projectRoot, packageRoots, { batchCache: true });
+  const packageRoots = Object.values(config.domains).map(
+    (domain) => domain.root,
+  );
+  const resolver = new ImportResolver(projectRoot, packageRoots, {
+    batchCache: true,
+  });
   const rows = repo.getDependencyResolutionRows(
-    options.fullRefresh ? {} : { filePaths: [...options.updatedPaths], includeNullInternal: true }
+    options.fullRefresh
+      ? {}
+      : { filePaths: [...options.updatedPaths], includeNullInternal: true },
   );
 
-  const updates: Array<{ id: number; resolved_target_file: string | null }> = [];
+  const updates: Array<{ id: number; resolved_target_file: string | null }> =
+    [];
   for (const row of rows) {
     const nextResolved = resolveSingleTargetFile(
       resolver,
       row.target,
       row.source_file,
-      row.statement
+      row.statement,
     );
     if ((row.resolved_target_file ?? null) !== nextResolved) {
       updates.push({ id: row.id, resolved_target_file: nextResolved });
@@ -141,13 +189,21 @@ export function refreshResolvedDependencyTargets(
 
 /** Apply inside the caller's transaction after checking the source hash. */
 export function publishParsedFile(
-  repo: SeptumRepository,
+  repo: IngestionRepository,
   domainId: number,
   file: PublishParsedFileInput,
-  markSlicesDirty = true
+  markSlicesDirty = true,
 ): void {
-  const { relPath, archetype, contentHash, lineCount, mtimeMs, sizeBytes, ast, resolvedDependencies } =
-    file;
+  const {
+    relPath,
+    archetype,
+    contentHash,
+    lineCount,
+    mtimeMs,
+    sizeBytes,
+    ast,
+    resolvedDependencies,
+  } = file;
   const fileId = repo.upsertFile(
     domainId,
     relPath,
@@ -155,43 +211,53 @@ export function publishParsedFile(
     contentHash,
     lineCount,
     mtimeMs,
-    sizeBytes
+    sizeBytes,
   );
   repo.replaceFileSymbols(fileId, ast.symbols);
-  repo.replaceFileDependencies(fileId, resolvedDependencies ?? ast.dependencies);
+  repo.replaceFileDependencies(
+    fileId,
+    resolvedDependencies ?? ast.dependencies,
+  );
   if (markSlicesDirty) repo.setMeta("slices_dirty", "1");
 }
 
-export function removeIndexedFile(repo: SeptumRepository, path: string): void {
+export function removeIndexedFile(
+  repo: IngestionRepository,
+  path: string,
+): void {
   repo.deleteFileByPath(path);
   repo.setMeta("slices_dirty", "1");
 }
 
 export function updateFileDiagnostics(
-  repo: SeptumRepository,
+  repo: IngestionRepository,
   path: string,
-  reason?: "file_too_large" | "unsupported"
+  reason?: "file_too_large" | "unsupported",
 ): void {
-  const skipped: SkippedSourceFile[] = JSON.parse(repo.getMeta("skipped_files") || "[]");
-  const unsupported: string[] = JSON.parse(repo.getMeta("unsupported_files") || "[]");
+  const skipped: SkippedSourceFile[] = JSON.parse(
+    repo.getMeta("skipped_files") || "[]",
+  );
+  const unsupported: string[] = JSON.parse(
+    repo.getMeta("unsupported_files") || "[]",
+  );
   repo.setMeta(
     "skipped_files",
     JSON.stringify([
       ...skipped.filter((file) => file.path !== path),
       ...(reason === "file_too_large" ? [{ path, reason }] : []),
-    ])
+    ]),
   );
   repo.setMeta(
     "unsupported_files",
     JSON.stringify([
       ...unsupported.filter((file) => file !== path),
       ...(reason === "unsupported" ? [path] : []),
-    ])
+    ]),
   );
 }
 
 export interface FinalizeFullSyncInput {
-  repo: SeptumRepository;
+  repo: IngestionRepository;
   verifiedFiles: Map<string, VerifiedFileEntry>;
   projectRoot: string;
   config: ValidatedSeptumConfig;
@@ -220,7 +286,9 @@ export interface FinalizeFullSyncInput {
   options: IngestionRunOptions;
 }
 
-export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<IngestionMetrics> {
+export async function finalizeFullSync(
+  input: FinalizeFullSyncInput,
+): Promise<IngestionMetrics> {
   const {
     repo,
     verifiedFiles,
@@ -252,13 +320,14 @@ export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<In
   } = input;
 
   options.signal?.throwIfAborted();
-  const { semanticRevision, inventoryRevision, semanticInputChanged } = await computeSemanticRevisionState(
-    repo,
-    projectRoot,
-    config,
-    inventory,
-    options
-  );
+  const { semanticRevision, inventoryRevision, semanticInputChanged } =
+    await computeSemanticRevisionState(
+      repo,
+      projectRoot,
+      config,
+      inventory,
+      options,
+    );
   const extractorRevision = SEMANTIC_FINGERPRINT;
   const prevSemanticRevision = repo.getMeta("semantic_revision");
   const prevResolverRevision = repo.getMeta("resolved_targets_revision");
@@ -267,18 +336,23 @@ export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<In
   const resolvedTargetsDirty = repo.getMeta("resolved_targets_dirty") === "1";
   const needsFullTargetRefresh = Boolean(
     options.rebuild ||
-      removedFiles > 0 ||
-      prunedDomains.length > 0 ||
-      prevSemanticRevision !== semanticRevision ||
-      semanticInputChanged ||
-      prevResolverRevision !== RESOLVER_REVISION ||
-      prevResolvedTargetsReady !== "1" ||
-      resolvedTargetsDirty
+    removedFiles > 0 ||
+    prunedDomains.length > 0 ||
+    prevSemanticRevision !== semanticRevision ||
+    semanticInputChanged ||
+    prevResolverRevision !== RESOLVER_REVISION ||
+    prevResolvedTargetsReady !== "1" ||
+    resolvedTargetsDirty,
   );
-  const updatedTargetsCount = refreshResolvedDependencyTargets(repo, projectRoot, config, {
-    fullRefresh: needsFullTargetRefresh,
-    updatedPaths: updatedRelPaths,
-  });
+  const updatedTargetsCount = refreshResolvedDependencyTargets(
+    repo,
+    projectRoot,
+    config,
+    {
+      fullRefresh: needsFullTargetRefresh,
+      updatedPaths: updatedRelPaths,
+    },
+  );
 
   options.onProgress?.({ phase: "linking", status: "start", slices: 0 });
   const sliceStart = performance.now();
@@ -302,23 +376,43 @@ export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<In
     slicesRebuilt = true;
   }
   const sliceMs = performance.now() - sliceStart;
-  options.onProgress?.({ phase: "linking", status: "done", slices: repo.countVerticalSlices() });
+  options.onProgress?.({
+    phase: "linking",
+    status: "done",
+    slices: repo.countVerticalSlices(),
+  });
 
-  skippedFiles.push(...JSON.parse(repo.getMeta("semantic_skipped_files") || "[]"));
-  verifyWorkspaceStability(projectRoot, config, initialStats, ingestedFullPaths, options.signal);
+  skippedFiles.push(
+    ...JSON.parse(repo.getMeta("semantic_skipped_files") || "[]"),
+  );
+  verifyWorkspaceStability(
+    projectRoot,
+    config,
+    initialStats,
+    ingestedFullPaths,
+    options.signal,
+  );
   const durationMs = Math.round(performance.now() - startTime);
 
   // Identify uncovered eligible source files outside registered domains
   const indexedPaths = new Set(repo.getAllFiles().map((file) => file.path));
-  for (const path of verifiedFiles.keys()) if (!indexedPaths.has(path)) verifiedFiles.delete(path);
+  for (const path of verifiedFiles.keys())
+    if (!indexedPaths.has(path)) verifiedFiles.delete(path);
   const unsupportedSet = new Set(unsupportedFiles);
   const skippedSet = new Set(skippedFiles.map((file) => file.path));
   const uncoveredFiles = initialEntries
     .map((entry) => entry.relPath)
-    .filter((rel) => !indexedPaths.has(rel) && !unsupportedSet.has(rel) && !skippedSet.has(rel));
+    .filter(
+      (rel) =>
+        !indexedPaths.has(rel) &&
+        !unsupportedSet.has(rel) &&
+        !skippedSet.has(rel),
+    );
 
   const nextUnsupported = JSON.stringify(unsupportedFiles);
-  const nextSkipped = JSON.stringify([...new Map(skippedFiles.map((file) => [file.path, file])).values()]);
+  const nextSkipped = JSON.stringify([
+    ...new Map(skippedFiles.map((file) => [file.path, file])).values(),
+  ]);
   const nextUncovered = JSON.stringify(uncoveredFiles);
   const prevRevision = repo.getWorkspaceRevision();
   const gitBaseline = await captureSeptumGitBaseline(projectRoot);
@@ -345,7 +439,10 @@ export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<In
     repo.setMeta("config_digest", configDigest);
     if (gitBaseline) {
       repo.setMeta("last_synced_git_sha", gitBaseline.headSha);
-      repo.setMeta("last_synced_dirty_paths", JSON.stringify(gitBaseline.dirtyRelPaths));
+      repo.setMeta(
+        "last_synced_dirty_paths",
+        JSON.stringify(gitBaseline.dirtyRelPaths),
+      );
     } else {
       repo.setMeta("last_synced_git_sha", "");
       repo.setMeta("last_synced_dirty_paths", "[]");
@@ -386,12 +483,12 @@ export async function finalizeFullSync(input: FinalizeFullSyncInput): Promise<In
 }
 
 export async function ingestSingleFile(
-  repo: SeptumRepository,
-  parserEngine: ASTParserEngine,
+  repo: IngestionRepository,
+  parserEngine: IngestionParserEngine,
   projectRoot: string,
   targetFilePath: string,
   config: ValidatedSeptumConfig,
-  removeFile: (path: string, reason?: "file_too_large" | "unsupported") => void
+  removeFile: (path: string, reason?: "file_too_large" | "unsupported") => void,
 ): Promise<boolean> {
   ensureParserFingerprint(repo);
   const fullPath = resolve(targetFilePath);
@@ -413,8 +510,13 @@ export async function ingestSingleFile(
     return false;
   }
 
-  const targetDomainName = new ModuleResolver(projectRoot, repo).resolveSourceDomain(fullPath, config);
-  const targetDomainCfg = targetDomainName ? config.domains[targetDomainName] : null;
+  const targetDomainName = new ModuleResolver(
+    projectRoot,
+    repo,
+  ).resolveSourceDomain(fullPath, config);
+  const targetDomainCfg = targetDomainName
+    ? config.domains[targetDomainName]
+    : null;
 
   if (!targetDomainName || !targetDomainCfg) {
     return false;
@@ -435,14 +537,29 @@ export async function ingestSingleFile(
   const archetype = detectArchetype(relPath, targetDomainCfg.archetypes ?? {});
 
   // Tier 2: Hash verification
-  if (existingFile && existingFile.domain_id === domainId && existingFile.content_hash === currentHash) {
+  if (
+    existingFile &&
+    existingFile.domain_id === domainId &&
+    existingFile.content_hash === currentHash
+  ) {
     if (existingFile.archetype !== archetype) {
       repo.runInTransaction(() => {
-        repo.upsertFile(domainId, relPath, archetype, currentHash, existingFile.line_count, mtimeMs, sizeBytes);
+        repo.upsertFile(
+          domainId,
+          relPath,
+          archetype,
+          currentHash,
+          existingFile.line_count,
+          mtimeMs,
+          sizeBytes,
+        );
         repo.setMeta("slices_dirty", "1");
         repo.bumpWorkspaceRevision();
       });
-    } else if (existingFile.mtime_ms !== mtimeMs || existingFile.size_bytes !== sizeBytes) {
+    } else if (
+      existingFile.mtime_ms !== mtimeMs ||
+      existingFile.size_bytes !== sizeBytes
+    ) {
       repo.updateFileMetadataOnly(existingFile.id, mtimeMs, sizeBytes);
     }
     return false;
@@ -471,11 +588,16 @@ export async function ingestSingleFile(
   const resolver = new ImportResolver(
     projectRoot,
     Object.values(config.domains).map((domain) => domain.root),
-    { batchCache: true }
+    { batchCache: true },
   );
   const resolvedDependencies = ast.dependencies.map((dep) => ({
     ...dep,
-    resolved_target_file: resolveSingleTargetFile(resolver, dep.target, relPath, dep.statement),
+    resolved_target_file: resolveSingleTargetFile(
+      resolver,
+      dep.target,
+      relPath,
+      dep.statement,
+    ),
   }));
 
   repo.runInTransaction(() => {

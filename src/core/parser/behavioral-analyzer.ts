@@ -26,7 +26,9 @@ export class BehavioralAnalyzer {
     const mutations = new Set<string>();
 
     const originalLines = code.split("\n");
-    const lines = blankCommentsAndStrings(code, { hashComments: true }).split("\n");
+    const lines = blankCommentsAndStrings(code, { hashComments: true }).split(
+      "\n",
+    );
     const loopDepthStack: number[] = [];
     let braceDepth = 0;
 
@@ -44,7 +46,11 @@ export class BehavioralAnalyzer {
       }
 
       // 1. Transaction Boundaries & Locking
-      if (/(?:\bDB::(?:transaction|beginTransaction)|\bthis\.db\.transaction|\.transaction)\s*\(/.test(line)) {
+      if (
+        /(?:\bDB::(?:transaction|beginTransaction)|\bthis\.db\.transaction|\.transaction)\s*\(/.test(
+          line,
+        )
+      ) {
         hasTransaction = true;
       }
       if (/->\s*(?:lockForUpdate|sharedLock)\s*\(/.test(line)) {
@@ -53,7 +59,7 @@ export class BehavioralAnalyzer {
 
       if (loopDepthStack.length > 0) {
         const loopQueryMatch = matchCode(
-          /\b([A-Z][A-Za-z0-9_]*::(?:find|findOrFail|first|firstOrFail|where|create|updateOrCreate|query)|\$[a-zA-Z0-9_]+->(?:save|update|delete|create|load|fresh|refresh|first|get))\s*\(/
+          /\b([A-Z][A-Za-z0-9_]*::(?:find|findOrFail|first|firstOrFail|where|create|updateOrCreate|query)|\$[a-zA-Z0-9_]+->(?:save|update|delete|create|load|fresh|refresh|first|get))\s*\(/,
         );
         if (loopQueryMatch) {
           queryInLoopHints.add(`${loopQueryMatch[1]} (L${index + 1})`);
@@ -62,7 +68,9 @@ export class BehavioralAnalyzer {
 
       // 2. Authorization Guards
       // Laravel: $this->authorize('update', $order); or Gate::authorize(...)
-      const authMatch = matchCode(/(?:\$this->authorize|Gate::authorize)\s*\(\s*['"]([^'"]+)['"]/);
+      const authMatch = matchCode(
+        /(?:\$this->authorize|Gate::authorize)\s*\(\s*['"]([^'"]+)['"]/,
+      );
       if (authMatch && authMatch[1] !== undefined) {
         guards.add(authMatch[1]);
       }
@@ -73,7 +81,9 @@ export class BehavioralAnalyzer {
       // TS / NestJS: @UseGuards(AuthGuard, RolesGuard)
       const guardDecoratorMatch = matchCode(/@UseGuards\s*\(([^)]+)\)/);
       if (guardDecoratorMatch && guardDecoratorMatch[1] !== undefined) {
-        const guardNames = guardDecoratorMatch[1].split(",").map((g) => g.trim());
+        const guardNames = guardDecoratorMatch[1]
+          .split(",")
+          .map((g) => g.trim());
         for (const g of guardNames) guards.add(g);
       }
 
@@ -84,34 +94,46 @@ export class BehavioralAnalyzer {
         emittedEvents.add(eventNewMatch[1]);
       }
       // Laravel: Event::dispatch(new OrderPlaced($order)); or Event::dispatch('name');
-      const eventDispatchMatch = matchCode(/\bEvent::dispatch\s*\(\s*(?:new\s+)?([A-Za-z0-9_]+)/);
+      const eventDispatchMatch = matchCode(
+        /\bEvent::dispatch\s*\(\s*(?:new\s+)?([A-Za-z0-9_]+)/,
+      );
       if (eventDispatchMatch && eventDispatchMatch[1] !== undefined) {
         emittedEvents.add(eventDispatchMatch[1]);
       }
       // Laravel: broadcast(new OrderUpdated($order));
-      const broadcastMatch = matchCode(/\bbroadcast\s*\(\s*new\s+([A-Za-z0-9_]+)/);
+      const broadcastMatch = matchCode(
+        /\bbroadcast\s*\(\s*new\s+([A-Za-z0-9_]+)/,
+      );
       if (broadcastMatch && broadcastMatch[1] !== undefined) {
         emittedEvents.add(broadcastMatch[1]);
       }
       // EventEmitter: this.eventEmitter.emit('order.created', ...)
-      const nodeEmitMatch = matchCode(/(?:eventEmitter|\$emit)\.emit\s*\(\s*['"]([^'"]+)['"]/);
+      const nodeEmitMatch = matchCode(
+        /(?:eventEmitter|\$emit)\.emit\s*\(\s*['"]([^'"]+)['"]/,
+      );
       if (nodeEmitMatch && nodeEmitMatch[1] !== undefined) {
         emittedEvents.add(nodeEmitMatch[1]);
       }
 
       // 4. Dispatched Background Jobs
       // Laravel: ProcessPaymentJob::dispatch($order); or ProcessPayment::dispatchSync(...)
-      const jobDispatchStaticMatch = matchCode(/\b([A-Z][a-zA-Z0-9_]*(?:Job|Queue|Task|Process)[a-zA-Z0-9_]*)::dispatch/);
+      const jobDispatchStaticMatch = matchCode(
+        /\b([A-Z][a-zA-Z0-9_]*(?:Job|Queue|Task|Process)[a-zA-Z0-9_]*)::dispatch/,
+      );
       if (jobDispatchStaticMatch && jobDispatchStaticMatch[1] !== undefined) {
         dispatchedJobs.add(jobDispatchStaticMatch[1]);
       }
       // Laravel: dispatch(new ProcessPayment($order));
-      const dispatchNewMatch = matchCode(/\bdispatch\s*\(\s*new\s+([A-Za-z0-9_]+)/);
+      const dispatchNewMatch = matchCode(
+        /\bdispatch\s*\(\s*new\s+([A-Za-z0-9_]+)/,
+      );
       if (dispatchNewMatch && dispatchNewMatch[1] !== undefined) {
         dispatchedJobs.add(dispatchNewMatch[1]);
       }
       // BullMQ / Queue: queue.add('process-payment', ...)
-      const queueAddMatch = matchCode(/(?:queue|queueService)\.add\s*\(\s*['"]([^'"]+)['"]/);
+      const queueAddMatch = matchCode(
+        /(?:queue|queueService)\.add\s*\(\s*['"]([^'"]+)['"]/,
+      );
       if (queueAddMatch && queueAddMatch[1] !== undefined) {
         dispatchedJobs.add(queueAddMatch[1]);
       }
@@ -128,8 +150,14 @@ export class BehavioralAnalyzer {
         mutations.add(`${deleteMatch[1]}.delete()`);
       }
       // Direct property assignment: $order->status = 'completed';
-      const assignMatch = matchCode(/\$([a-zA-Z0-9_]+)->([a-zA-Z0-9_]+)\s*=(?![=>])\s*([^;]+);/);
-      if (assignMatch && assignMatch[1] !== undefined && !["this", "request"].includes(assignMatch[1])) {
+      const assignMatch = matchCode(
+        /\$([a-zA-Z0-9_]+)->([a-zA-Z0-9_]+)\s*=(?![=>])\s*([^;]+);/,
+      );
+      if (
+        assignMatch &&
+        assignMatch[1] !== undefined &&
+        !["this", "request"].includes(assignMatch[1])
+      ) {
         mutations.add(`${assignMatch[1]}.${assignMatch[2]}`);
       }
 
@@ -137,7 +165,10 @@ export class BehavioralAnalyzer {
         if (ch === "{") braceDepth++;
         else if (ch === "}") {
           braceDepth = Math.max(0, braceDepth - 1);
-          while (loopDepthStack.length > 0 && loopDepthStack[loopDepthStack.length - 1]! >= braceDepth) {
+          while (
+            loopDepthStack.length > 0 &&
+            loopDepthStack[loopDepthStack.length - 1]! >= braceDepth
+          ) {
             loopDepthStack.pop();
           }
         }

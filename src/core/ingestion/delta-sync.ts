@@ -2,7 +2,7 @@ import { statSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import type { FileRecord } from "../../types/index.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { SEMANTIC_FINGERPRINT } from "../parser/semantic-revision.ts";
@@ -16,7 +16,10 @@ import {
   SourceFileLimitError,
   type SkippedSourceFile,
 } from "../resources/source-files.ts";
-import { captureSeptumGitBaseline, resolveSeptumGitDelta } from "./git-delta.ts";
+import {
+  captureSeptumGitBaseline,
+  resolveSeptumGitDelta,
+} from "./git-delta.ts";
 import { computeContentHash } from "./hasher.ts";
 import {
   parseCandidatesBatch,
@@ -37,8 +40,8 @@ import {
 } from "./workspace-scanner.ts";
 
 export interface DeltaSyncContext {
-  repo: SeptumRepository;
-  parserEngine: ASTParserEngine;
+  repo: IngestionRepository;
+  parserEngine: IngestionParserEngine;
   verifiedFiles: Map<string, VerifiedFileEntry>;
   customWorkspaceRoot?: string;
 }
@@ -51,57 +54,92 @@ export async function tryRunDeltaSync(
   configDigest: string,
   options: IngestionRunOptions,
   work: IngestionWorkState,
-  startTime: number
+  startTime: number,
 ): Promise<IngestionMetrics | null> {
   const { repo, parserEngine, verifiedFiles, customWorkspaceRoot } = ctx;
 
-  if (options.rebuild || options.verifyContent || options.pruneEmpty) return null;
+  if (options.rebuild || options.verifyContent || options.pruneEmpty)
+    return null;
   if (!work.prevSyncComplete) return null;
   if (repo.getWorkspaceRevision() === 0) return null;
   if (repo.getMeta("resolved_targets_ready") !== "1") return null;
-  if (repo.getMeta("resolved_targets_revision") !== RESOLVER_REVISION) return null;
+  if (repo.getMeta("resolved_targets_revision") !== RESOLVER_REVISION)
+    return null;
   if (repo.getMeta("config_digest") !== configDigest) return null;
   if (repo.getMeta("parser_revision") !== PARSER_FINGERPRINT) return null;
 
-  const prefixToDomain = assignDomainPrefixMap(config, projectRoot, domainNames, customWorkspaceRoot);
+  const prefixToDomain = assignDomainPrefixMap(
+    config,
+    projectRoot,
+    domainNames,
+    customWorkspaceRoot,
+  );
   if (!prefixToDomain) return null;
 
   let prevDirty: string[] = [];
   try {
     const parsed = JSON.parse(repo.getMeta("last_synced_dirty_paths") || "[]");
-    if (Array.isArray(parsed)) prevDirty = parsed.filter((p): p is string => typeof p === "string");
+    if (Array.isArray(parsed))
+      prevDirty = parsed.filter((p): p is string => typeof p === "string");
   } catch {
     prevDirty = [];
   }
 
   const delta = await resolveSeptumGitDelta(
     projectRoot,
-    repo.getMeta("last_synced_git_sha"),
-    prevDirty
+    repo.getMeta("last_synced_git_sha") ?? null,
+    prevDirty,
   );
   if (!delta.ok) return null;
 
   // If any newly added/changed eligible source file falls outside known domains, fall back to full sync so uncovered_files stays exact.
   const ignorePatterns = config.settings.ignore_patterns;
-  const relevantChanged: Array<{ relPath: string; fullPath: string; domainName: string }> = [];
+  const relevantChanged: Array<{
+    relPath: string;
+    fullPath: string;
+    domainName: string;
+  }> = [];
   for (const rawRel of delta.changedRelPaths) {
     const relPath = rawRel.replace(/\\/g, "/");
     if (shouldIgnoreSourcePath(relPath, ignorePatterns)) continue;
     if (!ASTParserEngine.isSourceFile(relPath)) continue;
     const domainName = lookupOwningDomain(relPath, prefixToDomain);
     if (!domainName) return null;
-    relevantChanged.push({ relPath, fullPath: resolve(projectRoot, relPath), domainName });
+    relevantChanged.push({
+      relPath,
+      fullPath: resolve(projectRoot, relPath),
+      domainName,
+    });
   }
 
-  const relevantDeleted = delta.deletedRelPaths.map((p) => p.replace(/\\/g, "/"));
-  const uncoveredSet = new Set<string>(JSON.parse(repo.getMeta("uncovered_files") || "[]"));
+  const relevantDeleted = delta.deletedRelPaths.map((p) =>
+    p.replace(/\\/g, "/"),
+  );
+  let uncoveredList: unknown;
+  try {
+    uncoveredList = JSON.parse(repo.getMeta("uncovered_files") || "[]");
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(uncoveredList)) return null;
+  const uncoveredSet = new Set<string>(
+    uncoveredList.filter((p): p is string => typeof p === "string"),
+  );
   for (const delPath of relevantDeleted) {
     if (uncoveredSet.has(delPath)) return null;
   }
 
   const scanMs = performance.now() - startTime;
-  options.onProgress?.({ phase: "scanning", status: "start", total: relevantChanged.length });
-  options.onProgress?.({ phase: "scanning", status: "done", total: relevantChanged.length });
+  options.onProgress?.({
+    phase: "scanning",
+    status: "start",
+    total: relevantChanged.length,
+  });
+  options.onProgress?.({
+    phase: "scanning",
+    status: "done",
+    total: relevantChanged.length,
+  });
 
   let parseMs = 0;
   let commitMs = 0;
@@ -113,14 +151,21 @@ export async function tryRunDeltaSync(
   let symbolsIndexed = 0;
   let dependenciesIndexed = 0;
 
-  const unsupportedSet = new Set<string>(JSON.parse(repo.getMeta("unsupported_files") || "[]"));
+  const unsupportedSet = new Set<string>(
+    JSON.parse(repo.getMeta("unsupported_files") || "[]"),
+  );
   const skippedMap = new Map<string, SkippedSourceFile>(
-    (JSON.parse(repo.getMeta("skipped_files") || "[]") as SkippedSourceFile[]).map((s) => [s.path, s])
+    (
+      JSON.parse(repo.getMeta("skipped_files") || "[]") as SkippedSourceFile[]
+    ).map((s) => [s.path, s]),
   );
 
   const domainIdByName = new Map<string, number>();
   for (const domainName of domainNames) {
-    domainIdByName.set(domainName, repo.upsertDomain(domainName, config.domains[domainName]!));
+    domainIdByName.set(
+      domainName,
+      repo.upsertDomain(domainName, config.domains[domainName]!),
+    );
   }
 
   const existingFilesMap = new Map<string, FileRecord>();
@@ -155,12 +200,14 @@ export async function tryRunDeltaSync(
     try {
       stat = statSync(entry.fullPath);
       if (!stat.isFile()) {
-        if (existingFilesMap.has(entry.relPath)) removedInDelta.push(entry.relPath);
+        if (existingFilesMap.has(entry.relPath))
+          removedInDelta.push(entry.relPath);
         continue;
       }
     } catch (err: any) {
       if (err?.code === "ENOENT") {
-        if (existingFilesMap.has(entry.relPath)) removedInDelta.push(entry.relPath);
+        if (existingFilesMap.has(entry.relPath))
+          removedInDelta.push(entry.relPath);
         continue;
       }
       throw err;
@@ -169,10 +216,16 @@ export async function tryRunDeltaSync(
     const existingFile = existingFilesMap.get(entry.relPath);
     const domainId = domainIdByName.get(entry.domainName)!;
     const domainCfg = config.domains[entry.domainName]!;
-    const archetype = detectArchetype(entry.relPath, domainCfg.archetypes ?? {});
+    const archetype = detectArchetype(
+      entry.relPath,
+      domainCfg.archetypes ?? {},
+    );
 
     if (stat.size > RESOURCE_LIMITS.sourceBytes) {
-      skippedMap.set(entry.relPath, { path: entry.relPath, reason: "file_too_large" });
+      skippedMap.set(entry.relPath, {
+        path: entry.relPath,
+        reason: "file_too_large",
+      });
       if (existingFile) removedInDelta.push(entry.relPath);
       continue;
     }
@@ -183,7 +236,10 @@ export async function tryRunDeltaSync(
       content = readSourceFile(entry.fullPath);
     } catch (err) {
       if (err instanceof SourceFileLimitError) {
-        skippedMap.set(entry.relPath, { path: entry.relPath, reason: "file_too_large" });
+        skippedMap.set(entry.relPath, {
+          path: entry.relPath,
+          reason: "file_too_large",
+        });
         if (existingFile) removedInDelta.push(entry.relPath);
         continue;
       }
@@ -191,9 +247,16 @@ export async function tryRunDeltaSync(
     }
 
     const currentHash = computeContentHash(content);
-    verifiedFiles.set(entry.relPath, { ctime: stat.ctimeMs, hash: currentHash });
+    verifiedFiles.set(entry.relPath, {
+      ctime: stat.ctimeMs,
+      hash: currentHash,
+    });
 
-    if (existingFile && existingFile.domain_id === domainId && existingFile.content_hash === currentHash) {
+    if (
+      existingFile &&
+      existingFile.domain_id === domainId &&
+      existingFile.content_hash === currentHash
+    ) {
       if (
         existingFile.mtime_ms !== stat.mtimeMs ||
         existingFile.size_bytes !== stat.size ||
@@ -234,7 +297,11 @@ export async function tryRunDeltaSync(
 
   if (parseCandidates.length > 0) {
     const parseStart = performance.now();
-    const asts = await parseCandidatesBatch(parserEngine, parseCandidates, options.signal);
+    const asts = await parseCandidatesBatch(
+      parserEngine,
+      parseCandidates,
+      options.signal,
+    );
     parseMs = performance.now() - parseStart;
 
     const commitStart = performance.now();
@@ -278,7 +345,7 @@ export async function tryRunDeltaSync(
           meta.file.content_hash,
           meta.file.line_count,
           meta.mtimeMs,
-          meta.sizeBytes
+          meta.sizeBytes,
         );
         repo.setMeta("slices_dirty", "1");
       } else {
@@ -293,7 +360,12 @@ export async function tryRunDeltaSync(
   });
   commitMs += performance.now() - commitMetaStart;
 
-  options.onProgress?.({ phase: "parsing", status: "done", processed: filesScanned, total: filesScanned });
+  options.onProgress?.({
+    phase: "parsing",
+    status: "done",
+    processed: filesScanned,
+    total: filesScanned,
+  });
   options.onProgress?.({
     phase: "resolving",
     status: "done",
@@ -302,10 +374,15 @@ export async function tryRunDeltaSync(
   });
 
   const resolvedTargetsDirty = repo.getMeta("resolved_targets_dirty") === "1";
-  const updatedTargetsCount = refreshResolvedDependencyTargets(repo, projectRoot, config, {
-    fullRefresh: removedFiles > 0 || resolvedTargetsDirty,
-    updatedPaths: updatedRelPaths,
-  });
+  const updatedTargetsCount = refreshResolvedDependencyTargets(
+    repo,
+    projectRoot,
+    config,
+    {
+      fullRefresh: removedFiles > 0 || resolvedTargetsDirty,
+      updatedPaths: updatedRelPaths,
+    },
+  );
 
   options.onProgress?.({ phase: "linking", status: "start", slices: 0 });
   const sliceStart = performance.now();
@@ -328,7 +405,11 @@ export async function tryRunDeltaSync(
     slicesRebuilt = true;
   }
   sliceMs = performance.now() - sliceStart;
-  options.onProgress?.({ phase: "linking", status: "done", slices: repo.countVerticalSlices() });
+  options.onProgress?.({
+    phase: "linking",
+    status: "done",
+    slices: repo.countVerticalSlices(),
+  });
 
   const nextUnsupported = JSON.stringify([...unsupportedSet]);
   const nextSkipped = JSON.stringify([...skippedMap.values()]);
@@ -348,7 +429,10 @@ export async function tryRunDeltaSync(
     repo.setMeta("resolved_targets_dirty", "");
     if (baseline) {
       repo.setMeta("last_synced_git_sha", baseline.headSha);
-      repo.setMeta("last_synced_dirty_paths", JSON.stringify(baseline.dirtyRelPaths));
+      repo.setMeta(
+        "last_synced_dirty_paths",
+        JSON.stringify(baseline.dirtyRelPaths),
+      );
     }
     if (
       prevRevision === 0 ||

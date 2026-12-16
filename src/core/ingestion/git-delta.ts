@@ -27,12 +27,13 @@ const CRITICAL_CONFIG_FILES = new Set([
   "artisan",
 ]);
 
-export function isCriticalSeptumConfigPath(relPath: string): boolean {
+function isCriticalSeptumConfigPath(relPath: string): boolean {
   const normalized = relPath.replace(/\\/g, "/").toLowerCase();
   const base = basename(normalized);
   if (CRITICAL_CONFIG_FILES.has(base)) return true;
   if (/^tsconfig(?:\.[^/]+)?\.json$/.test(base)) return true;
-  if (/^(?:nuxt|vite|next|svelte|astro|septum)\.config\.[^/]+$/.test(base)) return true;
+  if (/^(?:nuxt|vite|next|svelte|astro|septum)\.config\.[^/]+$/.test(base))
+    return true;
   return false;
 }
 
@@ -49,7 +50,11 @@ export type SeptumGitDeltaResult =
       reason: string;
     };
 
-async function runGitBuffer(cwd: string, args: string[], timeoutMs: number): Promise<Buffer> {
+async function runGitBuffer(
+  cwd: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<Buffer> {
   const { stdout } = await execFileAsync("git", args, {
     cwd,
     encoding: "buffer",
@@ -59,7 +64,10 @@ async function runGitBuffer(cwd: string, args: string[], timeoutMs: number): Pro
   return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
 }
 
-function parsePorcelainDirtyPaths(porcelainOutput: string): { paths: string[]; ok: boolean } {
+function parsePorcelainDirtyPaths(porcelainOutput: string): {
+  paths: string[];
+  ok: boolean;
+} {
   const tokens = porcelainOutput.split("\0");
   const dirty = new Set<string>();
   for (let i = 0; i < tokens.length; i++) {
@@ -85,7 +93,7 @@ export async function resolveSeptumGitDelta(
   absRoot: string,
   lastSyncedSha: string | null,
   previousDirtyRelPaths: readonly string[] = [],
-  options: { maxDeltaFiles?: number; timeoutMs?: number } = {}
+  options: { maxDeltaFiles?: number; timeoutMs?: number } = {},
 ): Promise<SeptumGitDeltaResult> {
   if (!existsSync(join(absRoot, ".git"))) {
     return { ok: false, reason: "not_git_repo" };
@@ -100,14 +108,26 @@ export async function resolveSeptumGitDelta(
   try {
     const [headBuf] = await Promise.all([
       runGitBuffer(absRoot, ["rev-parse", "--verify", "HEAD"], timeoutMs),
-      runGitBuffer(absRoot, ["cat-file", "-e", `${lastSyncedSha}^{commit}`], timeoutMs),
+      runGitBuffer(
+        absRoot,
+        ["cat-file", "-e", `${lastSyncedSha}^{commit}`],
+        timeoutMs,
+      ),
     ]);
     const currentHeadSha = headBuf.toString("utf8").trim();
     if (!currentHeadSha) return { ok: false, reason: "missing_head" };
 
     const [diffBuf, untrackedBuf, statusBuf] = await Promise.all([
-      runGitBuffer(absRoot, ["diff", "--name-status", "-z", lastSyncedSha], timeoutMs),
-      runGitBuffer(absRoot, ["ls-files", "--others", "--exclude-standard", "-z"], timeoutMs),
+      runGitBuffer(
+        absRoot,
+        ["diff", "--name-status", "-z", lastSyncedSha],
+        timeoutMs,
+      ),
+      runGitBuffer(
+        absRoot,
+        ["ls-files", "--others", "--exclude-standard", "-z"],
+        timeoutMs,
+      ),
       runGitBuffer(absRoot, ["status", "--porcelain=v1", "-z"], timeoutMs),
     ]);
 
@@ -121,7 +141,8 @@ export async function resolveSeptumGitDelta(
       if (status.startsWith("R")) {
         const oldPath = diffTokens[++i];
         const newPath = diffTokens[++i];
-        if (!oldPath || !newPath) return { ok: false, reason: "malformed_diff_rename" };
+        if (!oldPath || !newPath)
+          return { ok: false, reason: "malformed_diff_rename" };
         deleted.add(oldPath);
         changed.add(newPath);
       } else if (status.startsWith("C")) {
@@ -151,10 +172,12 @@ export async function resolveSeptumGitDelta(
     }
 
     for (const p of changed) {
-      if (isCriticalSeptumConfigPath(p)) return { ok: false, reason: `config_changed:${p}` };
+      if (isCriticalSeptumConfigPath(p))
+        return { ok: false, reason: `config_changed:${p}` };
     }
     for (const p of deleted) {
-      if (isCriticalSeptumConfigPath(p)) return { ok: false, reason: `config_deleted:${p}` };
+      if (isCriticalSeptumConfigPath(p))
+        return { ok: false, reason: `config_deleted:${p}` };
     }
 
     if (changed.size + deleted.size > maxDeltaFiles) {
@@ -181,7 +204,7 @@ export async function resolveSeptumGitDelta(
  */
 export async function captureSeptumGitBaseline(
   absRoot: string,
-  timeoutMs = DEFAULT_GIT_TIMEOUT_MS
+  timeoutMs = DEFAULT_GIT_TIMEOUT_MS,
 ): Promise<{ headSha: string; dirtyRelPaths: string[] } | null> {
   if (!existsSync(join(absRoot, ".git"))) return null;
   try {

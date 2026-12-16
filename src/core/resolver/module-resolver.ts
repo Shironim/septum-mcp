@@ -1,10 +1,34 @@
 import { ImportResolver, type VirtualTreeOverlay } from "./import-resolver.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ImportResolution } from "../../types/index.ts";
+import type {
+  DomainRecord,
+  FileRecord,
+  ImportResolution,
+} from "../../types/index.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { SeptumRepository } from "../database/repository.ts";
 import { assertUniqueDomainRoots } from "../config/domain-ownership.ts";
+
+export interface ModuleResolverRepository {
+  getAllDomains?(): Array<Pick<DomainRecord, "id" | "name" | "root_path">>;
+  getAllFiles?(): Array<Pick<FileRecord, "path" | "domain_id">>;
+  getAllSymbolsWithFiles?(): Array<{ name: string; file_path: string }>;
+  getMeta?(key: string): string | null | undefined;
+  getFileWithDomain?(
+    path: string,
+  ): { domain_name: string | null } | null | undefined;
+  findSymbolWithDomain?(
+    name: string,
+  ): { domain_name: string | null } | null | undefined;
+}
+
+export interface ImportPathResolver {
+  resolve(
+    target: string,
+    sourceFile: string,
+    statement?: string,
+  ): ImportResolution;
+}
 
 export interface PathAliasRule {
   prefix: string;
@@ -18,10 +42,10 @@ export interface Psr4Rule {
 
 export class ModuleResolver {
   private projectRoot: string;
-  private repo?: SeptumRepository;
+  private repo?: ModuleResolverRepository;
   private readonly batchCache: boolean;
   private readonly virtualTree?: VirtualTreeOverlay;
-  private batchImportResolver?: ImportResolver;
+  private batchImportResolver?: ImportPathResolver;
   private validatedDomainKeys?: Set<string>;
   private sortedDomainsCache?: {
     key: string;
@@ -37,8 +61,8 @@ export class ModuleResolver {
 
   constructor(
     projectRoot: string = process.cwd(),
-    repo?: SeptumRepository,
-    options: { batchCache?: boolean; virtualTree?: VirtualTreeOverlay } = {}
+    repo?: ModuleResolverRepository,
+    options: { batchCache?: boolean; virtualTree?: VirtualTreeOverlay } = {},
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.repo = repo;
@@ -51,16 +75,20 @@ export class ModuleResolver {
       if (!this.batchImportResolver) {
         this.batchImportResolver = new ImportResolver(
           this.projectRoot,
-          this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? [],
-          { batchCache: true, virtualTree: this.virtualTree }
+          this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [],
+          { batchCache: true, virtualTree: this.virtualTree },
         );
       }
       return this.batchImportResolver.resolve(target, sourceFile, statement);
     }
-    return new ImportResolver(this.projectRoot, this.repo?.getAllDomains?.().map(domain => domain.root_path) ?? [], { virtualTree: this.virtualTree }).resolve(target, sourceFile, statement);
+    return new ImportResolver(
+      this.projectRoot,
+      this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [],
+      { virtualTree: this.virtualTree },
+    ).resolve(target, sourceFile, statement);
   }
 
-  public setRepository(repo: SeptumRepository): void {
+  public setRepository(repo: ModuleResolverRepository): void {
     this.repo = repo;
     this.batchImportResolver = undefined;
     this.fileDomainCache = undefined;
@@ -134,7 +162,9 @@ export class ModuleResolver {
       if (typeof this.repo.getAllSymbolsWithFiles === "function") {
         const symbols = this.repo.getAllSymbolsWithFiles();
         for (const s of symbols) {
-          const domName = domainByFilePath.get(s.file_path) ?? this.fileDomainCache.get(s.file_path);
+          const domName =
+            domainByFilePath.get(s.file_path) ??
+            this.fileDomainCache.get(s.file_path);
           if (domName && !this.symbolDomainCache.has(s.name)) {
             this.symbolDomainCache.set(s.name, domName);
           }
@@ -148,7 +178,7 @@ export class ModuleResolver {
    */
   public resolveSourceDomain(
     filePath: string,
-    config: ValidatedSeptumConfig
+    config: ValidatedSeptumConfig,
   ): string | null {
     this.ensureDomainsValidated(config);
     return this.matchDomainByPath(filePath, config);
@@ -161,11 +191,19 @@ export class ModuleResolver {
     targetStatement: string,
     sourceFilePath: string | undefined,
     config: ValidatedSeptumConfig,
-    statement?: string
+    statement?: string,
   ): string | null {
     this.ensureDomainsValidated(config);
-    if (sourceFilePath && (fs.existsSync(path.resolve(this.projectRoot,sourceFilePath)) || this.repo?.getMeta?.("workspace_root"))) {
-      const resolution = this.resolveImport(targetStatement,sourceFilePath,statement);
+    if (
+      sourceFilePath &&
+      (fs.existsSync(path.resolve(this.projectRoot, sourceFilePath)) ||
+        this.repo?.getMeta?.("workspace_root"))
+    ) {
+      const resolution = this.resolveImport(
+        targetStatement,
+        sourceFilePath,
+        statement,
+      );
       return this.resolveDomainFromEvidence(resolution, config);
     }
     // Legacy index-only/path-policy callers have no physical source evidence.
@@ -175,12 +213,18 @@ export class ModuleResolver {
     if (!normalizedTarget) return null;
 
     // 1. Relative imports: ./ or ../ or Python dot relative . or ..
-    if (normalizedTarget.startsWith("./") || normalizedTarget.startsWith("../")) {
+    if (
+      normalizedTarget.startsWith("./") ||
+      normalizedTarget.startsWith("../")
+    ) {
       if (sourceFilePath) {
         const sourceAbs = this.toAbsolutePath(sourceFilePath);
         const sourceDir = path.dirname(sourceAbs);
         const resolvedCandidate = path.resolve(sourceDir, normalizedTarget);
-        const domainFromPath = this.matchDomainByPath(resolvedCandidate, config);
+        const domainFromPath = this.matchDomainByPath(
+          resolvedCandidate,
+          config,
+        );
         if (domainFromPath) return domainFromPath;
       }
     } else if (normalizedTarget.startsWith(".")) {
@@ -191,17 +235,25 @@ export class ModuleResolver {
         const dotMatch = /^\.+/.exec(normalizedTarget);
         if (dotMatch) {
           const dotCount = dotMatch[0].length;
-          const remainder = normalizedTarget.slice(dotCount).replace(/\./g, path.sep);
+          const remainder = normalizedTarget
+            .slice(dotCount)
+            .replace(/\./g, path.sep);
           const upSteps = "../".repeat(Math.max(0, dotCount - 1));
           const resolvedCandidate = path.resolve(sourceDir, upSteps, remainder);
-          const domainFromPath = this.matchDomainByPath(resolvedCandidate, config);
+          const domainFromPath = this.matchDomainByPath(
+            resolvedCandidate,
+            config,
+          );
           if (domainFromPath) return domainFromPath;
         }
       }
     }
 
     // 2. Workspace Package Name Resolution (e.g. @repo/shared-types, @repo/design-system)
-    const domainFromPackage = this.matchDomainByPackageName(normalizedTarget, config);
+    const domainFromPackage = this.matchDomainByPackageName(
+      normalizedTarget,
+      config,
+    );
     if (domainFromPackage) return domainFromPackage;
 
     // 3. Python Absolute Dot-notation: domains.billing.service or app.domains.billing
@@ -231,7 +283,8 @@ export class ModuleResolver {
       this.ensureRepoCachesLoaded();
       const normKey = normalizedTarget.replace(/\\/g, "/");
       const cachedFileDomain =
-        this.fileDomainCache?.get(normalizedTarget) ?? this.fileDomainCache?.get(normKey);
+        this.fileDomainCache?.get(normalizedTarget) ??
+        this.fileDomainCache?.get(normKey);
       if (cachedFileDomain !== undefined) {
         if (cachedFileDomain) return cachedFileDomain;
       } else if (typeof this.repo.getFileWithDomain === "function") {
@@ -268,7 +321,10 @@ export class ModuleResolver {
 
     if (!isBarePackage) {
       for (const [domainName, domainCfg] of Object.entries(config.domains)) {
-        const domainRootSlash = domainCfg.root.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+        const domainRootSlash = domainCfg.root
+          .replace(/\\/g, "/")
+          .replace(/^\.\//, "")
+          .toLowerCase();
 
         if (
           normalizedSlash === domainRootSlash ||
@@ -280,7 +336,10 @@ export class ModuleResolver {
 
         const candidateAbs = path.resolve(this.projectRoot, normalizedTarget);
         const domainAbsRoot = this.toAbsolutePath(domainCfg.root);
-        if (this.isSubPathOrSame(candidateAbs, domainAbsRoot) && fs.existsSync(candidateAbs)) {
+        if (
+          this.isSubPathOrSame(candidateAbs, domainAbsRoot) &&
+          fs.existsSync(candidateAbs)
+        ) {
           return domainName;
         }
       }
@@ -289,18 +348,35 @@ export class ModuleResolver {
     return null;
   }
 
-  public resolveDomainFromEvidence(resolution: ImportResolution, config: ValidatedSeptumConfig): string | null {
-    if (resolution.status !== "resolved" || resolution.coverage === "conditional") return null;
-    const domains = new Set(resolution.targets.flatMap(target => target.files.map(file => this.matchDomainByPath(file, config))).filter(
-      (domain): domain is string => domain !== null,
-    ));
+  public resolveDomainFromEvidence(
+    resolution: ImportResolution,
+    config: ValidatedSeptumConfig,
+  ): string | null {
+    if (
+      resolution.status !== "resolved" ||
+      resolution.coverage === "conditional"
+    )
+      return null;
+    const domains = new Set(
+      resolution.targets
+        .flatMap((target) =>
+          target.files.map((file) => this.matchDomainByPath(file, config)),
+        )
+        .filter((domain): domain is string => domain !== null),
+    );
     return domains.size === 1 ? [...domains][0]! : null;
   }
 
-  private matchDomainByPath(targetPath: string, config: ValidatedSeptumConfig): string | null {
+  private matchDomainByPath(
+    targetPath: string,
+    config: ValidatedSeptumConfig,
+  ): string | null {
     const absTargetPath = this.toAbsolutePath(targetPath);
     const key = this.domainsConfigKey(config);
-    let sortedDomains = this.sortedDomainsCache?.key === key ? this.sortedDomainsCache.entries : undefined;
+    let sortedDomains =
+      this.sortedDomainsCache?.key === key
+        ? this.sortedDomainsCache.entries
+        : undefined;
     if (!sortedDomains) {
       sortedDomains = Object.entries(config.domains)
         .map(([domainName, domainCfg]) => ({
@@ -320,13 +396,20 @@ export class ModuleResolver {
     return null;
   }
 
-  private matchDomainByPackageName(target: string, config: ValidatedSeptumConfig): string | null {
+  private matchDomainByPackageName(
+    target: string,
+    config: ValidatedSeptumConfig,
+  ): string | null {
     if (!this.packageNameCache) {
       this.packageNameCache = new Map<string, string | null>();
     }
 
     for (const [domainName, domainCfg] of Object.entries(config.domains)) {
-      const pkgJsonPath = path.resolve(this.projectRoot, domainCfg.root, "package.json");
+      const pkgJsonPath = path.resolve(
+        this.projectRoot,
+        domainCfg.root,
+        "package.json",
+      );
       const cached = this.packageNameCache.get(pkgJsonPath);
       let pkgName: string | null = cached ?? null;
       if (cached === undefined) {
@@ -499,7 +582,9 @@ export class ModuleResolver {
 
       if (compilerOptions.paths && typeof compilerOptions.paths === "object") {
         for (const [key, val] of Object.entries(compilerOptions.paths)) {
-          const targets = Array.isArray(val) ? (val as string[]) : [String(val)];
+          const targets = Array.isArray(val)
+            ? (val as string[])
+            : [String(val)];
           this.tsPaths.push({
             prefix: key,
             targets,
@@ -520,8 +605,14 @@ export class ModuleResolver {
       const parsed = JSON.parse(raw);
 
       const extractPsr4 = (section: Record<string, unknown> | undefined) => {
-        if (section && typeof section["psr-4"] === "object" && section["psr-4"] !== null) {
-          for (const [ns, dir] of Object.entries(section["psr-4"] as Record<string, string>)) {
+        if (
+          section &&
+          typeof section["psr-4"] === "object" &&
+          section["psr-4"] !== null
+        ) {
+          for (const [ns, dir] of Object.entries(
+            section["psr-4"] as Record<string, string>,
+          )) {
             this.psr4Rules.push({
               prefix: ns,
               baseDir: String(dir),

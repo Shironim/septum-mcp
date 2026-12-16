@@ -1,9 +1,19 @@
 import { existsSync, statSync, type Stats } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+import type { IngestionRepository } from "./types.ts";
 import { SyncConflictError } from "../errors.ts";
-import { isPathContained, resolveWorkspaceRoot } from "../resolver/path-resolver.ts";
+import {
+  isPathContained,
+  resolveWorkspaceRoot,
+} from "../resolver/path-resolver.ts";
 import { RESOURCE_LIMITS } from "../resources/limits.ts";
 import {
   readSourceFile,
@@ -11,7 +21,10 @@ import {
   sourceObservationsCurrent,
   type SourceReadFingerprint,
 } from "../resources/source-files.ts";
-import { scanSourceFiles, type SourceInventory } from "../resources/source-inventory.ts";
+import {
+  scanSourceFiles,
+  type SourceInventory,
+} from "../resources/source-inventory.ts";
 import { computeContentHash } from "./hasher.ts";
 import type { IngestionProgressEvent } from "./types.ts";
 
@@ -26,19 +39,24 @@ export function countLines(content: string): number {
 export function resolveEffectiveWorkspaceRoot(
   customWorkspaceRoot: string | undefined,
   config: ValidatedSeptumConfig,
-  domainRoot: string
+  domainRoot: string,
 ): string {
   if (customWorkspaceRoot) {
     return customWorkspaceRoot;
   }
   const settings = config.settings as Record<string, unknown> | undefined;
-  if (typeof settings?.workspace_root === "string" && settings.workspace_root.trim()) {
+  if (
+    typeof settings?.workspace_root === "string" &&
+    settings.workspace_root.trim()
+  ) {
     return resolve(settings.workspace_root);
   }
   if (config.settings.db_path && config.settings.db_path !== ":memory:") {
     const dbDir = dirname(resolve(config.settings.db_path));
     const candidate = basename(dbDir) === ".septum" ? dirname(dbDir) : dbDir;
-    const absDomainRoot = isAbsolute(domainRoot) ? domainRoot : resolve(candidate, domainRoot);
+    const absDomainRoot = isAbsolute(domainRoot)
+      ? domainRoot
+      : resolve(candidate, domainRoot);
     if (absDomainRoot.startsWith(candidate)) {
       return candidate;
     }
@@ -50,15 +68,23 @@ export function assignDomainPrefixMap(
   config: ValidatedSeptumConfig,
   projectRoot: string,
   domainNames: string[],
-  customWorkspaceRoot?: string
+  customWorkspaceRoot?: string,
 ): Map<string, string> | null {
   const prefixToDomain = new Map<string, string>();
   for (const domainName of domainNames) {
     const domainCfg = config.domains[domainName];
     if (!domainCfg) continue;
-    const wsRoot = resolveEffectiveWorkspaceRoot(customWorkspaceRoot, config, domainCfg.root);
-    if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot)) return null;
-    const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(/\\/g, "/");
+    const wsRoot = resolveEffectiveWorkspaceRoot(
+      customWorkspaceRoot,
+      config,
+      domainCfg.root,
+    );
+    if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot))
+      return null;
+    const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(
+      /\\/g,
+      "/",
+    );
     prefixToDomain.set(relPrefix, domainName);
   }
   return prefixToDomain;
@@ -66,7 +92,7 @@ export function assignDomainPrefixMap(
 
 export function lookupOwningDomain(
   relPath: string,
-  prefixToDomain: ReadonlyMap<string, string>
+  prefixToDomain: ReadonlyMap<string, string>,
 ): string | undefined {
   let owner = prefixToDomain.get(relPath);
   if (owner) return owner;
@@ -94,7 +120,10 @@ export function scanAndPartitionWorkspace(
   projectRoot: string,
   domainNames: string[],
   customWorkspaceRoot: string | undefined,
-  options: { signal?: AbortSignal; onProgress?: (info: IngestionProgressEvent) => void }
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (info: IngestionProgressEvent) => void;
+  },
 ): WorkspaceScanPartition {
   options.onProgress?.({ phase: "scanning", status: "start", total: 0 });
   const scanStart = performance.now();
@@ -114,19 +143,34 @@ export function scanAndPartitionWorkspace(
     })
     .sort();
   const scanMs = performance.now() - scanStart;
-  options.onProgress?.({ phase: "scanning", status: "done", total: initialEntries.length });
+  options.onProgress?.({
+    phase: "scanning",
+    status: "done",
+    total: initialEntries.length,
+  });
 
   const prefixToDomain = new Map<string, string>();
   for (const domainName of domainNames) {
     const domainCfg = config.domains[domainName];
     if (!domainCfg) continue;
-    const wsRoot = resolveEffectiveWorkspaceRoot(customWorkspaceRoot, config, domainCfg.root);
-    if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot)) continue;
-    const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(/\\/g, "/");
+    const wsRoot = resolveEffectiveWorkspaceRoot(
+      customWorkspaceRoot,
+      config,
+      domainCfg.root,
+    );
+    if (wsRoot !== projectRoot || !isPathContained(domainCfg.root, wsRoot))
+      continue;
+    const relPrefix = relative(wsRoot, resolve(wsRoot, domainCfg.root)).replace(
+      /\\/g,
+      "/",
+    );
     prefixToDomain.set(relPrefix, domainName);
   }
 
-  const entriesByDomain = new Map<string, Array<{ fullPath: string; relPath: string }>>();
+  const entriesByDomain = new Map<
+    string,
+    Array<{ fullPath: string; relPath: string }>
+  >();
   for (const entry of initialEntries) {
     const owner = lookupOwningDomain(entry.relPath, prefixToDomain);
     if (owner) {
@@ -139,7 +183,14 @@ export function scanAndPartitionWorkspace(
     }
   }
 
-  return { initialScan, initialStats, initialEntries, inventory, entriesByDomain, scanMs };
+  return {
+    initialScan,
+    initialStats,
+    initialEntries,
+    inventory,
+    entriesByDomain,
+    scanMs,
+  };
 }
 
 export function collectDomainFiles(
@@ -147,7 +198,7 @@ export function collectDomainFiles(
   workspaceRoot: string,
   ignorePatterns: string[],
   childDomainRoots: string[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Array<{ fullPath: string; relPath: string }> {
   return scanSourceFiles(workspaceRoot, {
     directory: dir,
@@ -161,12 +212,16 @@ export function collectDomainFiles(
 }
 
 export async function computeSemanticRevisionState(
-  repo: SeptumRepository,
+  repo: Pick<IngestionRepository, "getMeta">,
   projectRoot: string,
   config: ValidatedSeptumConfig,
   inventory: string[],
-  options: { verifyContent?: boolean; signal?: AbortSignal }
-): Promise<{ semanticRevision: string; inventoryRevision: string; semanticInputChanged: boolean }> {
+  options: { verifyContent?: boolean; signal?: AbortSignal },
+): Promise<{
+  semanticRevision: string;
+  inventoryRevision: string;
+  semanticInputChanged: boolean;
+}> {
   const topologyInputs = [
     "package.json",
     "composer.json",
@@ -178,14 +233,24 @@ export async function computeSemanticRevisionState(
     const target = join(projectRoot, file);
     return existsSync(target) ? readSourceFile(target) : "";
   });
-  const semanticRevision = computeContentHash(JSON.stringify([config.domains, topologyInputs]));
+  const semanticRevision = computeContentHash(
+    JSON.stringify([config.domains, topologyInputs]),
+  );
   const inventoryRevision = computeContentHash(JSON.stringify(inventory));
-  const priorInputs: SourceReadFingerprint[] = JSON.parse(repo.getMeta("semantic_inputs") || "[]");
+  const priorInputs: SourceReadFingerprint[] = JSON.parse(
+    repo.getMeta("semantic_inputs") || "[]",
+  );
   let semanticInputChanged = !sourceObservationsCurrent(
     projectRoot,
-    JSON.parse(repo.getMeta("semantic_observations") || '{"paths":[],"directories":[]}')
+    JSON.parse(
+      repo.getMeta("semantic_observations") || '{"paths":[],"directories":[]}',
+    ),
   );
-  for (let index = 0; index < priorInputs.length && !semanticInputChanged; index++) {
+  for (
+    let index = 0;
+    index < priorInputs.length && !semanticInputChanged;
+    index++
+  ) {
     if (index % RESOURCE_LIMITS.batchFiles === 0) {
       await new Promise<void>((done) => setTimeout(done, 0));
       options.signal?.throwIfAborted();
@@ -204,7 +269,8 @@ export async function computeSemanticRevisionState(
     }
     if (!options.verifyContent) continue;
     try {
-      semanticInputChanged = computeContentHash(readSourceFile(file)) !== input.hash;
+      semanticInputChanged =
+        computeContentHash(readSourceFile(file)) !== input.hash;
     } catch (error) {
       if (error instanceof SourceFileLimitError) {
         semanticInputChanged = input.hash !== "file_too_large";
@@ -222,7 +288,7 @@ export function verifyWorkspaceStability(
   config: ValidatedSeptumConfig,
   initialStats: ReadonlyMap<string, Stats>,
   ingestedFullPaths: ReadonlySet<string>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): void {
   const endScan = scanSourceFiles(projectRoot, {
     ignorePatterns: config.settings.ignore_patterns,
@@ -233,7 +299,7 @@ export function verifyWorkspaceStability(
     endScan.files.some((fullPath) => !initialStats.has(fullPath))
   ) {
     throw new SyncConflictError(
-      "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing."
+      "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.",
     );
   }
   for (const fullPath of ingestedFullPaths) {
@@ -244,7 +310,7 @@ export function verifyWorkspaceStability(
       endStat = statSync(fullPath);
     } catch {
       throw new SyncConflictError(
-        "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing."
+        "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.",
       );
     }
     if (
@@ -254,7 +320,7 @@ export function verifyWorkspaceStability(
       endStat.ino !== initialStat.ino
     ) {
       throw new SyncConflictError(
-        "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing."
+        "Source changed during synchronization: workspace inventory changed. Run sync again after the files stop changing.",
       );
     }
   }

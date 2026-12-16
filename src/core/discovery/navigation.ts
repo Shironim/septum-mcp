@@ -1,11 +1,21 @@
+import {
+  buildImportRelationships,
+  buildScopedImportRelationships,
+} from "../resolver/dependency-analysis.ts";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { NavigationQuery } from "../../types/index.ts";
 import { ConfigLoader } from "../config/loader.ts";
-import { summarizeUncoveredFolders, type UncoveredFolderSummary } from "../config/folder-classification.ts";
+import {
+  summarizeUncoveredFolders,
+  type UncoveredFolderSummary,
+} from "../config/folder-classification.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import { evaluateDomainEdgePolicy, type EdgePolicyStatus } from "../boundary/policy.ts";
+import {
+  evaluateDomainEdgePolicy,
+  type EdgePolicyStatus,
+} from "../boundary/policy.ts";
 import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
 import { analyzeDependencyGraph } from "../resolver/graph-analysis.ts";
 
@@ -38,25 +48,31 @@ function aggregateImportEdges(
   workspace: boolean,
   fileLevel: boolean,
   includeAnalysis: boolean,
-  config: ValidatedSeptumConfig
+  config: ValidatedSeptumConfig,
 ) {
-  const byPath = new Map(files.map(file => [file.path, file]));
+  const byPath = new Map(files.map((file) => [file.path, file]));
   const degree = new Map<string, number>();
   const edges = new Map<string, NavEdge>();
   const incomplete: NavUnresolved[] = [];
   let unresolvedCount = 0;
 
   const relationshipList = workspace
-    ? repo.getImportRelationships(root)
-    : repo.getScopedImportRelationships(root, { sourceOrTargetPaths: paths });
+    ? buildImportRelationships(repo.dependencies, root)
+    : buildScopedImportRelationships(repo.dependencies, root, {
+        sourceOrTargetPaths: paths,
+      });
 
   for (const edge of relationshipList) {
     const source = edge.source.file;
-    const targets = [...new Set(edge.resolution.targets.flatMap(target => target.files))];
-    if (!paths.has(source) && !targets.some(target => paths.has(target))) continue;
+    const targets = [
+      ...new Set(edge.resolution.targets.flatMap((target) => target.files)),
+    ];
+    if (!paths.has(source) && !targets.some((target) => paths.has(target)))
+      continue;
 
     const isUnresolved = !isAccountedResolutionStatus(edge.resolution.status);
-    const isIncomplete = edge.freshness !== "current" ||
+    const isIncomplete =
+      edge.freshness !== "current" ||
       isUnresolved ||
       edge.resolution.coverage === "conditional" ||
       edge.index_coverage === "partial";
@@ -65,14 +81,16 @@ function aggregateImportEdges(
       incomplete.push({
         file: source,
         target: edge.resolution.source.target,
-        reason: edge.freshness !== "current"
-          ? `source_${edge.freshness}`
-          : edge.index_coverage === "partial"
-            ? "target_not_fully_indexed"
-            : edge.resolution.reason,
+        reason:
+          edge.freshness !== "current"
+            ? `source_${edge.freshness}`
+            : edge.index_coverage === "partial"
+              ? "target_not_fully_indexed"
+              : edge.resolution.reason,
       });
     }
-    if (edge.freshness !== "current" || edge.resolution.status !== "resolved") continue;
+    if (edge.freshness !== "current" || edge.resolution.status !== "resolved")
+      continue;
 
     for (const target of targets) {
       degree.set(source, (degree.get(source) ?? 0) + 1);
@@ -93,16 +111,22 @@ function aggregateImportEdges(
             prior.lines.sort((a, b) => a - b);
           }
           const stmt = edge.source.statement.trim();
-          if (prior.statements && stmt && prior.statements.length < 3 && !prior.statements.includes(stmt)) {
+          if (
+            prior.statements &&
+            stmt &&
+            prior.statements.length < 3 &&
+            !prior.statements.includes(stmt)
+          ) {
             prior.statements.push(stmt);
           }
         } else if (includeAnalysis && prior.policy_status === "forbidden") {
           prior.violation_count = (prior.violation_count ?? 0) + 1;
         }
       } else if (fileLevel) {
-        const policy = fromDomain && toDomain
-          ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
-          : { policy_status: "unconfigured" as const };
+        const policy =
+          fromDomain && toDomain
+            ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
+            : { policy_status: "unconfigured" as const };
         edges.set(key, {
           from,
           to,
@@ -110,26 +134,37 @@ function aggregateImportEdges(
           to_file: target,
           ...(fromDomain ? { from_domain: fromDomain } : {}),
           ...(toDomain ? { to_domain: toDomain } : {}),
-          is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+          is_cross_domain: Boolean(
+            fromDomain && toDomain && fromDomain !== toDomain,
+          ),
           policy_status: policy.policy_status,
-          ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+          ...(policy.violation_reason
+            ? { violation_reason: policy.violation_reason }
+            : {}),
           relation: "imports",
           count: 1,
           lines: [edge.source.line],
-          statements: edge.source.statement.trim() ? [edge.source.statement.trim()] : [],
+          statements: edge.source.statement.trim()
+            ? [edge.source.statement.trim()]
+            : [],
         });
       } else if (includeAnalysis) {
-        const policy = fromDomain && toDomain
-          ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
-          : { policy_status: "unconfigured" as const };
+        const policy =
+          fromDomain && toDomain
+            ? evaluateDomainEdgePolicy(fromDomain, toDomain, config)
+            : { policy_status: "unconfigured" as const };
         edges.set(key, {
           from,
           to,
           relation: "imports",
           count: 1,
-          is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+          is_cross_domain: Boolean(
+            fromDomain && toDomain && fromDomain !== toDomain,
+          ),
           policy_status: policy.policy_status,
-          ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+          ...(policy.violation_reason
+            ? { violation_reason: policy.violation_reason }
+            : {}),
           violation_count: policy.policy_status === "forbidden" ? 1 : 0,
         });
       } else {
@@ -138,7 +173,14 @@ function aggregateImportEdges(
     }
   }
 
-  return { byPath, degree, edges, incomplete, unresolvedCount, relationshipList };
+  return {
+    byPath,
+    degree,
+    edges,
+    incomplete,
+    unresolvedCount,
+    relationshipList,
+  };
 }
 
 /** Summarize index health and coverage diagnostics for the selected navigation scope. */
@@ -149,29 +191,38 @@ function computeNavigationHealth(
   unresolvedCount: number,
   emptyDomainsCount: number,
   totalIndexedFiles: number,
-  uncoveredSummary: UncoveredFolderSummary
+  uncoveredSummary: UncoveredFolderSummary,
 ) {
   const sync = repo.getMeta("sync_state") ?? "unindexed";
   const dirty = repo.getMeta("slices_dirty") === "1";
   const prefix = domainRoot ? domainRoot.replace(/\/$/, "") + "/" : undefined;
-  const unsupported = (JSON.parse(repo.getMeta("unsupported_files") || "[]") as string[])
-    .filter(path => !prefix || path.startsWith(prefix)).length;
-  const skipped = (JSON.parse(repo.getMeta("skipped_files") || "[]") as Array<{ path: string }>)
-    .filter(file => !prefix || file.path.startsWith(prefix)).length;
+  const unsupported = (
+    JSON.parse(repo.getMeta("unsupported_files") || "[]") as string[]
+  ).filter((path) => !prefix || path.startsWith(prefix)).length;
+  const skipped = (
+    JSON.parse(repo.getMeta("skipped_files") || "[]") as Array<{ path: string }>
+  ).filter((file) => !prefix || file.path.startsWith(prefix)).length;
   const unclassifiedCount = uncoveredSummary.unclassified_file_count;
 
-  const reasons = [...new Set([
-    ...incomplete.map(item => item.reason),
-    ...(unsupported > 0 ? ["unsupported_files"] : []),
-    ...(skipped > 0 ? ["skipped_files"] : []),
-    ...(emptyDomainsCount > 0 ? ["empty_domains"] : []),
-    ...(totalIndexedFiles === 0 ? ["no_indexed_files"] : []),
-    ...(!domainRoot && unclassifiedCount > 0 ? ["uncovered_workspace_files", "unclassified_folders"] : []),
-    ...(dirty ? ["slices_dirty"] : []),
-    ...(sync !== "complete" ? [`index_${sync}`] : []),
-  ])].sort().slice(0, 10);
+  const reasons = [
+    ...new Set([
+      ...incomplete.map((item) => item.reason),
+      ...(unsupported > 0 ? ["unsupported_files"] : []),
+      ...(skipped > 0 ? ["skipped_files"] : []),
+      ...(emptyDomainsCount > 0 ? ["empty_domains"] : []),
+      ...(totalIndexedFiles === 0 ? ["no_indexed_files"] : []),
+      ...(!domainRoot && unclassifiedCount > 0
+        ? ["uncovered_workspace_files", "unclassified_folders"]
+        : []),
+      ...(dirty ? ["slices_dirty"] : []),
+      ...(sync !== "complete" ? [`index_${sync}`] : []),
+    ]),
+  ]
+    .sort()
+    .slice(0, 10);
 
-  const coverage = sync === "complete" &&
+  const coverage =
+    sync === "complete" &&
     !dirty &&
     incomplete.length === 0 &&
     unsupported === 0 &&
@@ -179,8 +230,8 @@ function computeNavigationHealth(
     emptyDomainsCount === 0 &&
     totalIndexedFiles > 0 &&
     (domainRoot !== undefined || unclassifiedCount === 0)
-    ? "complete"
-    : "partial";
+      ? "complete"
+      : "partial";
 
   return {
     sync,
@@ -209,104 +260,183 @@ export function buildNavigation(
   repo: SeptumRepository,
   args: NavigationQuery,
   root: string,
-  config?: ValidatedSeptumConfig
+  config?: ValidatedSeptumConfig,
 ) {
-  const activeConfig = config && Object.keys(config.domains).length > 0
-    ? config
-    : ConfigLoader.loadFromRepository(repo);
+  const activeConfig =
+    config && Object.keys(config.domains).length > 0
+      ? config
+      : ConfigLoader.loadFromRepository(repo);
   const domains = repo.getAllDomains();
   const requested = args.domain ?? args.name;
-  const domain = domains.find(d => d.name.toLowerCase() === requested?.toLowerCase());
-  if (requested && !domain) return {
-    schema: NAVIGATION_SCHEMA, status: "not_found", domain: requested,
-    found: false, message: `Domain '${requested}' not found in Septum catalog.`,
-    suggestions: domains.map(d => d.name),
-    suggested_action: { tool: "septum_map", params: { action: "catalog" } },
-    available_domains: domains.map(d => d.name),
-    next: [{ tool: "septum_map", args: { action: "catalog" } }],
-  };
+  const domain = domains.find(
+    (d) => d.name.toLowerCase() === requested?.toLowerCase(),
+  );
+  if (requested && !domain)
+    return {
+      schema: NAVIGATION_SCHEMA,
+      status: "not_found",
+      domain: requested,
+      found: false,
+      message: `Domain '${requested}' not found in Septum catalog.`,
+      suggestions: domains.map((d) => d.name),
+      suggested_action: { tool: "septum_map", params: { action: "catalog" } },
+      available_domains: domains.map((d) => d.name),
+      next: [{ tool: "septum_map", args: { action: "catalog" } }],
+    };
 
   const files = repo.getNavigationFiles();
   const domainCounts = new Map<string, number>();
-  for (const file of files) domainCounts.set(file.domain, (domainCounts.get(file.domain) ?? 0) + 1);
+  for (const file of files)
+    domainCounts.set(file.domain, (domainCounts.get(file.domain) ?? 0) + 1);
 
   const filter = args.file_filter?.replace(/\\/g, "/").toLowerCase();
   const archetype = args.archetype_filter ?? args.archetype;
-  const matching = files.filter(file =>
-    (!domain || file.domain === domain.name) &&
-    (!filter || file.path.toLowerCase().includes(filter)) &&
-    (!archetype || file.archetype === archetype)
+  const matching = files.filter(
+    (file) =>
+      (!domain || file.domain === domain.name) &&
+      (!filter || file.path.toLowerCase().includes(filter)) &&
+      (!archetype || file.archetype === archetype),
   );
-  const paths = new Set(matching.map(file => file.path));
+  const paths = new Set(matching.map((file) => file.path));
   const workspace = !domain && !filter && !archetype;
   const fileLevel = args.dependency_granularity === "file";
   const includeAnalysis = Boolean(args.include_analysis);
 
-  const { byPath, degree, edges, incomplete, unresolvedCount, relationshipList } = aggregateImportEdges(repo, root, files, paths, workspace, fileLevel, includeAnalysis, activeConfig);
-  const entries = repo.getNavigationEntrypoints().filter(
-    entry => (entry.file && paths.has(entry.file)) || (entry.route_file && paths.has(entry.route_file))
+  const {
+    byPath,
+    degree,
+    edges,
+    incomplete,
+    unresolvedCount,
+    relationshipList,
+  } = aggregateImportEdges(
+    repo,
+    root,
+    files,
+    paths,
+    workspace,
+    fileLevel,
+    includeAnalysis,
+    activeConfig,
   );
-  const entryFiles = new Set(entries.map(entry => entry.file).filter((f): f is string => Boolean(f)));
-  matching.sort((a, b) =>
-    Number(entryFiles.has(b.path)) - Number(entryFiles.has(a.path)) ||
-    (degree.get(b.path) ?? 0) - (degree.get(a.path) ?? 0) ||
-    a.path.localeCompare(b.path)
+  const entries = repo
+    .getNavigationEntrypoints()
+    .filter(
+      (entry) =>
+        (entry.file && paths.has(entry.file)) ||
+        (entry.route_file && paths.has(entry.route_file)),
+    );
+  const entryFiles = new Set(
+    entries.map((entry) => entry.file).filter((f): f is string => Boolean(f)),
+  );
+  matching.sort(
+    (a, b) =>
+      Number(entryFiles.has(b.path)) - Number(entryFiles.has(a.path)) ||
+      (degree.get(b.path) ?? 0) - (degree.get(a.path) ?? 0) ||
+      a.path.localeCompare(b.path),
   );
 
-  const compactDomainOnly = Boolean(domain && !filter && !archetype && args.detail_level !== "full" && !fileLevel);
+  const compactDomainOnly = Boolean(
+    domain &&
+    !filter &&
+    !archetype &&
+    args.detail_level !== "full" &&
+    !fileLevel,
+  );
   const useSubmoduleZoom = Boolean(
     compactDomainOnly &&
     domain &&
     matching.length > 25 &&
     args.file_offset === undefined &&
-    args.file_limit === undefined
+    args.file_limit === undefined,
   );
 
-  const submodules = useSubmoduleZoom && domain ? (() => {
-    const rootPrefix = domain.root_path.replace(/\\/g, "/").replace(/\/+$/, "");
-    const groups = new Map<string, { path: string; name: string; file_count: number; top_anchors: string[] }>();
-    for (const file of matching) {
-      const norm = file.path.replace(/\\/g, "/");
-      const rel = norm.startsWith(`${rootPrefix}/`) ? norm.slice(rootPrefix.length + 1) : norm;
-      const slash = rel.indexOf("/");
-      const subName = slash > 0 ? rel.slice(0, slash) : "(root)";
-      const subPath = slash > 0 ? `${rootPrefix}/${subName}` : rootPrefix;
-      let group = groups.get(subPath);
-      if (!group) {
-        group = { path: subPath, name: subName, file_count: 0, top_anchors: [] };
-        groups.set(subPath, group);
-      }
-      group.file_count++;
-      if (file.anchor && group.top_anchors.length < 3 && !group.top_anchors.includes(file.anchor)) {
-        group.top_anchors.push(file.anchor);
-      }
-    }
-    return [...groups.values()].sort((a, b) => b.file_count - a.file_count || a.path.localeCompare(b.path));
-  })() : undefined;
+  const submodules =
+    useSubmoduleZoom && domain
+      ? (() => {
+          const rootPrefix = domain.root_path
+            .replace(/\\/g, "/")
+            .replace(/\/+$/, "");
+          const groups = new Map<
+            string,
+            {
+              path: string;
+              name: string;
+              file_count: number;
+              top_anchors: string[];
+            }
+          >();
+          for (const file of matching) {
+            const norm = file.path.replace(/\\/g, "/");
+            const rel = norm.startsWith(`${rootPrefix}/`)
+              ? norm.slice(rootPrefix.length + 1)
+              : norm;
+            const slash = rel.indexOf("/");
+            const subName = slash > 0 ? rel.slice(0, slash) : "(root)";
+            const subPath = slash > 0 ? `${rootPrefix}/${subName}` : rootPrefix;
+            let group = groups.get(subPath);
+            if (!group) {
+              group = {
+                path: subPath,
+                name: subName,
+                file_count: 0,
+                top_anchors: [],
+              };
+              groups.set(subPath, group);
+            }
+            group.file_count++;
+            if (
+              file.anchor &&
+              group.top_anchors.length < 3 &&
+              !group.top_anchors.includes(file.anchor)
+            ) {
+              group.top_anchors.push(file.anchor);
+            }
+          }
+          return [...groups.values()].sort(
+            (a, b) =>
+              b.file_count - a.file_count || a.path.localeCompare(b.path),
+          );
+        })()
+      : undefined;
 
   const offset = args.file_offset ?? 0;
-  const limit = args.file_limit ?? (useSubmoduleZoom ? 15 : args.detail_level === "full" ? 100 : 40);
+  const limit =
+    args.file_limit ??
+    (useSubmoduleZoom ? 15 : args.detail_level === "full" ? 100 : 40);
   const selected = workspace ? [] : matching.slice(offset, offset + limit);
-  const selectedPaths = new Set(selected.map(file => file.path));
+  const selectedPaths = new Set(selected.map((file) => file.path));
 
-  const allEdges = [...edges.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
-  const relevantEdges = workspace || fileLevel
-    ? allEdges
-    : allEdges.filter(edge => selectedPaths.has(edge.from) || selectedPaths.has(edge.to));
+  const allEdges = [...edges.values()].sort(
+    (a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to),
+  );
+  const relevantEdges =
+    workspace || fileLevel
+      ? allEdges
+      : allEdges.filter(
+          (edge) => selectedPaths.has(edge.from) || selectedPaths.has(edge.to),
+        );
   const filteredEdges = compactDomainOnly
-    ? relevantEdges.filter(edge => byPath.get(edge.from)?.domain !== byPath.get(edge.to)?.domain)
+    ? relevantEdges.filter(
+        (edge) => byPath.get(edge.from)?.domain !== byPath.get(edge.to)?.domain,
+      )
     : relevantEdges;
 
   // When zooming out on a large domain (>25 files with submodules), aggregate cross-domain edges
   // by submodule/domain instead of emitting dozens of raw file-to-file lines.
   const dependencies = (() => {
     if (useSubmoduleZoom && submodules && submodules.length > 1 && domain) {
-      const rootPrefix = domain.root_path.replace(/\\/g, "/").replace(/\/+$/, "");
+      const rootPrefix = domain.root_path
+        .replace(/\\/g, "/")
+        .replace(/\/+$/, "");
       const groupLabel = (filePath: string): string => {
         const meta = byPath.get(filePath);
-        if (!meta || meta.domain !== domain.name) return meta?.domain ?? filePath;
+        if (!meta || meta.domain !== domain.name)
+          return meta?.domain ?? filePath;
         const norm = filePath.replace(/\\/g, "/");
-        const rel = norm.startsWith(`${rootPrefix}/`) ? norm.slice(rootPrefix.length + 1) : norm;
+        const rel = norm.startsWith(`${rootPrefix}/`)
+          ? norm.slice(rootPrefix.length + 1)
+          : norm;
         const slash = rel.indexOf("/");
         return slash > 0 ? `${rootPrefix}/${rel.slice(0, slash)}` : rootPrefix;
       };
@@ -322,45 +452,83 @@ export function buildNavigation(
         const prior = grouped.get(key);
         if (!includeAnalysis) {
           if (prior) prior.count += edge.count;
-          else grouped.set(key, { from, to, relation: "imports", count: edge.count });
+          else
+            grouped.set(key, {
+              from,
+              to,
+              relation: "imports",
+              count: edge.count,
+            });
           continue;
         }
-        const policy = fromDomain && toDomain
-          ? evaluateDomainEdgePolicy(fromDomain, toDomain, activeConfig)
-          : { policy_status: "unconfigured" as const };
-        const addedViolations = policy.policy_status === "forbidden" ? edge.count : 0;
+        const policy =
+          fromDomain && toDomain
+            ? evaluateDomainEdgePolicy(fromDomain, toDomain, activeConfig)
+            : { policy_status: "unconfigured" as const };
+        const addedViolations =
+          policy.policy_status === "forbidden" ? edge.count : 0;
         if (prior) {
           prior.count += edge.count;
-          prior.violation_count = (prior.violation_count ?? 0) + addedViolations;
+          prior.violation_count =
+            (prior.violation_count ?? 0) + addedViolations;
         } else {
           grouped.set(key, {
             from,
             to,
             relation: "imports",
             count: edge.count,
-            is_cross_domain: Boolean(fromDomain && toDomain && fromDomain !== toDomain),
+            is_cross_domain: Boolean(
+              fromDomain && toDomain && fromDomain !== toDomain,
+            ),
             policy_status: policy.policy_status,
-            ...(policy.violation_reason ? { violation_reason: policy.violation_reason } : {}),
+            ...(policy.violation_reason
+              ? { violation_reason: policy.violation_reason }
+              : {}),
             violation_count: addedViolations,
           });
         }
       }
       return [...grouped.values()]
-        .sort((a, b) => b.count - a.count || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+        .sort(
+          (a, b) =>
+            b.count - a.count ||
+            a.from.localeCompare(b.from) ||
+            a.to.localeCompare(b.to),
+        )
         .slice(0, 30);
     }
     return filteredEdges.slice(0, fileLevel ? 200 : 100);
   })();
   const entrypointLimit = args.detail_level === "full" ? 100 : 25;
   const entrypoints = entries
-    .filter(entry => workspace || (entry.file ? selectedPaths.has(entry.file) : false) || (entry.route_file ? selectedPaths.has(entry.route_file) : false))
+    .filter(
+      (entry) =>
+        workspace ||
+        (entry.file ? selectedPaths.has(entry.file) : false) ||
+        (entry.route_file ? selectedPaths.has(entry.route_file) : false),
+    )
     .slice(0, entrypointLimit)
     .map(({ route_file: _rf, ...publicEntry }) => publicEntry);
   const scopedDomains = workspace ? domains : domain ? [domain] : [];
-  const emptyDomainsCount = scopedDomains.filter(d => (domainCounts.get(d.name) ?? 0) === 0).length;
-  const uncoveredFiles = JSON.parse(repo.getMeta("uncovered_files") || "[]") as string[];
-  const uncoveredSummary = summarizeUncoveredFolders(uncoveredFiles, activeConfig.settings.folder_labels ?? {});
-  const { sync, dirty, health } = computeNavigationHealth(repo, domain?.root_path, incomplete, unresolvedCount, emptyDomainsCount, files.length, uncoveredSummary);
+  const emptyDomainsCount = scopedDomains.filter(
+    (d) => (domainCounts.get(d.name) ?? 0) === 0,
+  ).length;
+  const uncoveredFiles = JSON.parse(
+    repo.getMeta("uncovered_files") || "[]",
+  ) as string[];
+  const uncoveredSummary = summarizeUncoveredFolders(
+    uncoveredFiles,
+    activeConfig.settings.folder_labels ?? {},
+  );
+  const { sync, dirty, health } = computeNavigationHealth(
+    repo,
+    domain?.root_path,
+    incomplete,
+    unresolvedCount,
+    emptyDomainsCount,
+    files.length,
+    uncoveredSummary,
+  );
   const workspaceRevision = repo.getWorkspaceRevision();
   const end = offset + selected.length;
   const analysis = args.include_analysis
@@ -374,51 +542,133 @@ export function buildNavigation(
 
   return {
     schema: NAVIGATION_SCHEMA,
-    status: requested || filter ? (matching.length ? "success" : domain && !filter ? "empty_domain" : "not_found") : (domains.length ? "success" : "NOT_INDEXED"),
+    status:
+      requested || filter
+        ? matching.length
+          ? "success"
+          : domain && !filter
+            ? "empty_domain"
+            : "not_found"
+        : domains.length
+          ? "success"
+          : "NOT_INDEXED",
     workspace_revision: workspaceRevision,
-    scope: { level: workspace ? "workspace" : filter ? "file" : "domain", ...(domain ? { domain: domain.name } : {}), ...(filter ? { file_filter: args.file_filter } : {}), ...(fileLevel ? { dependency_granularity: "file" as const } : {}) },
-    domains: (workspace ? domains : domain ? [domain] : []).map(d => {
+    scope: {
+      level: workspace ? "workspace" : filter ? "file" : "domain",
+      ...(domain ? { domain: domain.name } : {}),
+      ...(filter ? { file_filter: args.file_filter } : {}),
+      ...(fileLevel ? { dependency_granularity: "file" as const } : {}),
+    },
+    domains: (workspace ? domains : domain ? [domain] : []).map((d) => {
       const fileCount = domainCounts.get(d.name) ?? 0;
       const rootExists = existsSync(resolve(root, d.root_path));
       return {
         name: d.name,
         root: d.root_path,
+        ...(d.role && d.role !== "module" ? { role: d.role } : {}),
         file_count: fileCount,
         root_exists: rootExists,
-        status: fileCount > 0 ? "active" : rootExists ? "empty" : "missing_root",
-        allowed_dependencies: JSON.parse(d.allowed_deps_json || "[]") as string[],
-        forbidden_dependencies: JSON.parse(d.forbidden_deps_json || "[]") as string[],
+        status:
+          fileCount > 0 ? "active" : rootExists ? "empty" : "missing_root",
+        allowed_dependencies: JSON.parse(
+          d.allowed_deps_json || "[]",
+        ) as string[],
+        forbidden_dependencies: JSON.parse(
+          d.forbidden_deps_json || "[]",
+        ) as string[],
       };
     }),
     ...(submodules && submodules.length > 1 ? { submodules } : {}),
     files: selected,
     dependencies,
-    entrypoints: entrypoints.map(entry => ({ ...entry, evidence: "static_catalog", runtime_verified: false })),
+    entrypoints: entrypoints.map((entry) => ({
+      ...entry,
+      evidence: "static_catalog",
+      runtime_verified: false,
+    })),
     health,
-    index_status: { sync_state: sync, sync_needed: dirty, workspace_revision: workspaceRevision },
+    index_status: {
+      sync_state: sync,
+      sync_needed: dirty,
+      workspace_revision: workspaceRevision,
+    },
     accounting: {
       matching_files: matching.length,
       returned_files: selected.length,
-      omitted_files: workspace ? 0 : Math.max(0, matching.length - selected.length),
+      omitted_files: workspace
+        ? 0
+        : Math.max(0, matching.length - selected.length),
       total_dependencies: allEdges.length,
       returned_dependencies: dependencies.length,
       omitted_dependencies: allEdges.length - dependencies.length,
       total_entrypoints: entries.length,
       omitted_entrypoints: entries.length - entrypoints.length,
     },
-    ...(!workspace && end < matching.length ? { pagination: { next_file_offset: end, file_offset: offset } } : {}),
-    ...(args.include_evidence ? { diagnostics: incomplete.slice(0, 5), diagnostics_omitted: Math.max(0, incomplete.length - 5) } : {}),
+    ...(!workspace && end < matching.length
+      ? { pagination: { next_file_offset: end, file_offset: offset } }
+      : {}),
+    ...(args.include_evidence
+      ? {
+          diagnostics: incomplete.slice(0, 5),
+          diagnostics_omitted: Math.max(0, incomplete.length - 5),
+        }
+      : {}),
     ...(analysis ? { analysis } : {}),
-    next: submodules && submodules.length > 1 && domain
-      ? [
-          { tool: "septum_map", args: { action: "catalog", domain: domain.name, file_filter: submodules[0]!.path } },
-          ...(selected[0]?.anchor ? [{ tool: "septum_symbol", args: { action: "locate", query: selected[0].anchor, file_path: selected[0].path } }] : []),
-        ]
-      : entrypoints[0]
-        ? [{ tool: "septum_slice", args: { query: `${entrypoints[0].method} ${entrypoints[0].target}`, controller_file: entrypoints[0].file } }]
-        : selected[0]?.anchor
-          ? [{ tool: "septum_symbol", args: { action: "locate", query: selected[0].anchor, file_path: selected[0].path } }]
-          : [{ tool: "septum_map", args: { action: "catalog", ...(domains[0] ? { domain: domains[0].name } : {}) } }],
-    relationship_limits: "Dependencies are static imports; entrypoints are from the static catalog.",
+    next:
+      submodules && submodules.length > 1 && domain
+        ? [
+            {
+              tool: "septum_map",
+              args: {
+                action: "catalog",
+                domain: domain.name,
+                file_filter: submodules[0]!.path,
+              },
+            },
+            ...(selected[0]?.anchor
+              ? [
+                  {
+                    tool: "septum_symbol",
+                    args: {
+                      action: "locate",
+                      query: selected[0].anchor,
+                      file_path: selected[0].path,
+                    },
+                  },
+                ]
+              : []),
+          ]
+        : entrypoints[0]
+          ? [
+              {
+                tool: "septum_slice",
+                args: {
+                  query: `${entrypoints[0].method} ${entrypoints[0].target}`,
+                  controller_file: entrypoints[0].file,
+                },
+              },
+            ]
+          : selected[0]?.anchor
+            ? [
+                {
+                  tool: "septum_symbol",
+                  args: {
+                    action: "locate",
+                    query: selected[0].anchor,
+                    file_path: selected[0].path,
+                  },
+                },
+              ]
+            : [
+                {
+                  tool: "septum_map",
+                  args: {
+                    action: "catalog",
+                    ...(domains[0] ? { domain: domains[0].name } : {}),
+                  },
+                },
+              ],
+    relationship_limits:
+      "Dependencies are static imports; entrypoints are from the static catalog.",
   };
 }

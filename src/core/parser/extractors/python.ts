@@ -1,5 +1,10 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
 import type { CodeExtractor } from "./base.ts";
 
 import { PYTHON_STDLIB } from "../stdlib-sets.ts";
@@ -29,7 +34,11 @@ import {
   calculatePythonNesting,
   findPythonBlockEnd,
 } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 
 const PYTHON_CONTROL_FLOW_NODES = new Set([
   "if_statement",
@@ -51,10 +60,15 @@ export class PythonExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "python";
   }
 
-  public async extract(_filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("python", content, (rootNode) =>
-      this.extractFromAst(rootNode, content),
-      () => this.extractFallback(content)
+  public async extract(
+    _filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "python",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, content),
+      () => this.extractFallback(content),
     );
     if (astResult) {
       return astResult;
@@ -68,7 +82,9 @@ export class PythonExtractor implements CodeExtractor {
     const dependencies: ExtractedDependency[] = [];
 
     const lines = content.split("\n");
-    const cleanLines = blankCommentsAndStrings(content, { hashComments: true }).split("\n");
+    const cleanLines = blankCommentsAndStrings(content, {
+      hashComments: true,
+    }).split("\n");
 
     // 1. Extract Python Imports
     for (let i = 0; i < lines.length; i++) {
@@ -82,7 +98,9 @@ export class PythonExtractor implements CodeExtractor {
       if (!trimmed || trimmed.startsWith("#")) continue;
 
       // Pattern A: from <module> import <symbols>
-      const fromMatch = /^from\s+([.\w]+)\s+import\s+([*\w\s,()]+)/.exec(trimmed);
+      const fromMatch = /^from\s+([.\w]+)\s+import\s+([*\w\s,()]+)/.exec(
+        trimmed,
+      );
       if (fromMatch?.[1] && fromMatch[2]) {
         const modulePath = fromMatch[1];
         const importedList = fromMatch[2]
@@ -92,14 +110,17 @@ export class PythonExtractor implements CodeExtractor {
           .filter((s) => Boolean(s) && s !== "*");
         const isRelative = modulePath.startsWith(".");
         const topPackage = isRelative ? "" : (modulePath.split(".")[0] ?? "");
-        const isExternal = !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
+        const isExternal =
+          !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
 
         dependencies.push({
           target: modulePath,
           statement: rawTrimmed,
           line_number: lineNum,
           is_external: isExternal,
-          ...(importedList.length > 0 ? { imported_symbols: importedList } : {}),
+          ...(importedList.length > 0
+            ? { imported_symbols: importedList }
+            : {}),
         });
         continue;
       }
@@ -123,7 +144,6 @@ export class PythonExtractor implements CodeExtractor {
       }
     }
 
-
     // 2. Extract Python Classes and Functions
     let currentClass: string | null = null;
     let currentClassIndent = -1;
@@ -146,19 +166,22 @@ export class PythonExtractor implements CodeExtractor {
       }
 
       // Class Definition
-      const classMatch = /^class\s+([A-Za-z0-9_]+)(?:\s*\([^)]*\))?\s*:/.exec(trimmed);
+      const classMatch = /^class\s+([A-Za-z0-9_]+)(?:\s*\([^)]*\))?\s*:/.exec(
+        trimmed,
+      );
       if (classMatch?.[1]) {
         const className = classMatch[1];
         currentClass = className;
         currentClassIndent = indent;
 
-        const visibility: Visibility = className.startsWith("__") && className.endsWith("__")
-          ? "public"
-          : className.startsWith("__")
-          ? "private"
-          : className.startsWith("_")
-          ? "protected"
-          : "public";
+        const visibility: Visibility =
+          className.startsWith("__") && className.endsWith("__")
+            ? "public"
+            : className.startsWith("__")
+              ? "private"
+              : className.startsWith("_")
+                ? "protected"
+                : "public";
 
         const endLine = findPythonBlockEnd(lines, i);
         symbols.push({
@@ -175,19 +198,28 @@ export class PythonExtractor implements CodeExtractor {
 
       // Class Attributes or Pydantic fields inside class
       if (currentClass !== null && indent > currentClassIndent) {
-        const attrMatch = /^([A-Za-z0-9_]+)\s*(?::\s*([^=]+))?(?:\s*=\s*(.+))?$/.exec(trimmed);
+        const attrMatch =
+          /^([A-Za-z0-9_]+)\s*(?::\s*([^=]+))?(?:\s*=\s*(.+))?$/.exec(trimmed);
         if (
           attrMatch?.[1] &&
           !trimmed.startsWith("def ") &&
           !trimmed.startsWith("async def ") &&
-          !["return", "pass", "raise", "assert", "import", "from", "yield"].includes(attrMatch[1])
+          ![
+            "return",
+            "pass",
+            "raise",
+            "assert",
+            "import",
+            "from",
+            "yield",
+          ].includes(attrMatch[1])
         ) {
           const attrName = attrMatch[1];
           const visibility: Visibility = attrName.startsWith("__")
             ? "private"
             : attrName.startsWith("_")
-            ? "protected"
-            : "public";
+              ? "protected"
+              : "public";
 
           symbols.push({
             name: `${currentClass}::${attrName}`,
@@ -204,7 +236,8 @@ export class PythonExtractor implements CodeExtractor {
 
       // Module-level UPPERCASE constants: MAX_RETRIES = 5
       if (currentClass === null && indent === 0) {
-        const constMatch = /^([A-Z][A-Z0-9_]*)\s*(?::\s*([^=]+))?\s*=\s*(.+)$/.exec(trimmed);
+        const constMatch =
+          /^([A-Z][A-Z0-9_]*)\s*(?::\s*([^=]+))?\s*=\s*(.+)$/.exec(trimmed);
         if (constMatch?.[1]) {
           const constName = constMatch[1];
           symbols.push({
@@ -221,18 +254,22 @@ export class PythonExtractor implements CodeExtractor {
       }
 
       // Function or Method Definition
-      const funcMatch = /^(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*[^:]+)?\s*:/.exec(trimmed);
+      const funcMatch =
+        /^(?:async\s+)?def\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*[^:]+)?\s*:/.exec(
+          trimmed,
+        );
       if (funcMatch?.[1]) {
         const funcName = funcMatch[1];
         const isMethod = currentClass !== null && indent > currentClassIndent;
 
-        const visibility: Visibility = funcName.startsWith("__") && funcName.endsWith("__")
-          ? "public"
-          : funcName.startsWith("__")
-          ? "private"
-          : funcName.startsWith("_")
-          ? "protected"
-          : "public";
+        const visibility: Visibility =
+          funcName.startsWith("__") && funcName.endsWith("__")
+            ? "public"
+            : funcName.startsWith("__")
+              ? "private"
+              : funcName.startsWith("_")
+                ? "protected"
+                : "public";
 
         const endLine = findPythonBlockEnd(cleanLines, i);
         const nestingDepth = calculatePythonNesting(cleanLines, i, endLine - 1);
@@ -255,7 +292,10 @@ export class PythonExtractor implements CodeExtractor {
     };
   }
 
-  private extractFromAst(rootNode: Parser.SyntaxNode, content: string): ParsedFileAST {
+  private extractFromAst(
+    rootNode: Parser.SyntaxNode,
+    content: string,
+  ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
     const lines = content.split("\n");
@@ -264,21 +304,27 @@ export class PythonExtractor implements CodeExtractor {
       name.startsWith("__") && name.endsWith("__")
         ? "public"
         : name.startsWith("__")
-        ? "private"
-        : name.startsWith("_")
-        ? "protected"
-        : "public";
+          ? "private"
+          : name.startsWith("_")
+            ? "protected"
+            : "public";
 
-    for (const node of rootNode.descendantsOfType(["import_statement", "import_from_statement"])) {
+    for (const node of rootNode.descendantsOfType([
+      "import_statement",
+      "import_from_statement",
+    ])) {
       if (node.type === "import_from_statement") {
         const modNode =
           node.childForFieldName("module_name") ??
-          node.namedChildren.find((c) => c.type === "dotted_name" || c.type === "relative_import");
+          node.namedChildren.find(
+            (c) => c.type === "dotted_name" || c.type === "relative_import",
+          );
         if (modNode) {
           const modulePath = modNode.text.trim();
           const isRelative = modulePath.startsWith(".");
           const topPackage = isRelative ? "" : (modulePath.split(".")[0] ?? "");
-          const isExternal = !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
+          const isExternal =
+            !isRelative && PYTHON_STDLIB_AND_EXTERNALS.has(topPackage);
           const importedSymbols: string[] = [];
 
           for (const child of node.namedChildren) {
@@ -286,8 +332,10 @@ export class PythonExtractor implements CodeExtractor {
             if (child.type === "dotted_name") {
               importedSymbols.push(child.text.trim());
             } else if (child.type === "aliased_import") {
-              const orig = child.childForFieldName("name") ?? child.namedChildren[0];
-              const alias = child.childForFieldName("alias") ?? child.namedChildren[1];
+              const orig =
+                child.childForFieldName("name") ?? child.namedChildren[0];
+              const alias =
+                child.childForFieldName("alias") ?? child.namedChildren[1];
               if (orig?.text) importedSymbols.push(orig.text.trim());
               if (alias?.text) importedSymbols.push(alias.text.trim());
             }
@@ -298,7 +346,9 @@ export class PythonExtractor implements CodeExtractor {
             statement: node.text.trim(),
             line_number: node.startPosition.row + 1,
             is_external: isExternal,
-            ...(importedSymbols.length > 0 ? { imported_symbols: Array.from(new Set(importedSymbols)) } : {}),
+            ...(importedSymbols.length > 0
+              ? { imported_symbols: Array.from(new Set(importedSymbols)) }
+              : {}),
           });
         }
         continue;
@@ -318,12 +368,17 @@ export class PythonExtractor implements CodeExtractor {
               imported_symbols: [shortName],
             });
           } else if (child.type === "aliased_import") {
-            const orig = child.childForFieldName("name") ?? child.namedChildren[0];
-            const alias = child.childForFieldName("alias") ?? child.namedChildren[1];
+            const orig =
+              child.childForFieldName("name") ?? child.namedChildren[0];
+            const alias =
+              child.childForFieldName("alias") ?? child.namedChildren[1];
             if (orig) {
               const modulePath = orig.text.trim();
               const topPackage = modulePath.split(".")[0] ?? "";
-              const shortName = alias?.text?.trim() || modulePath.split(".").pop() || modulePath;
+              const shortName =
+                alias?.text?.trim() ||
+                modulePath.split(".").pop() ||
+                modulePath;
               dependencies.push({
                 target: modulePath,
                 statement: node.text.trim(),
@@ -337,7 +392,11 @@ export class PythonExtractor implements CodeExtractor {
       }
     }
 
-    const processNode = (node: Parser.SyntaxNode, currentClass: string | null, pendingDecorators?: string[]): void => {
+    const processNode = (
+      node: Parser.SyntaxNode,
+      currentClass: string | null,
+      pendingDecorators?: string[],
+    ): void => {
       if (node.type === "decorated_definition") {
         const decorators: string[] = [];
         for (const child of node.namedChildren) {
@@ -347,7 +406,10 @@ export class PythonExtractor implements CodeExtractor {
         }
         const defNode =
           node.childForFieldName("definition") ??
-          node.namedChildren.find((c) => c.type === "class_definition" || c.type === "function_definition");
+          node.namedChildren.find(
+            (c) =>
+              c.type === "class_definition" || c.type === "function_definition",
+          );
         if (defNode) {
           processNode(defNode, currentClass, decorators);
         }
@@ -355,16 +417,24 @@ export class PythonExtractor implements CodeExtractor {
       }
 
       if (node.type === "class_definition") {
-        const nameNode = node.childForFieldName("name") ?? node.namedChildren.find((c) => c.type === "identifier");
+        const nameNode =
+          node.childForFieldName("name") ??
+          node.namedChildren.find((c) => c.type === "identifier");
         if (!nameNode) return;
 
         const className = nameNode.text;
-        const qualifiedName = currentClass ? `${currentClass}::${className}` : className;
+        const qualifiedName = currentClass
+          ? `${currentClass}::${className}`
+          : className;
         const lineStart = node.startPosition.row + 1;
         const lineEnd = Math.max(lineStart, node.endPosition.row + 1);
-        const headerLine = getNodeHeader(node, content).replace(/:$/, "").trim();
+        const headerLine = getNodeHeader(node, content)
+          .replace(/:$/, "")
+          .trim();
         const baseSignature = headerLine || `class ${className}`;
-        const signature = pendingDecorators?.length ? `${pendingDecorators.join("\n")}\n${baseSignature}` : baseSignature;
+        const signature = pendingDecorators?.length
+          ? `${pendingDecorators.join("\n")}\n${baseSignature}`
+          : baseSignature;
 
         symbols.push({
           name: qualifiedName,
@@ -376,7 +446,9 @@ export class PythonExtractor implements CodeExtractor {
           line_count: Math.max(1, lineEnd - lineStart + 1),
         });
 
-        const bodyNode = node.childForFieldName("body") ?? node.namedChildren.find((c) => c.type === "block");
+        const bodyNode =
+          node.childForFieldName("body") ??
+          node.namedChildren.find((c) => c.type === "block");
         if (bodyNode) {
           for (const stmt of bodyNode.namedChildren) {
             processNode(stmt, qualifiedName);
@@ -386,7 +458,9 @@ export class PythonExtractor implements CodeExtractor {
       }
 
       if (node.type === "function_definition") {
-        const nameNode = node.childForFieldName("name") ?? node.namedChildren.find((c) => c.type === "identifier");
+        const nameNode =
+          node.childForFieldName("name") ??
+          node.namedChildren.find((c) => c.type === "identifier");
         if (!nameNode) return;
 
         const funcName = nameNode.text;
@@ -394,22 +468,31 @@ export class PythonExtractor implements CodeExtractor {
         if (parentNode?.type === "decorated_definition") {
           parentNode = parentNode.parent;
         }
-        const isDirectClassMethod = parentNode?.parent?.type === "class_definition";
+        const isDirectClassMethod =
+          parentNode?.parent?.type === "class_definition";
         const isProperty = pendingDecorators?.some((d) => d === "@property");
         const lineStart = node.startPosition.row + 1;
         const lineEnd = Math.max(lineStart, node.endPosition.row + 1);
-        const headerLine = getNodeHeader(node, content).replace(/:$/, "").trim();
+        const headerLine = getNodeHeader(node, content)
+          .replace(/:$/, "")
+          .trim();
         const baseSignature = headerLine || `def ${funcName}()`;
-        const signature = pendingDecorators?.length ? `${pendingDecorators.join("\n")}\n${baseSignature}` : baseSignature;
+        const signature = pendingDecorators?.length
+          ? `${pendingDecorators.join("\n")}\n${baseSignature}`
+          : baseSignature;
         const nestingDepth = calculateAstControlFlowNesting(
           node,
           PYTHON_CONTROL_FLOW_NODES,
-          PYTHON_FUNCTION_BOUNDARY_NODES
+          PYTHON_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
           name: currentClass ? `${currentClass}::${funcName}` : funcName,
-          kind: isProperty ? "property" : isDirectClassMethod ? "method" : "function",
+          kind: isProperty
+            ? "property"
+            : isDirectClassMethod
+              ? "method"
+              : "function",
           signature,
           visibility: getVisibility(funcName),
           line_start: lineStart,
@@ -418,11 +501,19 @@ export class PythonExtractor implements CodeExtractor {
           nesting_depth: nestingDepth,
         });
 
-        const bodyNode = node.childForFieldName("body") ?? node.namedChildren.find((c) => c.type === "block");
+        const bodyNode =
+          node.childForFieldName("body") ??
+          node.namedChildren.find((c) => c.type === "block");
         if (bodyNode) {
           for (const stmt of bodyNode.namedChildren) {
-            if (stmt.type === "function_definition" || stmt.type === "class_definition" || stmt.type === "decorated_definition") {
-              const scopeName = currentClass ? `${currentClass}::${funcName}` : funcName;
+            if (
+              stmt.type === "function_definition" ||
+              stmt.type === "class_definition" ||
+              stmt.type === "decorated_definition"
+            ) {
+              const scopeName = currentClass
+                ? `${currentClass}::${funcName}`
+                : funcName;
               processNode(stmt, scopeName);
             }
           }
@@ -433,14 +524,19 @@ export class PythonExtractor implements CodeExtractor {
       if (node.type === "expression_statement") {
         const assignNode =
           node.namedChildren.find((c) => c.type === "assignment") ??
-          (node.firstNamedChild?.type === "assignment" ? node.firstNamedChild : null);
+          (node.firstNamedChild?.type === "assignment"
+            ? node.firstNamedChild
+            : null);
         if (assignNode) {
-          const leftNode = assignNode.childForFieldName("left") ?? assignNode.namedChildren[0];
+          const leftNode =
+            assignNode.childForFieldName("left") ?? assignNode.namedChildren[0];
           if (leftNode && leftNode.type === "identifier") {
             const varName = leftNode.text.trim();
             const lineStart = assignNode.startPosition.row + 1;
             const lineEnd = Math.max(lineStart, assignNode.endPosition.row + 1);
-            const rawLine = (lines[assignNode.startPosition.row] ?? assignNode.text).trim();
+            const rawLine = (
+              lines[assignNode.startPosition.row] ?? assignNode.text
+            ).trim();
 
             if (currentClass !== null) {
               symbols.push({
@@ -475,4 +571,3 @@ export class PythonExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 }
-

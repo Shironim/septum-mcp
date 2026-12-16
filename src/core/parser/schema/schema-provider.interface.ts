@@ -29,6 +29,6 @@ export interface StackSchemaProvider {
   resolveEntitySchema(
     projectRoot: string,
     entitySymbol: string,
-    entityFilePath?: string
+    entityFilePath?: string,
   ): SchemaMetadata | null;
 }

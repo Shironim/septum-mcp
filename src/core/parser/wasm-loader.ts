@@ -26,7 +26,10 @@ function getModuleDir(): string {
 /**
  * Deterministic 4-tier WASM path resolver for both source execution and compiled binaries.
  */
-export function resolveWasmPath(fileName: string, isCoreRuntime: boolean = false): string | null {
+function resolveWasmPath(
+  fileName: string,
+  isCoreRuntime: boolean = false,
+): string | null {
   const candidates: string[] = [];
   const relativeNodeModulesPath = isCoreRuntime
     ? path.join("node_modules", "web-tree-sitter", fileName)
@@ -106,7 +109,7 @@ export function resolveGrammarFileName(langKeyOrPath: string): string | null {
 /**
  * Initializes the core web-tree-sitter runtime once as a singleton.
  */
-export async function ensureTreeSitterInitialized(): Promise<boolean> {
+async function ensureTreeSitterInitialized(): Promise<boolean> {
   if (initPromise) {
     return initPromise;
   }
@@ -115,11 +118,16 @@ export async function ensureTreeSitterInitialized(): Promise<boolean> {
     try {
       const coreWasmPath = resolveWasmPath("tree-sitter.wasm", true);
       if (!coreWasmPath) {
-        lastInitError = "Could not locate tree-sitter.wasm in any candidate path.";
+        lastInitError =
+          "Could not locate tree-sitter.wasm in any candidate path.";
         return false;
       }
       const rawBuf = fs.readFileSync(coreWasmPath);
-      const wasmBinary = new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength);
+      const wasmBinary = new Uint8Array(
+        rawBuf.buffer,
+        rawBuf.byteOffset,
+        rawBuf.byteLength,
+      );
       await Parser.init({
         wasmBinary,
         locateFile: () => coreWasmPath,
@@ -139,19 +147,19 @@ export async function ensureTreeSitterInitialized(): Promise<boolean> {
   return initPromise;
 }
 
-/**
- * Loads and caches a Tree-Sitter Language grammar from its WASM file.
- */
-export async function loadTreeSitterLanguage(langKeyOrPath: string): Promise<Parser.Language | null> {
-  const result = await loadLanguageResult(langKeyOrPath);
-  return "language" in result ? result.language : null;
-}
-
-type LanguageResult = { language: Parser.Language } | { error: ParserDiagnostic };
-async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult> {
+type LanguageResult =
+  { language: Parser.Language } | { error: ParserDiagnostic };
+async function loadLanguageResult(
+  langKeyOrPath: string,
+): Promise<LanguageResult> {
   const wasmFileName = resolveGrammarFileName(langKeyOrPath);
   if (!wasmFileName) {
-    return { error: { code: "grammar_unsupported", message: `No grammar mapped for '${langKeyOrPath}'.` } };
+    return {
+      error: {
+        code: "grammar_unsupported",
+        message: `No grammar mapped for '${langKeyOrPath}'.`,
+      },
+    };
   }
 
   const cached = languageCache.get(wasmFileName);
@@ -169,12 +177,22 @@ async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult
       const initialized = await ensureTreeSitterInitialized();
       if (!initialized) {
         const suffix = lastInitError ? ` (${lastInitError})` : "";
-        return { error: { code: "runtime_unavailable", message: `Tree-sitter runtime initialization failed.${suffix}` } };
+        return {
+          error: {
+            code: "runtime_unavailable",
+            message: `Tree-sitter runtime initialization failed.${suffix}`,
+          },
+        };
       }
 
       const wasmPath = resolveWasmPath(wasmFileName, false);
       if (!wasmPath) {
-        return { error: { code: "grammar_missing", message: `Grammar asset not found: ${wasmFileName}` } };
+        return {
+          error: {
+            code: "grammar_missing",
+            message: `Grammar asset not found: ${wasmFileName}`,
+          },
+        };
       }
 
       const wasmBytes = fs.readFileSync(wasmPath);
@@ -183,7 +201,12 @@ async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult
       return { language: lang };
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      return { error: { code: "grammar_invalid", message: `Cannot load grammar asset: ${wasmFileName} (${detail})` } };
+      return {
+        error: {
+          code: "grammar_invalid",
+          message: `Cannot load grammar asset: ${wasmFileName} (${detail})`,
+        },
+      };
     } finally {
       languageLoadingPromises.delete(wasmFileName);
     }
@@ -197,11 +220,27 @@ async function loadLanguageResult(langKeyOrPath: string): Promise<LanguageResult
  * Parses source content using web-tree-sitter and executes a visitor over the root SyntaxNode.
  * Releases the parsed tree inside `finally`, including when the visitor throws.
  */
+export async function parseTreeSitterRetained(
+  langKey: string,
+  content: string,
+): Promise<Parser.Tree | null> {
+  const loaded = await loadLanguageResult(langKey);
+  if ("error" in loaded || !sharedParser) {
+    return null;
+  }
+  try {
+    sharedParser.setLanguage(loaded.language);
+    return sharedParser.parse(content) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function parseWithTreeSitter<T>(
   langKey: string,
   content: string,
   visitor: (rootNode: Parser.SyntaxNode) => T,
-  onFailure?: (diagnostic: ParserDiagnostic) => void
+  onFailure?: (diagnostic: ParserDiagnostic) => void,
 ): Promise<T | null> {
   const loaded = await loadLanguageResult(langKey);
   if ("error" in loaded) {
@@ -209,7 +248,10 @@ export async function parseWithTreeSitter<T>(
     return null;
   }
   if (!sharedParser) {
-    onFailure?.({ code: "runtime_unavailable", message: "Tree-sitter parser unavailable." });
+    onFailure?.({
+      code: "runtime_unavailable",
+      message: "Tree-sitter parser unavailable.",
+    });
     return null;
   }
   const language = loaded.language;
@@ -219,18 +261,27 @@ export async function parseWithTreeSitter<T>(
     sharedParser.setLanguage(language);
     tree = sharedParser.parse(content);
     if (!tree) {
-      onFailure?.({ code: "parse_failed", message: "Tree-sitter returned no tree." });
+      onFailure?.({
+        code: "parse_failed",
+        message: "Tree-sitter returned no tree.",
+      });
       return null;
     }
     try {
       return visitor(tree.rootNode);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      onFailure?.({ code: "extraction_failed", message: `AST visitor failed: ${detail}` });
+      onFailure?.({
+        code: "extraction_failed",
+        message: `AST visitor failed: ${detail}`,
+      });
       return null;
     }
   } catch {
-    onFailure?.({ code: "parse_failed", message: "Tree-sitter parsing failed." });
+    onFailure?.({
+      code: "parse_failed",
+      message: "Tree-sitter parsing failed.",
+    });
     return null;
   } finally {
     if (tree) {
@@ -243,32 +294,57 @@ export async function parseSourceWithTreeSitter(
   langKey: string,
   content: string,
   visitor: (rootNode: Parser.SyntaxNode) => ParsedFileAST,
-  fallback?: () => ParsedFileAST
+  fallback?: () => ParsedFileAST,
 ): Promise<ParsedFileAST | null> {
   let failure: ParserDiagnostic | undefined;
-  const result = await parseWithTreeSitter(langKey, content, rootNode => ({
-    ...visitor(rootNode),
-    status: rootNode.hasError ? "degraded" as const : "parsed" as const,
-    extraction: { method: "tree-sitter" as const, coverage: "partial" as const },
-    diagnostics: rootNode.hasError ? [{ code: "syntax_recovery" as const, message: "Grammar recovered from syntax errors; extraction may be incomplete." }] : [],
-  }), diagnostic => { failure = diagnostic; });
+  const result = await parseWithTreeSitter(
+    langKey,
+    content,
+    (rootNode) => ({
+      ...visitor(rootNode),
+      status: rootNode.hasError ? ("degraded" as const) : ("parsed" as const),
+      extraction: {
+        method: "tree-sitter" as const,
+        coverage: "partial" as const,
+      },
+      diagnostics: rootNode.hasError
+        ? [
+            {
+              code: "syntax_recovery" as const,
+              message:
+                "Grammar recovered from syntax errors; extraction may be incomplete.",
+            },
+          ]
+        : [],
+    }),
+    (diagnostic) => {
+      failure = diagnostic;
+    },
+  );
   if (result || !fallback) return result;
   return {
-    ...fallback(), status: "degraded",
+    ...fallback(),
+    status: "degraded",
     extraction: { method: "fallback", coverage: "partial" },
     diagnostics: failure ? [failure] : [],
   };
 }
 
-export function getNodeHeader(node: Parser.SyntaxNode, content?: string): string {
+export function getNodeHeader(
+  node: Parser.SyntaxNode,
+  content?: string,
+): string {
   const body = node.childForFieldName("body");
-  const end = body ?? node.children.findLast(child => child.type === "end");
+  const end = body ?? node.children.findLast((child) => child.type === "end");
   if (content !== undefined) {
     const endOffset = end ? end.startIndex : node.endIndex;
     return content.slice(node.startIndex, endOffset).trim().replace(/;$/, "");
   }
-  return (end ? node.text.slice(0, end.startIndex - node.startIndex) : node.text)
-    .trim().replace(/;$/, "");
+  return (
+    end ? node.text.slice(0, end.startIndex - node.startIndex) : node.text
+  )
+    .trim()
+    .replace(/;$/, "");
 }
 
 /**
@@ -278,11 +354,15 @@ export function getNodeHeader(node: Parser.SyntaxNode, content?: string): string
 export function calculateAstControlFlowNesting(
   rootNode: Parser.SyntaxNode,
   controlNodeTypes: ReadonlySet<string>,
-  boundaryNodeTypes?: ReadonlySet<string>
+  boundaryNodeTypes?: ReadonlySet<string>,
 ): number {
   let maxDepth = 1;
 
-  function walk(node: Parser.SyntaxNode, currentDepth: number, isRoot: boolean): void {
+  function walk(
+    node: Parser.SyntaxNode,
+    currentDepth: number,
+    isRoot: boolean,
+  ): void {
     if (!isRoot && boundaryNodeTypes && boundaryNodeTypes.has(node.type)) {
       return;
     }
@@ -295,7 +375,11 @@ export function calculateAstControlFlowNesting(
       }
     }
 
-    for (let child = node.firstNamedChild; child; child = child.nextNamedSibling) {
+    for (
+      let child = node.firstNamedChild;
+      child;
+      child = child.nextNamedSibling
+    ) {
       walk(child, nextDepth, false);
     }
   }

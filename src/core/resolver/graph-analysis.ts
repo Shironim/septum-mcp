@@ -1,12 +1,28 @@
 import type { ImportRelationship, NavigationFile } from "../../types/index.ts";
 
+interface CycleCutSuggestion {
+  from: string;
+  to: string;
+  ref_count: number;
+}
+
 export interface CycleReportItem {
   nodes: string[];
   size: number;
   cross_domain?: boolean;
+  cheapest_cut?: CycleCutSuggestion;
 }
 
-export interface OrphanFileItem {
+export interface FileCouplingMetric {
+  path: string;
+  domain: string;
+  archetype: string;
+  fan_in: number;
+  fan_out: number;
+  instability: number;
+}
+
+interface OrphanFileItem {
   path: string;
   domain: string;
   archetype: string;
@@ -17,6 +33,10 @@ export interface GraphHealthAnalysis {
   domain_cycles: CycleReportItem[];
   file_cycles: CycleReportItem[];
   orphan_files: OrphanFileItem[];
+  coupling_summary?: {
+    top_hubs: FileCouplingMetric[];
+    leaf_candidates: FileCouplingMetric[];
+  };
   accounting: {
     total_domain_cycles: number;
     returned_domain_cycles: number;
@@ -58,7 +78,9 @@ export function findStronglyConnectedComponents(
       index++;
       stack.push(node);
       onStack.add(node);
-      const neighbors = [...(adjacency.get(node) ?? [])].sort((a, b) => a.localeCompare(b));
+      const neighbors = [...(adjacency.get(node) ?? [])].sort((a, b) =>
+        a.localeCompare(b),
+      );
       callStack.push({ node, neighbors, nextIdx: 0 });
     };
 
@@ -111,7 +133,9 @@ export function findStronglyConnectedComponents(
     }
   }
 
-  return components.sort((a, b) => a[0]!.localeCompare(b[0]!) || a.length - b.length);
+  return components.sort(
+    (a, b) => a[0]!.localeCompare(b[0]!) || a.length - b.length,
+  );
 }
 
 /**
@@ -124,7 +148,8 @@ export function findRepresentativeCycleInScc(
 ): string[] {
   if (scc.length < 2) return [...scc];
   const sccSet = new Set(scc);
-  const start = preferredStart && sccSet.has(preferredStart) ? preferredStart : scc[0]!;
+  const start =
+    preferredStart && sccSet.has(preferredStart) ? preferredStart : scc[0]!;
   const startNeighbors = [...(adjacency.get(start) ?? [])]
     .filter((n) => sccSet.has(n) && n !== start)
     .sort((a, b) => a.localeCompare(b));
@@ -162,12 +187,15 @@ export function findRepresentativeCycleInScc(
   return [...scc];
 }
 
-const ENTRYPOINT_BASENAMES = /^(?:main|index|app|server|cli|entry|bootstrap|artisan|manage)\.[^.]+$/i;
-const NEXT_ROUTE_BASENAMES = /^(?:page|layout|loading|error|not-found|template|default|route|middleware|instrumentation|global-error)\.[^.]+$/i;
-const TEST_OR_DECL_PATTERNS = /(?:^|\/)(?:__tests__|tests?|e2e|playwright|spec)\/|\.(?:test|spec|e2e|config|d)\.[^.]+$/i;
+const ENTRYPOINT_BASENAMES =
+  /^(?:main|index|app|server|cli|entry|bootstrap|artisan|manage)\.[^.]+$/i;
+const NEXT_ROUTE_BASENAMES =
+  /^(?:page|layout|loading|error|not-found|template|default|route|middleware|instrumentation|global-error)\.[^.]+$/i;
+const TEST_OR_DECL_PATTERNS =
+  /(?:^|\/)(?:__tests__|tests?|e2e|playwright|spec)\/|\.(?:test|spec|e2e|config|d)\.[^.]+$/i;
 const ROUTE_DIR_PATTERNS = /(?:^|\/)(?:pages|routes|app\/api|bin|cmd)\//i;
 
-export function isLikelyEntrypointFile(filePath: string): boolean {
+function isLikelyEntrypointFile(filePath: string): boolean {
   const norm = filePath.replace(/\\/g, "/");
   if (TEST_OR_DECL_PATTERNS.test(norm) || ROUTE_DIR_PATTERNS.test(norm)) {
     return true;
@@ -203,10 +231,19 @@ export function analyzeDependencyGraph(params: {
 
   const scopedPaths = new Set(scopedFiles.map((f) => f.path));
   const inboundCount = new Map<string, number>();
+  const fanInSets = new Map<string, Set<string>>();
+  const fanOutSets = new Map<string, Set<string>>();
   const fileAdjacency = new Map<string, Set<string>>();
+  const fileEdgeWeights = new Map<string, number>();
   const domainAdjacency = new Map<string, Set<string>>();
+  const domainEdgeWeights = new Map<string, number>();
 
-  const addEdge = (graph: Map<string, Set<string>>, from: string, to: string) => {
+  const addEdge = (
+    graph: Map<string, Set<string>>,
+    weights: Map<string, number>,
+    from: string,
+    to: string,
+  ) => {
     if (from === to) return;
     let neighbors = graph.get(from);
     if (!neighbors) {
@@ -214,24 +251,41 @@ export function analyzeDependencyGraph(params: {
       graph.set(from, neighbors);
     }
     neighbors.add(to);
+    const key = `${from}\0${to}`;
+    weights.set(key, (weights.get(key) ?? 0) + 1);
   };
 
   for (const edge of relationships) {
-    if (edge.freshness !== "current" || edge.resolution.status !== "resolved") continue;
+    if (edge.freshness !== "current" || edge.resolution.status !== "resolved")
+      continue;
     const source = edge.source.file;
-    const targets = [...new Set(edge.resolution.targets.flatMap((t) => t.files))];
+    const targets = [
+      ...new Set(edge.resolution.targets.flatMap((t) => t.files)),
+    ];
     const typeOnly = isTypeOnlyImport(edge.source.statement);
     const sourceDomain = allFilesByPath.get(source)?.domain;
 
     for (const target of targets) {
       if (target !== source) {
         inboundCount.set(target, (inboundCount.get(target) ?? 0) + 1);
+        let inSet = fanInSets.get(target);
+        if (!inSet) {
+          inSet = new Set();
+          fanInSets.set(target, inSet);
+        }
+        inSet.add(source);
+        let outSet = fanOutSets.get(source);
+        if (!outSet) {
+          outSet = new Set();
+          fanOutSets.set(source, outSet);
+        }
+        outSet.add(target);
       }
 
       if (typeOnly) continue;
 
       if (scopedPaths.has(source) && scopedPaths.has(target)) {
-        addEdge(fileAdjacency, source, target);
+        addEdge(fileAdjacency, fileEdgeWeights, source, target);
       }
 
       const targetDomain = allFilesByPath.get(target)?.domain;
@@ -242,25 +296,58 @@ export function analyzeDependencyGraph(params: {
         targetDomain !== "root" &&
         sourceDomain !== targetDomain
       ) {
-        addEdge(domainAdjacency, sourceDomain, targetDomain);
+        addEdge(domainAdjacency, domainEdgeWeights, sourceDomain, targetDomain);
       }
     }
   }
 
+  const findCheapestCut = (
+    nodes: readonly string[],
+    adjacency: ReadonlyMap<string, ReadonlySet<string>>,
+    weights: ReadonlyMap<string, number>,
+  ): CycleCutSuggestion | undefined => {
+    const nodeSet = new Set(nodes);
+    let best: CycleCutSuggestion | undefined;
+    for (const from of [...nodes].sort((a, b) => a.localeCompare(b))) {
+      for (const to of [...(adjacency.get(from) ?? [])].sort((a, b) =>
+        a.localeCompare(b),
+      )) {
+        if (!nodeSet.has(to)) continue;
+        const refCount = weights.get(`${from}\0${to}`) ?? 1;
+        if (!best || refCount < best.ref_count) {
+          best = { from, to, ref_count: refCount };
+        }
+      }
+    }
+    return best;
+  };
+
   const domainSccs = findStronglyConnectedComponents(domainAdjacency);
   const fileSccs = findStronglyConnectedComponents(fileAdjacency);
 
-  const allDomainCycles: CycleReportItem[] = domainSccs.map((nodes) => ({
-    nodes,
-    size: nodes.length,
-  }));
+  const allDomainCycles: CycleReportItem[] = domainSccs.map((nodes) => {
+    const cheapestCut = findCheapestCut(
+      nodes,
+      domainAdjacency,
+      domainEdgeWeights,
+    );
+    return {
+      nodes,
+      size: nodes.length,
+      ...(cheapestCut ? { cheapest_cut: cheapestCut } : {}),
+    };
+  });
 
   const allFileCycles: CycleReportItem[] = fileSccs.map((nodes) => {
-    const domains = new Set(nodes.map((n) => allFilesByPath.get(n)?.domain).filter(Boolean));
+    const domains = new Set(
+      nodes.map((n) => allFilesByPath.get(n)?.domain).filter(Boolean),
+    );
+    const cheapestCut = findCheapestCut(nodes, fileAdjacency, fileEdgeWeights);
     return {
       nodes,
       size: nodes.length,
       cross_domain: domains.size > 1,
+      ...(cheapestCut ? { cheapest_cut: cheapestCut } : {}),
     };
   });
 
@@ -278,6 +365,40 @@ export function analyzeDependencyGraph(params: {
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
 
+  const couplingMetrics: FileCouplingMetric[] = scopedFiles.map((file) => {
+    const fanIn = fanInSets.get(file.path)?.size ?? 0;
+    const fanOut = fanOutSets.get(file.path)?.size ?? 0;
+    const total = fanIn + fanOut;
+    return {
+      path: file.path,
+      domain: file.domain,
+      archetype: file.archetype,
+      fan_in: fanIn,
+      fan_out: fanOut,
+      instability: total > 0 ? Number((fanOut / total).toFixed(2)) : 0,
+    };
+  });
+
+  const topHubs = couplingMetrics
+    .filter((m) => m.fan_in + m.fan_out > 0)
+    .sort(
+      (a, b) =>
+        b.fan_in + b.fan_out - (a.fan_in + a.fan_out) ||
+        b.fan_in - a.fan_in ||
+        a.path.localeCompare(b.path),
+    )
+    .slice(0, 5);
+
+  const leafCandidates = couplingMetrics
+    .filter((m) => m.fan_out > 0)
+    .sort(
+      (a, b) =>
+        a.fan_in - b.fan_in ||
+        b.fan_out - a.fan_out ||
+        a.path.localeCompare(b.path),
+    )
+    .slice(0, 5);
+
   const domainCycles = allDomainCycles.slice(0, maxCycles);
   const fileCycles = allFileCycles.slice(0, maxCycles);
   const orphanFiles = allOrphans.slice(0, maxOrphans);
@@ -287,6 +408,14 @@ export function analyzeDependencyGraph(params: {
     domain_cycles: domainCycles,
     file_cycles: fileCycles,
     orphan_files: orphanFiles,
+    ...(topHubs.length > 0
+      ? {
+          coupling_summary: {
+            top_hubs: topHubs,
+            leaf_candidates: leafCandidates,
+          },
+        }
+      : {}),
     accounting: {
       total_domain_cycles: allDomainCycles.length,
       returned_domain_cycles: domainCycles.length,

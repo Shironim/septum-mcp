@@ -1,16 +1,28 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
-import { findBraceBlockEnd, calculateControlFlowNesting } from "../boundary-tracker.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
+import {
+  findBraceBlockEnd,
+  calculateControlFlowNesting,
+} from "../boundary-tracker.ts";
 import type { CodeExtractor } from "./base.ts";
-import { warnIfUnexpectedParserError } from "./manifest-helpers.ts";
+import { warnIfUnexpectedParserError } from "./base.ts";
 
 import { GO_STDLIB as GO_STDLIB_PREFIXES } from "../stdlib-sets.ts";
 
 import type Parser from "web-tree-sitter";
 import { blankCommentsAndStrings } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 
 const GO_CONTROL_FLOW_NODES = new Set([
   "if_statement",
@@ -31,10 +43,15 @@ export class GoExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "go";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("go", content, (rootNode) =>
-      this.extractFromAst(rootNode, filePath, content),
-      () => this.extractFallback(filePath, content)
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "go",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, filePath, content),
+      () => this.extractFallback(filePath, content),
     );
     if (astResult) {
       return astResult;
@@ -79,7 +96,10 @@ export class GoExtractor implements CodeExtractor {
           const alias = blockMatch[1];
           const importPath = blockMatch[2];
           const isExternal = this.isExternalImport(importPath, filePath);
-          const pkgSymbol = alias && alias !== "." && alias !== "_" ? alias : importPath.split("/").pop() || importPath;
+          const pkgSymbol =
+            alias && alias !== "." && alias !== "_"
+              ? alias
+              : importPath.split("/").pop() || importPath;
           dependencies.push({
             target: importPath,
             statement: trimmed,
@@ -91,12 +111,17 @@ export class GoExtractor implements CodeExtractor {
         continue;
       }
 
-      const singleMatch = /^import\s+(?:([\w.]+)\s+)?["'`]([^"'`]+)["'`]/.exec(trimmed);
+      const singleMatch = /^import\s+(?:([\w.]+)\s+)?["'`]([^"'`]+)["'`]/.exec(
+        trimmed,
+      );
       if (singleMatch?.[2]) {
         const alias = singleMatch[1];
         const importPath = singleMatch[2];
         const isExternal = this.isExternalImport(importPath, filePath);
-        const pkgSymbol = alias && alias !== "." && alias !== "_" ? alias : importPath.split("/").pop() || importPath;
+        const pkgSymbol =
+          alias && alias !== "." && alias !== "_"
+            ? alias
+            : importPath.split("/").pop() || importPath;
         dependencies.push({
           target: importPath,
           statement: trimmed,
@@ -131,7 +156,9 @@ export class GoExtractor implements CodeExtractor {
         const constIdMatch = /^([A-Za-z0-9_]+)/.exec(trimmed);
         if (constIdMatch?.[1] && constIdMatch[1] !== "_") {
           const constName = constIdMatch[1];
-          const visibility: Visibility = /^[A-Z]/.test(constName) ? "public" : "private";
+          const visibility: Visibility = /^[A-Z]/.test(constName)
+            ? "public"
+            : "private";
           symbols.push({
             name: constName,
             kind: "constant",
@@ -148,7 +175,9 @@ export class GoExtractor implements CodeExtractor {
       const singleConstMatch = /^const\s+([A-Za-z0-9_]+)\b/.exec(trimmed);
       if (singleConstMatch?.[1]) {
         const constName = singleConstMatch[1];
-        const visibility: Visibility = /^[A-Z]/.test(constName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(constName)
+          ? "public"
+          : "private";
         symbols.push({
           name: constName,
           kind: "constant",
@@ -161,11 +190,16 @@ export class GoExtractor implements CodeExtractor {
         continue;
       }
 
-      const typeMatch = /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+(struct|interface)\b/.exec(trimmed);
+      const typeMatch =
+        /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+(struct|interface)\b/.exec(
+          trimmed,
+        );
       if (typeMatch?.[1]) {
         const typeName = typeMatch[1];
         const kind = typeMatch[2] === "interface" ? "interface" : "struct";
-        const visibility: Visibility = /^[A-Z]/.test(typeName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(typeName)
+          ? "public"
+          : "private";
         const endLine = findBraceBlockEnd(cleanLines, i);
 
         symbols.push({
@@ -180,10 +214,15 @@ export class GoExtractor implements CodeExtractor {
         continue;
       }
 
-      const typeDefMatch = /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+([A-Za-z0-9_]+|\[\]|map|func)\b/.exec(trimmed);
+      const typeDefMatch =
+        /^type\s+([A-Za-z0-9_]+)(?:\[[^\]]*\])?\s+([A-Za-z0-9_]+|\[\]|map|func)\b/.exec(
+          trimmed,
+        );
       if (typeDefMatch?.[1]) {
         const typeName = typeDefMatch[1];
-        const visibility: Visibility = /^[A-Z]/.test(typeName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(typeName)
+          ? "public"
+          : "private";
         symbols.push({
           name: typeName,
           kind: "type",
@@ -196,10 +235,13 @@ export class GoExtractor implements CodeExtractor {
         continue;
       }
 
-      const methodMatch = /^func\s*\([^)]+\)\s*([A-Za-z0-9_]+)\s*\([^)]*\)/.exec(trimmed);
+      const methodMatch =
+        /^func\s*\([^)]+\)\s*([A-Za-z0-9_]+)\s*\([^)]*\)/.exec(trimmed);
       if (methodMatch?.[1]) {
         const methodName = methodMatch[1];
-        const visibility: Visibility = /^[A-Z]/.test(methodName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(methodName)
+          ? "public"
+          : "private";
         const endLine = findBraceBlockEnd(cleanLines, i);
         const nestingDepth = calculateControlFlowNesting(lines, i, endLine - 1);
 
@@ -219,7 +261,9 @@ export class GoExtractor implements CodeExtractor {
       const funcMatch = /^func\s+([A-Za-z0-9_]+)\s*\([^)]*\)/.exec(trimmed);
       if (funcMatch?.[1]) {
         const funcName = funcMatch[1];
-        const visibility: Visibility = /^[A-Z]/.test(funcName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(funcName)
+          ? "public"
+          : "private";
         const endLine = findBraceBlockEnd(cleanLines, i);
         const nestingDepth = calculateControlFlowNesting(lines, i, endLine - 1);
 
@@ -242,11 +286,14 @@ export class GoExtractor implements CodeExtractor {
     };
   }
 
-
   private isExternalImport(importPath: string, filePath?: string): boolean {
     if (importPath.startsWith(".") || importPath.startsWith("/")) return false;
     const modName = this.findGoModuleName(filePath);
-    if (modName && (importPath === modName || importPath.startsWith(`${modName}/`))) return false;
+    if (
+      modName &&
+      (importPath === modName || importPath.startsWith(`${modName}/`))
+    )
+      return false;
     if (this.isGoStdlib(importPath)) return true;
     if (modName) return true;
 
@@ -279,7 +326,10 @@ export class GoExtractor implements CodeExtractor {
         currentDir = path.dirname(currentDir);
       }
     } catch (err: unknown) {
-      warnIfUnexpectedParserError(`Failed to inspect go.mod for ${filePath}`, err);
+      warnIfUnexpectedParserError(
+        `Failed to inspect go.mod for ${filePath}`,
+        err,
+      );
     }
     return null;
   }
@@ -292,7 +342,7 @@ export class GoExtractor implements CodeExtractor {
   private extractFromAst(
     rootNode: Parser.SyntaxNode,
     filePath: string,
-    content: string
+    content: string,
   ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
@@ -302,7 +352,9 @@ export class GoExtractor implements CodeExtractor {
       const pathNode =
         specNode.childForFieldName("path") ??
         specNode.namedChildren.find(
-          (c) => c.type === "interpreted_string_literal" || c.type === "raw_string_literal"
+          (c) =>
+            c.type === "interpreted_string_literal" ||
+            c.type === "raw_string_literal",
         );
       if (!pathNode) return;
 
@@ -311,10 +363,17 @@ export class GoExtractor implements CodeExtractor {
 
       const nameNode =
         specNode.childForFieldName("name") ??
-        specNode.namedChildren.find((c) => c.type === "package_identifier" || c.type === "dot" || c.type === "blank_identifier");
+        specNode.namedChildren.find(
+          (c) =>
+            c.type === "package_identifier" ||
+            c.type === "dot" ||
+            c.type === "blank_identifier",
+        );
       const alias = nameNode?.text?.trim();
       const pkgSymbol =
-        alias && alias !== "." && alias !== "_" ? alias : importPath.split("/").pop() || importPath;
+        alias && alias !== "." && alias !== "_"
+          ? alias
+          : importPath.split("/").pop() || importPath;
 
       dependencies.push({
         target: importPath,
@@ -344,14 +403,21 @@ export class GoExtractor implements CodeExtractor {
       if (node.type === "const_declaration") {
         for (const spec of node.namedChildren) {
           if (spec.type !== "const_spec") continue;
-          const nameNodes = spec.namedChildren.filter((c) => c.type === "identifier");
+          const nameNodes = spec.namedChildren.filter(
+            (c) => c.type === "identifier",
+          );
           const lineStart = spec.startPosition.row + 1;
           const lineEnd = Math.max(lineStart, spec.endPosition.row + 1);
-          const headerLine = (lines[spec.startPosition.row] ?? "").trim().replace(/;$/, "").trim();
+          const headerLine = (lines[spec.startPosition.row] ?? "")
+            .trim()
+            .replace(/;$/, "")
+            .trim();
 
           for (const nameNode of nameNodes) {
             const constName = nameNode.text;
-            const visibility: Visibility = /^[A-Z]/.test(constName) ? "public" : "private";
+            const visibility: Visibility = /^[A-Z]/.test(constName)
+              ? "public"
+              : "private";
             symbols.push({
               name: constName,
               kind: "constant",
@@ -375,17 +441,23 @@ export class GoExtractor implements CodeExtractor {
           if (!nameNode) continue;
 
           const typeName = nameNode.text;
-          const typeVal = spec.childForFieldName("type") ?? spec.namedChildren[1];
+          const typeVal =
+            spec.childForFieldName("type") ?? spec.namedChildren[1];
           const kind: ExtractedSymbol["kind"] =
             typeVal?.type === "interface_type"
               ? "interface"
               : typeVal?.type === "struct_type"
-              ? "struct"
-              : "type";
-          const visibility: Visibility = /^[A-Z]/.test(typeName) ? "public" : "private";
+                ? "struct"
+                : "type";
+          const visibility: Visibility = /^[A-Z]/.test(typeName)
+            ? "public"
+            : "private";
           const lineStart = spec.startPosition.row + 1;
           const lineEnd = Math.max(lineStart, spec.endPosition.row + 1);
-          const headerLine = (lines[spec.startPosition.row] ?? "").trim().replace(/\{$/, "").trim();
+          const headerLine = (lines[spec.startPosition.row] ?? "")
+            .trim()
+            .replace(/\{$/, "")
+            .trim();
 
           symbols.push({
             name: typeName,
@@ -403,18 +475,22 @@ export class GoExtractor implements CodeExtractor {
       if (node.type === "method_declaration") {
         const nameNode =
           node.childForFieldName("name") ??
-          node.namedChildren.find((c) => c.type === "field_identifier" || c.type === "identifier");
+          node.namedChildren.find(
+            (c) => c.type === "field_identifier" || c.type === "identifier",
+          );
         if (!nameNode) continue;
 
         const methodName = nameNode.text;
-        const visibility: Visibility = /^[A-Z]/.test(methodName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(methodName)
+          ? "public"
+          : "private";
         const lineStart = node.startPosition.row + 1;
         const lineEnd = Math.max(lineStart, node.endPosition.row + 1);
         const headerLine = getNodeHeader(node, content);
         const nestingDepth = calculateAstControlFlowNesting(
           node,
           GO_CONTROL_FLOW_NODES,
-          GO_FUNCTION_BOUNDARY_NODES
+          GO_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
@@ -437,14 +513,16 @@ export class GoExtractor implements CodeExtractor {
         if (!nameNode) continue;
 
         const funcName = nameNode.text;
-        const visibility: Visibility = /^[A-Z]/.test(funcName) ? "public" : "private";
+        const visibility: Visibility = /^[A-Z]/.test(funcName)
+          ? "public"
+          : "private";
         const lineStart = node.startPosition.row + 1;
         const lineEnd = Math.max(lineStart, node.endPosition.row + 1);
         const headerLine = getNodeHeader(node, content);
         const nestingDepth = calculateAstControlFlowNesting(
           node,
           GO_CONTROL_FLOW_NODES,
-          GO_FUNCTION_BOUNDARY_NODES
+          GO_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
@@ -463,4 +541,3 @@ export class GoExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 }
-

@@ -1,9 +1,12 @@
-import { symbolReference, matchesSymbolName, matchesSymbolReference } from "../../resolver/symbol-reference.ts";
+import {
+  symbolReference,
+  matchesSymbolName,
+  matchesSymbolReference,
+} from "../../symbol-reference.ts";
 import type { Database } from "bun:sqlite";
 import type {
   ExtractedSymbol,
   FileRecord,
-  SymbolKind,
   SymbolRecord,
   SymbolCandidate,
   SymbolSelectionOptions,
@@ -23,11 +26,12 @@ export class SymbolRepository {
 
     const stmt = this.db.query(
       `INSERT INTO symbols (file_id, name, leaf_name, kind, signature, visibility, line_start, line_end, line_count, nesting_depth)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     for (const sym of symbols) {
-      const lineCount = sym.line_count ?? Math.max(1, sym.line_end - sym.line_start + 1);
+      const lineCount =
+        sym.line_count ?? Math.max(1, sym.line_end - sym.line_start + 1);
       const nestingDepth = sym.nesting_depth ?? 1;
       stmt.run(
         fileId,
@@ -39,7 +43,7 @@ export class SymbolRepository {
         sym.line_start,
         sym.line_end,
         lineCount,
-        nestingDepth
+        nestingDepth,
       );
     }
   }
@@ -47,14 +51,14 @@ export class SymbolRepository {
   public getSymbolsByFileId(fileId: number): SymbolRecord[] {
     return this.db
       .query<SymbolRecord, [number]>(
-        "SELECT * FROM symbols WHERE file_id = ? ORDER BY line_start ASC"
+        "SELECT * FROM symbols WHERE file_id = ? ORDER BY line_start ASC",
       )
       .all(fileId);
   }
 
   public findSymbolsByName(
     name: string,
-    options: SymbolSelectionOptions = {}
+    options: SymbolSelectionOptions = {},
   ): SymbolCandidate[] {
     const target = name.trim().replace(/\(\)$/, "");
     if (!target) return [];
@@ -63,18 +67,30 @@ export class SymbolRepository {
       FROM symbols s JOIN files f ON s.file_id = f.id JOIN domains d ON f.domain_id = d.id
       WHERE (s.name = ? OR s.leaf_name = ?)`;
     const params: string[] = [target, leaf];
-    if (options.domain) { query += " AND d.name = ?"; params.push(options.domain); }
+    if (options.domain) {
+      query += " AND d.name = ?";
+      params.push(options.domain);
+    }
     const filePath = options.filePath ?? options.reference?.file_path;
-    if (filePath) { query += " AND f.path = ?"; params.push(filePath); }
+    if (filePath) {
+      query += " AND f.path = ?";
+      params.push(filePath);
+    }
     query += " ORDER BY f.path, s.line_start, s.line_end, s.signature, s.id";
-    return this.db.query<SymbolCandidate, string[]>(query).all(...params)
-      .filter(row => matchesSymbolName(row, target))
-      .map(row => ({ ...row, symbol_ref: symbolReference(row) }))
-      .filter(row => !options.reference || matchesSymbolReference(row.symbol_ref, options.reference));
+    return this.db
+      .query<SymbolCandidate, string[]>(query)
+      .all(...params)
+      .filter((row) => matchesSymbolName(row, target))
+      .map((row) => ({ ...row, symbol_ref: symbolReference(row) }))
+      .filter(
+        (row) =>
+          !options.reference ||
+          matchesSymbolReference(row.symbol_ref, options.reference),
+      );
   }
 
   public findContainers(
-    containerName: string
+    containerName: string,
   ): Array<{ file: FileRecord; symbol?: SymbolRecord }> {
     const symbolQuery = `
       SELECT s.*, f.path AS file_path, f.id AS f_id, f.domain_id AS f_domain_id, 
@@ -94,7 +110,7 @@ export class SymbolRepository {
         (r) =>
           r.name === containerName ||
           r.name.endsWith(`\\${containerName}`) ||
-          r.name.endsWith(`/${containerName}`)
+          r.name.endsWith(`/${containerName}`),
       )
       .slice(0, 10);
 
@@ -120,7 +136,7 @@ export class SymbolRepository {
           visibility: r.visibility,
           line_start: r.line_start,
           line_end: r.line_end,
-          line_count: r.line_count ?? (r.line_end - r.line_start + 1),
+          line_count: r.line_count ?? r.line_end - r.line_start + 1,
           nesting_depth: r.nesting_depth ?? 1,
         },
       }));
@@ -140,7 +156,7 @@ export class SymbolRepository {
 
   public findFuzzySymbolCandidates(
     queryStr: string,
-    options?: { domainId?: number; filePath?: string; limit?: number }
+    options?: { domainId?: number; filePath?: string; limit?: number },
   ): Array<SymbolRecord & { file_path: string }> {
     const targetLeaf = computeSymbolLeafName(queryStr);
     const clauses = [
@@ -157,7 +173,10 @@ export class SymbolRepository {
     }
     if (targetLeaf.length >= 2) {
       const minLen = Math.max(1, Math.floor(targetLeaf.length * 0.4));
-      const maxLen = Math.max(targetLeaf.length + 12, Math.ceil(targetLeaf.length * 2.5));
+      const maxLen = Math.max(
+        targetLeaf.length + 12,
+        Math.ceil(targetLeaf.length * 2.5),
+      );
       clauses.push("length(s.leaf_name) BETWEEN ? AND ?");
       params.push(minLen, maxLen);
     }
@@ -171,7 +190,9 @@ export class SymbolRepository {
         }
       }
       if (distinct.length > 0) {
-        const charClauses = distinct.map(() => "instr(lower(s.leaf_name), ?) > 0");
+        const charClauses = distinct.map(
+          () => "instr(lower(s.leaf_name), ?) > 0",
+        );
         clauses.push(`(${charClauses.join(" OR ")})`);
         params.push(...distinct);
       }
@@ -186,11 +207,20 @@ export class SymbolRepository {
       ORDER BY abs(length(s.leaf_name) - ?) ASC, s.line_start ASC
       LIMIT ?
     `;
-    return this.db.query<SymbolRecord & { file_path: string }, Array<string | number>>(query).all(...params);
+    return this.db
+      .query<SymbolRecord & { file_path: string }, Array<string | number>>(
+        query,
+      )
+      .all(...params);
   }
 
-  public getAllSymbolsWithFiles(filter?: { domainId?: number; filePath?: string }): Array<SymbolRecord & { file_path: string }> {
-    const clauses = ["s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'method', 'function', 'constant')"];
+  public getAllSymbolsWithFiles(filter?: {
+    domainId?: number;
+    filePath?: string;
+  }): Array<SymbolRecord & { file_path: string }> {
+    const clauses = [
+      "s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'method', 'function', 'constant')",
+    ];
     const params: Array<string | number> = [];
     if (filter?.filePath) {
       clauses.push("f.path = ?");
@@ -207,7 +237,11 @@ export class SymbolRepository {
       WHERE ${clauses.join(" AND ")}
       ORDER BY s.line_start ASC, s.name ASC
     `;
-    return this.db.query<SymbolRecord & { file_path: string }, Array<string | number>>(query).all(...params);
+    return this.db
+      .query<SymbolRecord & { file_path: string }, Array<string | number>>(
+        query,
+      )
+      .all(...params);
   }
 
   public findSymbolWithDomain(symbolName: string): {
@@ -308,17 +342,20 @@ export class SymbolRepository {
     return this.db.query<any, [string]>(query).get(filePath) ?? null;
   }
 
-  public findConstructorSignature(fileId: number, classOwner: string): string | null {
+  public findConstructorSignature(
+    fileId: number,
+    classOwner: string,
+  ): string | null {
     const ctor = this.db
       .query<{ signature: string }, [number, string, string, string, string]>(
-        "SELECT signature FROM symbols WHERE file_id = ? AND (name = ? OR name = ? OR name = ? OR name LIKE ?) LIMIT 1"
+        "SELECT signature FROM symbols WHERE file_id = ? AND (name = ? OR name = ? OR name = ? OR name LIKE ?) LIMIT 1",
       )
       .get(
         fileId,
         `${classOwner}::__construct`,
         `${classOwner}::constructor`,
         `${classOwner}::__init__`,
-        `%::__construct`
+        `%::__construct`,
       );
     return ctor?.signature ?? null;
   }
@@ -326,7 +363,7 @@ export class SymbolRepository {
   public getInternalImportStatements(fileId: number): string[] {
     return this.db
       .query<{ import_statement: string }, [number]>(
-        "SELECT import_statement FROM dependencies WHERE source_file_id = ? AND is_external = 0"
+        "SELECT import_statement FROM dependencies WHERE source_file_id = ? AND is_external = 0",
       )
       .all(fileId)
       .map((dep) => dep.import_statement || "");

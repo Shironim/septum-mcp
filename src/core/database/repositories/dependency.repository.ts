@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
-import type { DependencyQueryStore } from "../../resolver/dependency-analysis.ts";
-import type { IndexedDependency } from "../../resolver/import-evidence.ts";
 import type {
+  DependencyQueryStore,
   ExtractedDependency,
+  IndexedDependency,
   VerticalSliceRecord,
 } from "../../../types/index.ts";
 
@@ -11,14 +11,16 @@ export class DependencyRepository implements DependencyQueryStore {
 
   public replaceFileDependencies(
     fileId: number,
-    deps: Array<ExtractedDependency & { resolved_target_file?: string | null }>
+    deps: Array<ExtractedDependency & { resolved_target_file?: string | null }>,
   ): void {
-    this.db.query("DELETE FROM dependencies WHERE source_file_id = ?").run(fileId);
+    this.db
+      .query("DELETE FROM dependencies WHERE source_file_id = ?")
+      .run(fileId);
     if (deps.length === 0) return;
 
     const stmt = this.db.query(
       `INSERT INTO dependencies (source_file_id, target_symbol_or_path, import_statement, line_number, is_external, resolved_target_file) 
-       VALUES (?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
 
     for (const dep of deps) {
@@ -28,21 +30,31 @@ export class DependencyRepository implements DependencyQueryStore {
         dep.statement,
         dep.line_number,
         dep.is_external ? 1 : 0,
-        dep.resolved_target_file ?? null
+        dep.resolved_target_file ?? null,
       );
     }
   }
 
   public upsertVerticalSlice(
-    slice: Omit<VerticalSliceRecord, "id" | "created_at">
+    slice: Omit<VerticalSliceRecord, "id" | "created_at">,
   ): void {
     const existing = this.db
-      .query<VerticalSliceRecord, [string, string, number | null, string | null, string, string, string]>(
+      .query<
+        VerticalSliceRecord,
+        [string, string, number | null, string | null, string, string, string]
+      >(
         `SELECT id FROM vertical_slices WHERE http_method = ? AND route_uri = ?
-         AND domain_id IS ? AND controller_file IS ? AND controller_class = ? AND action_name = ? AND entry_kind = ?`
+         AND domain_id IS ? AND controller_file IS ? AND controller_class = ? AND action_name = ? AND entry_kind = ?`,
       )
-      .get(slice.http_method, slice.route_uri, slice.domain_id, slice.controller_file,
-        slice.controller_class, slice.action_name, slice.entry_kind ?? "http_route");
+      .get(
+        slice.http_method,
+        slice.route_uri,
+        slice.domain_id,
+        slice.controller_file,
+        slice.controller_class,
+        slice.action_name,
+        slice.entry_kind ?? "http_route",
+      );
 
     if (existing) {
       this.db
@@ -51,7 +63,7 @@ export class DependencyRepository implements DependencyQueryStore {
            SET domain_id = ?, feature_key = ?, route_name = ?, controller_class = ?,
                action_name = ?, controller_file = ?, controller_line = ?,
                architecture_style = ?, entry_kind = ?, execution_chain_json = ?
-           WHERE id = ?`
+           WHERE id = ?`,
         )
         .run(
           slice.domain_id,
@@ -64,25 +76,29 @@ export class DependencyRepository implements DependencyQueryStore {
           slice.architecture_style ?? "clean",
           slice.entry_kind ?? "http_route",
           slice.execution_chain_json,
-          existing.id
+          existing.id,
         );
     } else {
       this.insertVerticalSlice(slice);
     }
   }
 
-  public insertVerticalSlice(slice: Omit<VerticalSliceRecord, "id" | "created_at">): void {
+  public insertVerticalSlice(
+    slice: Omit<VerticalSliceRecord, "id" | "created_at">,
+  ): void {
     this.insertVerticalSlices([slice]);
   }
 
-  public insertVerticalSlices(slices: ReadonlyArray<Omit<VerticalSliceRecord, "id" | "created_at">>): void {
+  public insertVerticalSlices(
+    slices: ReadonlyArray<Omit<VerticalSliceRecord, "id" | "created_at">>,
+  ): void {
     if (slices.length === 0) return;
     const stmt = this.db.query(
       `INSERT INTO vertical_slices (
         domain_id, feature_key, http_method, route_uri, route_name,
         controller_class, action_name, controller_file, controller_line,
         architecture_style, entry_kind, execution_chain_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const slice of slices) {
       stmt.run(
@@ -97,7 +113,7 @@ export class DependencyRepository implements DependencyQueryStore {
         slice.controller_line,
         slice.architecture_style ?? "clean",
         slice.entry_kind ?? "http_route",
-        slice.execution_chain_json
+        slice.execution_chain_json,
       );
     }
   }
@@ -116,7 +132,9 @@ export class DependencyRepository implements DependencyQueryStore {
         ORDER BY id ASC
       `;
       const metaRows = this.db
-        .query<VerticalSliceRecord, [string, string, string, string, string]>(metadataQuery)
+        .query<VerticalSliceRecord, [string, string, string, string, string]>(
+          metadataQuery,
+        )
         .all(wild, wild, wild, wild, wild);
       if (metaRows.length > 0) return metaRows;
 
@@ -143,10 +161,17 @@ export class DependencyRepository implements DependencyQueryStore {
   }
 
   public getAllVerticalSlices(): VerticalSliceRecord[] {
-    return this.db.query<VerticalSliceRecord, []>("SELECT * FROM vertical_slices ORDER BY id ASC").all();
+    return this.db
+      .query<VerticalSliceRecord, []>(
+        "SELECT * FROM vertical_slices ORDER BY id ASC",
+      )
+      .all();
   }
 
-  public findExactVerticalSlices(rawQuery: string, controllerFile?: string): VerticalSliceRecord[] {
+  public findExactVerticalSlices(
+    rawQuery: string,
+    controllerFile?: string,
+  ): VerticalSliceRecord[] {
     const trimmed = rawQuery.trim();
     if (!trimmed) return [];
     const fileFilter = controllerFile ? " AND controller_file = ?" : "";
@@ -160,7 +185,7 @@ export class DependencyRepository implements DependencyQueryStore {
         .query<VerticalSliceRecord, string[]>(
           `SELECT * FROM vertical_slices
            WHERE route_uri = ? AND (UPPER(http_method) = ? OR UPPER(http_method) = 'ANY')${fileFilter}
-           ORDER BY id ASC`
+           ORDER BY id ASC`,
         )
         .all(uri, httpMethod, ...fileParams);
     }
@@ -168,23 +193,25 @@ export class DependencyRepository implements DependencyQueryStore {
     if (trimmed.startsWith("/")) {
       return this.db
         .query<VerticalSliceRecord, string[]>(
-          `SELECT * FROM vertical_slices WHERE route_uri = ?${fileFilter} ORDER BY id ASC`
+          `SELECT * FROM vertical_slices WHERE route_uri = ?${fileFilter} ORDER BY id ASC`,
         )
         .all(trimmed, ...fileParams);
     }
 
-    const ctrlAction = trimmed.match(/^([A-Za-z0-9_\\]+)(?:@|::)([A-Za-z0-9_]+)$/);
+    const ctrlAction = trimmed.match(
+      /^([A-Za-z0-9_\\]+)(?:@|::)([A-Za-z0-9_]+)$/,
+    );
     if (ctrlAction) {
       return this.db
         .query<VerticalSliceRecord, string[]>(
-          `SELECT * FROM vertical_slices WHERE controller_class = ? AND action_name = ?${fileFilter} ORDER BY id ASC`
+          `SELECT * FROM vertical_slices WHERE controller_class = ? AND action_name = ?${fileFilter} ORDER BY id ASC`,
         )
         .all(ctrlAction[1]!, ctrlAction[2]!, ...fileParams);
     }
 
     return this.db
       .query<VerticalSliceRecord, string[]>(
-        `SELECT * FROM vertical_slices WHERE route_name = ?${fileFilter} ORDER BY id ASC`
+        `SELECT * FROM vertical_slices WHERE route_name = ?${fileFilter} ORDER BY id ASC`,
       )
       .all(trimmed, ...fileParams);
   }
@@ -198,13 +225,17 @@ export class DependencyRepository implements DependencyQueryStore {
 
   public clearVerticalSlices(domainId?: number): void {
     if (domainId) {
-      this.db.query("DELETE FROM vertical_slices WHERE domain_id = ?").run(domainId);
+      this.db
+        .query("DELETE FROM vertical_slices WHERE domain_id = ?")
+        .run(domainId);
     } else {
       this.db.query("DELETE FROM vertical_slices").run();
     }
   }
 
-  public getAllDependenciesWithDomains(sourceFile?: string): Array<IndexedDependency & { resolved_target_file?: string | null }> {
+  public getAllDependenciesWithDomains(
+    sourceFile?: string,
+  ): Array<IndexedDependency & { resolved_target_file?: string | null }> {
     const query = `
       SELECT 
         f.path AS source_file,
@@ -221,7 +252,10 @@ export class DependencyRepository implements DependencyQueryStore {
       ORDER BY d.name, f.path, dep.line_number
     `;
     return this.db
-      .query<IndexedDependency & { resolved_target_file?: string | null }, string[]>(query)
+      .query<
+        IndexedDependency & { resolved_target_file?: string | null },
+        string[]
+      >(query)
       .all(...(sourceFile === undefined ? [] : [sourceFile]));
   }
 
@@ -244,7 +278,7 @@ export class DependencyRepository implements DependencyQueryStore {
            JOIN files f ON dep.source_file_id = f.id
            JOIN domains d ON f.domain_id = d.id
            WHERE f.path IN (${placeholders})
-           ORDER BY d.name, f.path, dep.line_number`
+           ORDER BY d.name, f.path, dep.line_number`,
         )
         .all(...chunk);
       results.push(...rows);
@@ -252,10 +286,12 @@ export class DependencyRepository implements DependencyQueryStore {
     return results;
   }
 
-  public getDependencyResolutionRows(options: {
-    filePaths?: string[];
-    includeNullInternal?: boolean;
-  } = {}): Array<{
+  public getDependencyResolutionRows(
+    options: {
+      filePaths?: string[];
+      includeNullInternal?: boolean;
+    } = {},
+  ): Array<{
     id: number;
     source_file: string;
     target: string;
@@ -271,14 +307,17 @@ export class DependencyRepository implements DependencyQueryStore {
     `;
     if (!options.filePaths) {
       return this.db
-        .query<{
-          id: number;
-          source_file: string;
-          target: string;
-          statement: string;
-          is_external: number;
-          resolved_target_file: string | null;
-        }, []>(`${selectClause} ORDER BY dep.id ASC`)
+        .query<
+          {
+            id: number;
+            source_file: string;
+            target: string;
+            statement: string;
+            is_external: number;
+            resolved_target_file: string | null;
+          },
+          []
+        >(`${selectClause} ORDER BY dep.id ASC`)
         .all();
     }
 
@@ -333,20 +372,25 @@ export class DependencyRepository implements DependencyQueryStore {
   }
 
   public updateResolvedTargetFiles(
-    updates: ReadonlyArray<{ id: number; resolved_target_file: string | null }>
+    updates: ReadonlyArray<{ id: number; resolved_target_file: string | null }>,
   ): void {
     if (updates.length === 0) return;
-    const stmt = this.db.query("UPDATE dependencies SET resolved_target_file = ? WHERE id = ?");
+    const stmt = this.db.query(
+      "UPDATE dependencies SET resolved_target_file = ? WHERE id = ?",
+    );
     for (const item of updates) {
       stmt.run(item.resolved_target_file, item.id);
     }
   }
 
   public getDependenciesBySourceOrResolvedTarget(
-    paths: string[]
+    paths: string[],
   ): Array<IndexedDependency & { resolved_target_file?: string | null }> {
     if (paths.length === 0) return [];
-    const byId = new Map<number, IndexedDependency & { resolved_target_file?: string | null }>();
+    const byId = new Map<
+      number,
+      IndexedDependency & { resolved_target_file?: string | null }
+    >();
     const selectClause = `
       SELECT
         dep.id,
@@ -361,18 +405,29 @@ export class DependencyRepository implements DependencyQueryStore {
       JOIN files f ON dep.source_file_id = f.id
       JOIN domains d ON f.domain_id = d.id
     `;
-    type Row = IndexedDependency & { id: number; resolved_target_file?: string | null };
+    type Row = IndexedDependency & {
+      id: number;
+      resolved_target_file?: string | null;
+    };
 
     for (let i = 0; i < paths.length; i += 400) {
       const chunk = paths.slice(i, i + 400);
       const placeholders = chunk.map(() => "?").join(",");
 
-      for (const row of this.db.query<Row, string[]>(`${selectClause} WHERE f.path IN (${placeholders})`).all(...chunk)) {
+      for (const row of this.db
+        .query<Row, string[]>(
+          `${selectClause} WHERE f.path IN (${placeholders})`,
+        )
+        .all(...chunk)) {
         const { id, ...rest } = row;
         byId.set(id, rest);
       }
 
-      for (const row of this.db.query<Row, string[]>(`${selectClause} WHERE dep.resolved_target_file IN (${placeholders})`).all(...chunk)) {
+      for (const row of this.db
+        .query<Row, string[]>(
+          `${selectClause} WHERE dep.resolved_target_file IN (${placeholders})`,
+        )
+        .all(...chunk)) {
         const { id, ...rest } = row;
         byId.set(id, rest);
       }
@@ -382,11 +437,13 @@ export class DependencyRepository implements DependencyQueryStore {
       (a, b) =>
         a.source_domain.localeCompare(b.source_domain) ||
         a.source_file.localeCompare(b.source_file) ||
-        a.line_number - b.line_number
+        a.line_number - b.line_number,
     );
   }
 
-  public getNullResolvedInternalDependencies(): Array<IndexedDependency & { resolved_target_file?: string | null }> {
+  public getNullResolvedInternalDependencies(): Array<
+    IndexedDependency & { resolved_target_file?: string | null }
+  > {
     return this.db
       .query<IndexedDependency & { resolved_target_file?: string | null }, []>(
         `SELECT
@@ -401,20 +458,29 @@ export class DependencyRepository implements DependencyQueryStore {
          JOIN files f ON dep.source_file_id = f.id
          JOIN domains d ON f.domain_id = d.id
          WHERE dep.resolved_target_file IS NULL AND dep.is_external = 0
-         ORDER BY d.name, f.path, dep.line_number`
+         ORDER BY d.name, f.path, dep.line_number`,
       )
       .all();
   }
 
-  public getIndexedFilesByPaths(filePaths: string[]): Array<{ path: string; content_hash: string; domain_id: number }> {
+  public getIndexedFilesByPaths(
+    filePaths: string[],
+  ): Array<{ path: string; content_hash: string; domain_id: number }> {
     if (filePaths.length === 0) return [];
-    const results: Array<{ path: string; content_hash: string; domain_id: number }> = [];
+    const results: Array<{
+      path: string;
+      content_hash: string;
+      domain_id: number;
+    }> = [];
     for (let i = 0; i < filePaths.length; i += 400) {
       const chunk = filePaths.slice(i, i + 400);
       const placeholders = chunk.map(() => "?").join(",");
       const rows = this.db
-        .query<{ path: string; content_hash: string; domain_id: number }, string[]>(
-          `SELECT path, content_hash, domain_id FROM files WHERE path IN (${placeholders}) ORDER BY path ASC`
+        .query<
+          { path: string; content_hash: string; domain_id: number },
+          string[]
+        >(
+          `SELECT path, content_hash, domain_id FROM files WHERE path IN (${placeholders}) ORDER BY path ASC`,
         )
         .all(...chunk);
       results.push(...rows);
@@ -423,35 +489,59 @@ export class DependencyRepository implements DependencyQueryStore {
   }
 
   public getWorkspaceRootMeta(): string | undefined {
-    return this.db.query<{ value: string }, [string]>("SELECT value FROM repo_meta WHERE key = ?").get("workspace_root")?.value;
+    return this.db
+      .query<{ value: string }, [string]>(
+        "SELECT value FROM repo_meta WHERE key = ?",
+      )
+      .get("workspace_root")?.value;
   }
 
-  public getIndexedFilesForEvidence(sourceFile?: string): Array<{ path: string; content_hash: string; domain_id: number }> {
+  public getIndexedFilesForEvidence(
+    sourceFile?: string,
+  ): Array<{ path: string; content_hash: string; domain_id: number }> {
     return this.db
-      .query<{ path: string; content_hash: string; domain_id: number }, string[]>(
-        `SELECT path, content_hash, domain_id FROM files ${sourceFile === undefined ? "" : "WHERE path = ?"} ORDER BY path ASC`
+      .query<
+        { path: string; content_hash: string; domain_id: number },
+        string[]
+      >(
+        `SELECT path, content_hash, domain_id FROM files ${sourceFile === undefined ? "" : "WHERE path = ?"} ORDER BY path ASC`,
       )
       .all(...(sourceFile === undefined ? [] : [sourceFile]));
   }
 
   public getDomainsForEvidence(): Array<{ name: string; root_path: string }> {
-    return this.db.query<{ name: string; root_path: string }, []>("SELECT name, root_path FROM domains").all();
-  }
-
-  public hasIndexedFile(path: string): boolean {
-    return Boolean(this.db.query("SELECT 1 FROM files WHERE path = ?").get(path));
-  }
-
-  public getAllFileSummaries(): Array<{ id: number; domain_id: number; path: string }> {
     return this.db
-      .query<{ id: number; domain_id: number; path: string }, []>("SELECT id, domain_id, path FROM files ORDER BY path ASC")
+      .query<{ name: string; root_path: string }, []>(
+        "SELECT name, root_path FROM domains",
+      )
       .all();
   }
 
-  public getAllInternalDependencyTargets(): Array<{ source_file_id: number; target_symbol_or_path: string }> {
+  public hasIndexedFile(path: string): boolean {
+    return Boolean(
+      this.db.query("SELECT 1 FROM files WHERE path = ?").get(path),
+    );
+  }
+
+  public getAllFileSummaries(): Array<{
+    id: number;
+    domain_id: number;
+    path: string;
+  }> {
+    return this.db
+      .query<{ id: number; domain_id: number; path: string }, []>(
+        "SELECT id, domain_id, path FROM files ORDER BY path ASC",
+      )
+      .all();
+  }
+
+  public getAllInternalDependencyTargets(): Array<{
+    source_file_id: number;
+    target_symbol_or_path: string;
+  }> {
     return this.db
       .query<{ source_file_id: number; target_symbol_or_path: string }, []>(
-        "SELECT source_file_id, target_symbol_or_path FROM dependencies WHERE is_external = 0"
+        "SELECT source_file_id, target_symbol_or_path FROM dependencies WHERE is_external = 0",
       )
       .all();
   }
@@ -460,7 +550,7 @@ export class DependencyRepository implements DependencyQueryStore {
     trimmed: string,
     container: string,
     method: string,
-    domain?: string
+    domain?: string,
   ): Array<{
     name: string;
     kind: string;
@@ -491,7 +581,7 @@ export class DependencyRepository implements DependencyQueryStore {
   public findImpactContainerCandidates(
     trimmed: string,
     container: string,
-    domain?: string
+    domain?: string,
   ): Array<{
     name: string;
     kind: string;
@@ -561,7 +651,9 @@ export class DependencyRepository implements DependencyQueryStore {
     return this.db.query<any, string[]>(depSql).all(...queryParams);
   }
 
-  public findSameDirectoryPackageFiles(dirs: string[]): Array<{ path: string; domain_name: string | null }> {
+  public findSameDirectoryPackageFiles(
+    dirs: string[],
+  ): Array<{ path: string; domain_name: string | null }> {
     if (dirs.length === 0) return [];
     const dirClauses: string[] = [];
     const dirParams: string[] = [];
@@ -569,7 +661,9 @@ export class DependencyRepository implements DependencyQueryStore {
       if (dir === "") {
         dirClauses.push("f.path NOT LIKE '%/%'");
       } else {
-        dirClauses.push("(f.path LIKE ? AND SUBSTR(f.path, LENGTH(?) + 2) NOT LIKE '%/%')");
+        dirClauses.push(
+          "(f.path LIKE ? AND SUBSTR(f.path, LENGTH(?) + 2) NOT LIKE '%/%')",
+        );
         dirParams.push(`${dir}/%`, dir);
       }
     }
@@ -578,7 +672,7 @@ export class DependencyRepository implements DependencyQueryStore {
         `SELECT f.path, dom.name AS domain_name
          FROM files f
          LEFT JOIN domains dom ON f.domain_id = dom.id
-         WHERE ${dirClauses.join(" OR ")}`
+         WHERE ${dirClauses.join(" OR ")}`,
       )
       .all(...dirParams);
   }
@@ -606,18 +700,27 @@ export class DependencyRepository implements DependencyQueryStore {
       const placeholders = chunk.map(() => "?").join(",");
       const rows = this.db
         .query<
-          { name: string; kind: string; signature: string; line_start: number; line_end: number; path: string },
+          {
+            name: string;
+            kind: string;
+            signature: string;
+            line_start: number;
+            line_end: number;
+            path: string;
+          },
           string[]
         >(
           `SELECT s.name, s.kind, s.signature, s.line_start, s.line_end, f.path
            FROM symbols s
            JOIN files f ON s.file_id = f.id
-           WHERE f.path IN (${placeholders})`
+           WHERE f.path IN (${placeholders})`,
         )
         .all(...chunk);
       results.push(...rows);
     }
-    return results.sort((a, b) => (a.line_end - a.line_start) - (b.line_end - b.line_start));
+    return results.sort(
+      (a, b) => a.line_end - a.line_start - (b.line_end - b.line_start),
+    );
   }
 
   public findFileSymbolNames(cleanPath: string): string[] {
@@ -626,7 +729,7 @@ export class DependencyRepository implements DependencyQueryStore {
         `SELECT s.name 
          FROM symbols s 
          JOIN files f ON s.file_id = f.id 
-         WHERE f.path = ? OR f.path LIKE ?`
+         WHERE f.path = ? OR f.path LIKE ?`,
       )
       .all(cleanPath, `%${cleanPath}`)
       .map((s) => s.name);
@@ -635,7 +738,7 @@ export class DependencyRepository implements DependencyQueryStore {
   public queryDependenciesForFileInbound(
     cleanPath: string,
     baseName: string,
-    symbolNames: string[]
+    symbolNames: string[],
   ): Array<{ file: string; target: string; stmt: string }> {
     const orConditions: string[] = [];
     const params: string[] = [];
@@ -665,7 +768,7 @@ export class DependencyRepository implements DependencyQueryStore {
          FROM dependencies d
          JOIN files f ON d.source_file_id = f.id
          WHERE (${orConditions.join(" OR ")})
-           AND f.path NOT LIKE ?`
+           AND f.path NOT LIKE ?`,
       )
       .all(...params);
   }

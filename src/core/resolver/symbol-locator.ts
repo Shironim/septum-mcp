@@ -1,15 +1,38 @@
+import {
+  buildSymbolDetails,
+  type SymbolDetailsStore,
+} from "../retrieval/symbol-details.ts";
 import { symbolReference } from "./symbol-reference.ts";
-import type { SymbolReference, SymbolSelectionOptions } from "../../types/index.ts";
+import type {
+  DomainRecord,
+  FileRecord,
+  SymbolRecord,
+  SymbolReference,
+  SymbolSelectionOptions,
+} from "../../types/index.ts";
 import type { SymbolKind } from "../database/repository.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+
+export interface SymbolLocatorRepository extends SymbolDetailsStore {
+  getFileByPath(path: string): FileRecord | null | undefined;
+  getAllDomains(): Array<Pick<DomainRecord, "id" | "name">>;
+  findFuzzySymbolCandidates?(
+    query: string,
+    options?: { domainId?: number; filePath?: string; limit?: number },
+  ): Array<SymbolRecord & { file_path: string }>;
+  getAllSymbolsWithFiles(filter?: {
+    domainId?: number;
+    filePath?: string;
+  }): Array<SymbolRecord & { file_path: string }>;
+}
 
 export interface ParsedSymbolQuery {
   raw: string;
   container?: string; // e.g. "OrderController" or "App\\Http\\Controllers\\OrderController"
-  member?: string;    // e.g. "calculateTotal"
+  member?: string; // e.g. "calculateTotal"
   kind?: SymbolKind;
 }
 
+/** @public Required by tsc --declaration for exported return types. */
 export interface SuggestionMatch {
   name: string;
   kind: string;
@@ -27,7 +50,12 @@ export interface SymbolLocationResult {
   parsed: ParsedSymbolQuery;
   found: boolean;
   status?: "ambiguous" | "stale_reference";
-  candidates?: Array<{ name: string; file_path: string; signature: string; symbol_ref: SymbolReference }>;
+  candidates?: Array<{
+    name: string;
+    file_path: string;
+    signature: string;
+    symbol_ref: SymbolReference;
+  }>;
   symbol_ref?: SymbolReference;
   file_path?: string;
   container_name?: string;
@@ -42,12 +70,13 @@ export interface SymbolLocationResult {
     end_line?: number;
   };
   sibling_methods?: string[];
+  suggested_file_paths?: string[];
   suggestions: SuggestionMatch[];
   message: string;
 }
 
 export class SymbolLocator {
-  constructor(private repo: SeptumRepository) {}
+  constructor(private repo: SymbolLocatorRepository) {}
 
   /**
    * Parse error log strings, method call syntax, or symbol names into container & member.
@@ -63,7 +92,9 @@ export class SymbolLocator {
     const trimmed = rawQuery.trim();
 
     // 1. Error string matching: "Method X::y() does not exist" or "Call to undefined method X::y()"
-    const methodNotExistMatch = trimmed.match(/(?:Method|method)\s+([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)\s*\(\)?/i);
+    const methodNotExistMatch = trimmed.match(
+      /(?:Method|method)\s+([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)\s*\(\)?/i,
+    );
     if (methodNotExistMatch) {
       return {
         raw: trimmed,
@@ -74,7 +105,9 @@ export class SymbolLocator {
     }
 
     // 2. Python / JS error: "'X' object has no attribute 'y'"
-    const pyAttrMatch = trimmed.match(/['"]?([A-Za-z0-9_]+)['"]?\s+object has no attribute\s+['"]?([A-Za-z0-9_]+)['"]?/i);
+    const pyAttrMatch = trimmed.match(
+      /['"]?([A-Za-z0-9_]+)['"]?\s+object has no attribute\s+['"]?([A-Za-z0-9_]+)['"]?/i,
+    );
     if (pyAttrMatch) {
       return {
         raw: trimmed,
@@ -84,7 +117,9 @@ export class SymbolLocator {
     }
 
     // 3. Class::member or Class->member or Class.member
-    const staticCallMatch = trimmed.match(/^([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)(?:\(\))?$/);
+    const staticCallMatch = trimmed.match(
+      /^([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)(?:\(\))?$/,
+    );
     if (staticCallMatch) {
       return {
         raw: trimmed,
@@ -94,7 +129,9 @@ export class SymbolLocator {
       };
     }
 
-    const arrowCallMatch = trimmed.match(/^([A-Za-z0-9_\\\/\.]+)->([A-Za-z0-9_]+)(?:\(\))?$/);
+    const arrowCallMatch = trimmed.match(
+      /^([A-Za-z0-9_\\\/\.]+)->([A-Za-z0-9_]+)(?:\(\))?$/,
+    );
     if (arrowCallMatch) {
       return {
         raw: trimmed,
@@ -104,7 +141,9 @@ export class SymbolLocator {
       };
     }
 
-    const dotCallMatch = trimmed.match(/^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)(?:\(\))?$/);
+    const dotCallMatch = trimmed.match(
+      /^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)(?:\(\))?$/,
+    );
     if (dotCallMatch) {
       return {
         raw: trimmed,
@@ -133,47 +172,124 @@ export class SymbolLocator {
   /**
    * Locate the symbol or diagnostic resolution in the database.
    */
-  public locate(rawQuery: string, domainFilter?: string, options: SymbolSelectionOptions = {}): SymbolLocationResult {
+  public locate(
+    rawQuery: string,
+    domainFilter?: string,
+    options: SymbolSelectionOptions = {},
+  ): SymbolLocationResult {
     const parsed = this.parseQuery(rawQuery);
     const selection = { ...options, domain: domainFilter ?? options.domain };
     const base = { query: parsed.raw, parsed, found: false, suggestions: [] };
     if (selection.reference) {
       const file = this.repo.getFileByPath(selection.reference.file_path);
-      if (!file || file.content_hash !== selection.reference.indexed_content_hash) {
-        return { ...base, status: "stale_reference", message: "Declaration reference is stale; locate the symbol again." };
+      if (
+        !file ||
+        file.content_hash !== selection.reference.indexed_content_hash
+      ) {
+        return {
+          ...base,
+          status: "stale_reference",
+          message: "Declaration reference is stale; locate the symbol again.",
+        };
       }
     }
     const container = parsed.container?.split(/\\|\//).pop();
-    const qualified = parsed.raw === `${parsed.container}.${parsed.member}` ? parsed.raw : `${container}::${parsed.member}`;
-    const query = selection.reference?.name ?? (container ? qualified : parsed.member ?? parsed.raw);
+    const qualified =
+      parsed.raw === `${parsed.container}.${parsed.member}`
+        ? parsed.raw
+        : `${container}::${parsed.member}`;
+    const query =
+      selection.reference?.name ??
+      (container ? qualified : (parsed.member ?? parsed.raw));
     const candidates = this.repo.findSymbolsByName(query, selection);
     if (candidates.length > 1) {
       return {
-        ...base, status: "ambiguous",
-        candidates: candidates.map(c => ({ name: c.name, file_path: c.file_path, signature: c.signature, symbol_ref: c.symbol_ref })),
-        message: "Multiple matching declarations; select a candidate with symbol_ref.",
+        ...base,
+        status: "ambiguous",
+        candidates: candidates.map((c) => ({
+          name: c.name,
+          file_path: c.file_path,
+          signature: c.signature,
+          symbol_ref: c.symbol_ref,
+        })),
+        message:
+          "Multiple matching declarations; select a candidate with symbol_ref.",
       };
     }
     if (candidates.length === 1) {
       const exact = candidates[0]!;
-      const details = this.repo.getSymbolDetails(exact.name, { ...selection, reference: exact.symbol_ref, includeDependencies: false });
+      const details = buildSymbolDetails(this.repo, exact.name, {
+        ...selection,
+        reference: exact.symbol_ref,
+        includeDependencies: false,
+      });
       return {
-        ...base, found: true, file_path: exact.file_path, container_name: exact.symbol_ref.container,
+        ...base,
+        found: true,
+        file_path: exact.file_path,
+        container_name: exact.symbol_ref.container,
         symbol_ref: exact.symbol_ref,
-        exact_symbol: { name: exact.name, kind: exact.kind, signature: exact.signature, visibility: exact.visibility, line_start: exact.line_start, line_end: exact.line_end, start_line: exact.line_start, end_line: exact.line_end },
+        exact_symbol: {
+          name: exact.name,
+          kind: exact.kind,
+          signature: exact.signature,
+          visibility: exact.visibility,
+          line_start: exact.line_start,
+          line_end: exact.line_end,
+          start_line: exact.line_start,
+          end_line: exact.line_end,
+        },
         sibling_methods: details?.sibling_methods,
         message: `Found exact symbol '${exact.name}' in ${exact.file_path}:${exact.line_start}`,
       };
     }
     const target = parsed.member ?? parsed.raw;
-    const owners = container ? this.repo.findSymbolsByName(container, selection)
-      .filter(s => ["class", "interface", "trait", "struct", "enum"].includes(s.kind)) : [];
+    let suggestedFilePaths: string[] | undefined;
+    if (selection.filePath && !selection.reference) {
+      const movedMatches = this.repo.findSymbolsByName(query, {
+        ...selection,
+        filePath: undefined,
+      });
+      if (movedMatches.length > 0) {
+        suggestedFilePaths = [
+          ...new Set(movedMatches.map((m) => m.file_path).filter(Boolean)),
+        ].slice(0, 5);
+      }
+    }
+    const owners = container
+      ? this.repo
+          .findSymbolsByName(container, selection)
+          .filter((s) =>
+            ["class", "interface", "trait", "struct", "enum"].includes(s.kind),
+          )
+      : [];
     const owner = owners.length === 1 ? owners[0] : undefined;
-    const siblings = owner ? this.repo.getSymbolDetails(owner.name, { ...selection, reference: owner.symbol_ref, includeDependencies: false })?.sibling_methods : undefined;
-    const domainId = selection.domain ? this.repo.getAllDomains().find(d => d.name.toLowerCase() === selection.domain!.toLowerCase())?.id : undefined;
-    const searchable = owner ? this.repo.getSymbolsByFileId(owner.file_id)
-      .filter(s => s.kind === "method" && symbolReference({ ...s, file_path: owner.file_path, indexed_content_hash: owner.indexed_content_hash }).container === owner.name)
-      .map(s => ({ ...s, file_path: owner.file_path }))
+    const siblings = owner
+      ? buildSymbolDetails(this.repo, owner.name, {
+          ...selection,
+          reference: owner.symbol_ref,
+          includeDependencies: false,
+        })?.sibling_methods
+      : undefined;
+    const domainId = selection.domain
+      ? this.repo
+          .getAllDomains()
+          .find((d) => d.name.toLowerCase() === selection.domain!.toLowerCase())
+          ?.id
+      : undefined;
+    const searchable = owner
+      ? this.repo
+          .getSymbolsByFileId(owner.file_id)
+          .filter(
+            (s) =>
+              s.kind === "method" &&
+              symbolReference({
+                ...s,
+                file_path: owner.file_path,
+                indexed_content_hash: owner.indexed_content_hash,
+              }).container === owner.name,
+          )
+          .map((s) => ({ ...s, file_path: owner.file_path }))
       : selection.domain && domainId === undefined
         ? []
         : typeof this.repo.findFuzzySymbolCandidates === "function"
@@ -197,31 +313,59 @@ export class SymbolLocator {
     const popcount = (n: number): number => {
       let x = n;
       let count = 0;
-      while (x) { x &= x - 1; count++; }
+      while (x) {
+        x &= x - 1;
+        count++;
+      }
       return count;
     };
     const targetMask = charBitmask(target);
     const rawMask = charBitmask(parsed.raw);
-    const minOverlap = target.length >= 4 && searchable.length > 500 ? Math.min(2, popcount(targetMask)) : 0;
+    const minOverlap =
+      target.length >= 4 && searchable.length > 500
+        ? Math.min(2, popcount(targetMask))
+        : 0;
     const seenNames = new Set<string>();
     const scored: Array<{
-      name: string; kind: (typeof searchable)[number]["kind"]; signature: string;
-      line_start: number; line_end: number; start_line: number; end_line: number;
-      file_path: string; similarity_score: number;
+      name: string;
+      kind: (typeof searchable)[number]["kind"];
+      signature: string;
+      line_start: number;
+      line_end: number;
+      start_line: number;
+      end_line: number;
+      file_path: string;
+      similarity_score: number;
     }> = [];
     for (const s of searchable) {
       if (selection.filePath && s.file_path !== selection.filePath) continue;
       if (minOverlap > 0) {
         const candMask = charBitmask(s.name);
-        if (popcount(targetMask & candMask) < minOverlap && popcount(rawMask & candMask) < minOverlap) continue;
+        if (
+          popcount(targetMask & candMask) < minOverlap &&
+          popcount(rawMask & candMask) < minOverlap
+        )
+          continue;
       }
       const leaf = s.name.split(/::|[.#]/).pop()!;
-      const score = Math.round(Math.max(calculateSimilarity(target, leaf), calculateSimilarity(parsed.raw, s.name)) * 100) / 100;
+      const score =
+        Math.round(
+          Math.max(
+            calculateSimilarity(target, leaf),
+            calculateSimilarity(parsed.raw, s.name),
+          ) * 100,
+        ) / 100;
       if (score < 0.3) continue;
       scored.push({
-        name: owner ? leaf : s.name, kind: s.kind, signature: s.signature,
-        line_start: s.line_start, line_end: s.line_end, start_line: s.line_start, end_line: s.line_end,
-        file_path: s.file_path, similarity_score: score,
+        name: owner ? leaf : s.name,
+        kind: s.kind,
+        signature: s.signature,
+        line_start: s.line_start,
+        line_end: s.line_end,
+        start_line: s.line_start,
+        end_line: s.line_end,
+        file_path: s.file_path,
+        similarity_score: score,
       });
     }
     scored.sort((a, b) => b.similarity_score - a.similarity_score);
@@ -232,9 +376,23 @@ export class SymbolLocator {
       suggestions.push(s);
       if (suggestions.length >= 10) break;
     }
-    return { ...base, file_path: owner?.file_path, container_name: owner?.name, sibling_methods: siblings, suggestions, message: `Symbol '${parsed.raw}' not found.${suggestions.length ? ` Did you mean '${suggestions[0]!.name}'?` : ""}` };
+    const movedHint = suggestedFilePaths?.length
+      ? ` Did you mean file_path: '${suggestedFilePaths[0]}'?`
+      : suggestions.length
+        ? ` Did you mean '${suggestions[0]!.name}'?`
+        : "";
+    return {
+      ...base,
+      file_path: owner?.file_path,
+      container_name: owner?.name,
+      sibling_methods: siblings,
+      ...(suggestedFilePaths?.length
+        ? { suggested_file_paths: suggestedFilePaths }
+        : {}),
+      suggestions,
+      message: `Symbol '${parsed.raw}' not found.${movedHint}`,
+    };
   }
-
 }
 
 /**
@@ -282,13 +440,15 @@ export function calculateSimilarity(source: string, target: string): number {
     const exactTokens = t1.filter((token) => t2.includes(token));
     exactTokenMatchCount = exactTokens.length;
     const sharedTokens = t1.filter((token) =>
-      t2.some((t) => t.includes(token) || token.includes(t))
+      t2.some((t) => t.includes(token) || token.includes(t)),
     );
     sharedTokenCount = sharedTokens.length;
     const allUniqueTokens = new Set([...t1, ...t2]);
     const jaccard = sharedTokens.length / (allUniqueTokens.size || 1);
     const exactCoverage = exactTokens.length / t1.length;
-    tokenBonus = jaccard * 0.35 + (exactTokens.length > 0 ? 0.25 + exactCoverage * 0.2 : 0);
+    tokenBonus =
+      jaccard * 0.35 +
+      (exactTokens.length > 0 ? 0.25 + exactCoverage * 0.2 : 0);
   }
 
   // Damerau-Levenshtein Matrix
@@ -316,7 +476,7 @@ export function calculateSimilarity(source: string, target: string): number {
       let minCost = Math.min(
         (prevRow[j] ?? 0) + 1, // deletion
         (currRow[j - 1] ?? 0) + 1, // insertion
-        (prevRow[j - 1] ?? 0) + cost // substitution
+        (prevRow[j - 1] ?? 0) + cost, // substitution
       );
 
       // Transposition check (Damerau)
@@ -339,13 +499,24 @@ export function calculateSimilarity(source: string, target: string): number {
   let rawSimilarity = 1.0 - distance / maxLen;
 
   // Dampen accidental subsequence matches for short unrelated words against multi-token queries
-  if (t1.length > 1 && t2.length > 0 && sharedTokenCount === 0 && !s2.includes(s1) && !s1.includes(s2) && Math.min(len1, len2) / maxLen < 0.65) {
+  if (
+    t1.length > 1 &&
+    t2.length > 0 &&
+    sharedTokenCount === 0 &&
+    !s2.includes(s1) &&
+    !s1.includes(s2) &&
+    Math.min(len1, len2) / maxLen < 0.65
+  ) {
     rawSimilarity *= 0.55;
   }
 
   // Boost exact word-boundary token matches (e.g. "Store" -> "SymbolDetailsStore") above edit-distance noise ("Scope", "close")
-  const totalScore = exactTokenMatchCount > 0
-    ? Math.max(rawSimilarity + prefixBonus + substringBonus + tokenBonus, 0.72 + (exactTokenMatchCount / t2.length) * 0.2)
-    : rawSimilarity + prefixBonus + substringBonus + tokenBonus;
+  const totalScore =
+    exactTokenMatchCount > 0
+      ? Math.max(
+          rawSimilarity + prefixBonus + substringBonus + tokenBonus,
+          0.72 + (exactTokenMatchCount / t2.length) * 0.2,
+        )
+      : rawSimilarity + prefixBonus + substringBonus + tokenBonus;
   return Math.min(1.0, Math.max(0.0, totalScore));
 }

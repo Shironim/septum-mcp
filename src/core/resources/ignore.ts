@@ -101,12 +101,15 @@ export function isIgnoredDirectory(dirName: string): boolean {
   return DEFAULT_IGNORED_DIRECTORIES.has(dirName) || dirName.startsWith(".");
 }
 
-export function shouldIgnoreSourcePath(filePath: string, ignorePatterns: string[] = []): boolean {
+export function shouldIgnoreSourcePath(
+  filePath: string,
+  ignorePatterns: string[] = [],
+): boolean {
   const normPath = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const segments = normPath.split("/");
 
   // Fast check: if any segment is a standard ignored directory or hidden directory/file
-  if (segments.some(segment => isIgnoredDirectory(segment))) {
+  if (segments.some((segment) => isIgnoredDirectory(segment))) {
     return true;
   }
 
@@ -130,7 +133,10 @@ export function shouldIgnoreSourcePath(filePath: string, ignorePatterns: string[
       return true;
     }
 
-    if (normPattern.startsWith("*.") && normPath.endsWith(normPattern.slice(1))) {
+    if (
+      normPattern.startsWith("*.") &&
+      normPath.endsWith(normPattern.slice(1))
+    ) {
       return true;
     }
 
@@ -140,4 +146,3 @@ export function shouldIgnoreSourcePath(filePath: string, ignorePatterns: string[
   }
   return false;
 }
-

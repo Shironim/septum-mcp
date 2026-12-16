@@ -1,10 +1,18 @@
 import { builtinModules } from "node:module";
 import * as path from "node:path";
 import type { ImportResolution } from "../../../types/index.ts";
-import { probeSourcePath, readSourceDirectory } from "../../resources/source-files.ts";
-import { fileResult, filesAt, parseJsonManifest, type ResolutionIO } from "./shared.ts";
+import {
+  probeSourcePath,
+  readSourceDirectory,
+} from "../../resources/source-files.ts";
+import {
+  fileResult,
+  filesAt,
+  parseJsonManifest,
+  type ResolutionIO,
+} from "./shared.ts";
 
-export const STATIC_ASSET_EXTENSIONS: ReadonlySet<string> = new Set([
+const STATIC_ASSET_EXTENSIONS: ReadonlySet<string> = new Set([
   ".css",
   ".scss",
   ".sass",
@@ -39,16 +47,62 @@ export const STATIC_ASSET_EXTENSIONS: ReadonlySet<string> = new Set([
   ".frag",
 ]);
 
-export function isStaticAssetTarget(target: string): boolean {
+function isStaticAssetTarget(target: string): boolean {
   const clean = target.trim().replace(/[?#].*$/, "");
   if (!clean) return false;
   const ext = path.extname(clean).toLowerCase();
   return STATIC_ASSET_EXTENSIONS.has(ext);
 }
 
-const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".d.ts", ".json"];
+const TS_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+  ".svelte",
+  ".astro",
+  ".d.ts",
+  ".json",
+];
+const NUXT_CONFIG_FILES = [
+  "nuxt.config.ts",
+  "nuxt.config.js",
+  "nuxt.config.mts",
+  "nuxt.config.mjs",
+] as const;
 
-export const NUXT_NITRO_RUNTIME_PACKAGES: ReadonlySet<string> = new Set([
+function readNuxtSrcDir(
+  io: ResolutionIO,
+  nuxtConfigPath: string | undefined,
+  nearestPkgDir: string,
+): string | undefined {
+  if (!nuxtConfigPath) return undefined;
+  const cacheKey = `nuxt_srcdir:${nuxtConfigPath}`;
+  if (io.cache?.has(cacheKey)) {
+    return (io.cache.get(cacheKey) as string | null) ?? undefined;
+  }
+  let resolved: string | undefined;
+  const raw = io.read(nuxtConfigPath);
+  if (raw) {
+    const stripped = raw.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, " ");
+    const match = /\bsrcDir\s*:\s*(['"])([^'"\r\n]+)\1/.exec(stripped);
+    if (match?.[2]) {
+      const candidate = path.resolve(nearestPkgDir, match[2].trim());
+      if (candidate === io.root || candidate.startsWith(io.root + path.sep)) {
+        resolved = candidate;
+      }
+    }
+  }
+  io.cache?.set(cacheKey, resolved ?? null);
+  return resolved;
+}
+
+const NUXT_NITRO_RUNTIME_PACKAGES: ReadonlySet<string> = new Set([
   "h3",
   "ofetch",
   "ufo",
@@ -108,7 +162,11 @@ export function resolveTypeScript(
   }
 
   if (target.startsWith(".") || path.isAbsolute(target)) {
-    return fileResult(io, filesAt(io, path.resolve(path.dirname(source), target), TS_EXTENSIONS), "relative_path");
+    return fileResult(
+      io,
+      filesAt(io, path.resolve(path.dirname(source), target), TS_EXTENSIONS),
+      "relative_path",
+    );
   }
 
   if (
@@ -124,8 +182,15 @@ export function resolveTypeScript(
   let nearestPkgDir = io.root;
   let foundTsConfig = false;
   let foundPkg = false;
-  for (let dir = path.dirname(source); dir === io.root || dir.startsWith(io.root + path.sep); dir = path.dirname(dir)) {
-    if (!foundTsConfig && probe(path.join(dir, "tsconfig.json")) !== "missing") {
+  for (
+    let dir = path.dirname(source);
+    dir === io.root || dir.startsWith(io.root + path.sep);
+    dir = path.dirname(dir)
+  ) {
+    if (
+      !foundTsConfig &&
+      probe(path.join(dir, "tsconfig.json")) !== "missing"
+    ) {
       nearestTsConfig = path.join(dir, "tsconfig.json");
       foundTsConfig = true;
     }
@@ -138,22 +203,35 @@ export function resolveTypeScript(
   }
 
   let extendsMissing = false;
-  const loadTsConfig = (configPath: string, visited = new Set<string>()): any => {
+  const loadTsConfig = (
+    configPath: string,
+    visited = new Set<string>(),
+  ): any => {
     if (visited.has(configPath)) throw new Error("circular_tsconfig_extends");
     visited.add(configPath);
     const cfg = parseJsonManifest(io, configPath);
     let options: any = {};
-    const extendsList = cfg.extends === undefined ? [] : Array.isArray(cfg.extends) ? cfg.extends : [cfg.extends];
+    const extendsList =
+      cfg.extends === undefined
+        ? []
+        : Array.isArray(cfg.extends)
+          ? cfg.extends
+          : [cfg.extends];
     for (const extRef of extendsList) {
-      if (typeof extRef !== "string") throw new Error("malformed_tsconfig_extends");
-      const base = extRef.startsWith(".") || path.isAbsolute(extRef)
-        ? path.resolve(path.dirname(configPath), extRef)
-        : path.resolve(io.root, "node_modules", extRef);
+      if (typeof extRef !== "string")
+        throw new Error("malformed_tsconfig_extends");
+      const base =
+        extRef.startsWith(".") || path.isAbsolute(extRef)
+          ? path.resolve(path.dirname(configPath), extRef)
+          : path.resolve(io.root, "node_modules", extRef);
       io.check(base);
       let parentPath = base.endsWith(".json") ? base : base + ".json";
       if (probe(parentPath) === "missing" && probe(base) === "directory") {
         const pkg = parseJsonManifest(io, path.join(base, "package.json"));
-        parentPath = path.resolve(base, typeof pkg.tsconfig === "string" ? pkg.tsconfig : "tsconfig.json");
+        parentPath = path.resolve(
+          base,
+          typeof pkg.tsconfig === "string" ? pkg.tsconfig : "tsconfig.json",
+        );
       }
       io.check(parentPath);
       if (probe(parentPath) === "missing") {
@@ -163,28 +241,51 @@ export function resolveTypeScript(
       options = { ...options, ...loadTsConfig(parentPath, visited) };
     }
     const own = cfg.compilerOptions ?? {};
-    if (typeof own !== "object" || Array.isArray(own)) throw new Error("malformed_tsconfig_options");
+    if (typeof own !== "object" || Array.isArray(own))
+      throw new Error("malformed_tsconfig_options");
     options = { ...options, ...own };
     if (Object.hasOwn(own, "baseUrl")) {
-      if (typeof own.baseUrl !== "string") throw new Error("malformed_tsconfig_baseurl");
+      if (typeof own.baseUrl !== "string")
+        throw new Error("malformed_tsconfig_baseurl");
       options.baseUrl = path.resolve(path.dirname(configPath), own.baseUrl);
     }
-    if (Object.hasOwn(own, "paths")) options.pathsBase = path.dirname(configPath);
+    if (Object.hasOwn(own, "paths"))
+      options.pathsBase = path.dirname(configPath);
     if (!Object.hasOwn(own, "paths") && Array.isArray(cfg.references)) {
-      const mergedRefPaths: Record<string, string[]> = { ...(options.paths ?? {}) };
+      const mergedRefPaths: Record<string, string[]> = {
+        ...(options.paths ?? {}),
+      };
       let hasRefPaths = false;
       for (const refEntry of cfg.references) {
-        if (!refEntry || typeof refEntry !== "object" || typeof refEntry.path !== "string") continue;
+        if (
+          !refEntry ||
+          typeof refEntry !== "object" ||
+          typeof refEntry.path !== "string"
+        )
+          continue;
         const refBase = path.resolve(path.dirname(configPath), refEntry.path);
         const refPath = refBase.endsWith(".json") ? refBase : `${refBase}.json`;
         io.check(refPath);
         if (probe(refPath) !== "file") continue;
         const refOpts = loadTsConfig(refPath, visited);
-        if (refOpts.paths && typeof refOpts.paths === "object" && !Array.isArray(refOpts.paths)) {
-          const refRoot = refOpts.baseUrl ?? refOpts.pathsBase ?? path.dirname(refPath);
-          for (const [aliasKey, aliasVals] of Object.entries(refOpts.paths as Record<string, unknown>)) {
-            if (!Object.hasOwn(mergedRefPaths, aliasKey) && Array.isArray(aliasVals) && aliasVals.every((v) => typeof v === "string")) {
-              mergedRefPaths[aliasKey] = (aliasVals as string[]).map((v) => path.resolve(refRoot, v));
+        if (
+          refOpts.paths &&
+          typeof refOpts.paths === "object" &&
+          !Array.isArray(refOpts.paths)
+        ) {
+          const refRoot =
+            refOpts.baseUrl ?? refOpts.pathsBase ?? path.dirname(refPath);
+          for (const [aliasKey, aliasVals] of Object.entries(
+            refOpts.paths as Record<string, unknown>,
+          )) {
+            if (
+              !Object.hasOwn(mergedRefPaths, aliasKey) &&
+              Array.isArray(aliasVals) &&
+              aliasVals.every((v) => typeof v === "string")
+            ) {
+              mergedRefPaths[aliasKey] = (aliasVals as string[]).map((v) =>
+                path.resolve(refRoot, v),
+              );
               hasRefPaths = true;
             }
           }
@@ -200,7 +301,8 @@ export function resolveTypeScript(
 
   const options = loadTsConfig(nearestTsConfig);
   const aliases = options.paths ?? {};
-  if (typeof aliases !== "object" || Array.isArray(aliases)) return io.finish("unsupported", "malformed_ts_paths");
+  if (typeof aliases !== "object" || Array.isArray(aliases))
+    return io.finish("unsupported", "malformed_ts_paths");
 
   const matching = Object.keys(aliases)
     .filter((key) => {
@@ -208,9 +310,9 @@ export function resolveTypeScript(
       return star < 0
         ? target === key
         : key.indexOf("*", star + 1) < 0 &&
-          target.startsWith(key.slice(0, star)) &&
-          target.endsWith(key.slice(star + 1)) &&
-          target.length >= key.length - 1;
+            target.startsWith(key.slice(0, star)) &&
+            target.endsWith(key.slice(star + 1)) &&
+            target.length >= key.length - 1;
     })
     .sort(
       (a, b) =>
@@ -226,8 +328,14 @@ export function resolveTypeScript(
     }
     for (const value of values as string[]) {
       const star = key.indexOf("*");
-      const matched = star < 0 ? "" : target.slice(star, target.length - (key.length - star - 1));
-      const candidate = path.resolve(options.baseUrl ?? options.pathsBase ?? io.root, value.replace("*", matched));
+      const matched =
+        star < 0
+          ? ""
+          : target.slice(star, target.length - (key.length - star - 1));
+      const candidate = path.resolve(
+        options.baseUrl ?? options.pathsBase ?? io.root,
+        value.replace("*", matched),
+      );
       const normCandidate = candidate.replace(/\\/g, "/");
       if (/(?:^|\/)\.nuxt(?:\/|$)/.test(normCandidate)) {
         return io.finish("external", "nuxt_virtual_module");
@@ -235,9 +343,11 @@ export function resolveTypeScript(
       const files = filesAt(io, candidate, TS_EXTENSIONS);
       if (/(?:^|\/)node_modules(?:\/|$)/.test(normCandidate)) {
         const hasNuxtMarker =
-          probe(path.resolve(path.dirname(nearestTsConfig), ".nuxt")) !== "missing" ||
-          probe(path.resolve(nearestPkgDir, "nuxt.config.ts")) !== "missing" ||
-          probe(path.resolve(nearestPkgDir, "nuxt.config.js")) !== "missing";
+          probe(path.resolve(path.dirname(nearestTsConfig), ".nuxt")) !==
+            "missing" ||
+          NUXT_CONFIG_FILES.some(
+            (name) => probe(path.resolve(nearestPkgDir, name)) !== "missing",
+          );
         if (files.length !== 1 || hasNuxtMarker) {
           return io.finish("external", "tsconfig_paths_external");
         }
@@ -247,62 +357,107 @@ export function resolveTypeScript(
   }
 
   if (options.baseUrl && !matching.length) {
-    const baseFiles = filesAt(io, path.resolve(options.baseUrl, target), TS_EXTENSIONS);
+    const baseFiles = filesAt(
+      io,
+      path.resolve(options.baseUrl, target),
+      TS_EXTENSIONS,
+    );
     if (baseFiles.length) return fileResult(io, baseFiles, "tsconfig_baseurl");
   }
 
   if (!options.baseUrl && !matching.length) {
-    const local = target.startsWith("@/") ? target.replace(/^@\//, "src/") : target;
+    const local = target.startsWith("@/")
+      ? target.replace(/^@\//, "src/")
+      : target;
     const localFiles = filesAt(io, path.resolve(io.root, local), TS_EXTENSIONS);
     if (localFiles.length) return fileResult(io, localFiles, "workspace_path");
   }
 
   const pkg = parseJsonManifest(io, path.join(io.root, "package.json"));
-  const localPkg = nearestPkgDir !== io.root ? parseJsonManifest(io, path.join(nearestPkgDir, "package.json")) : {};
+  const localPkg =
+    nearestPkgDir !== io.root
+      ? parseJsonManifest(io, path.join(nearestPkgDir, "package.json"))
+      : {};
+  const nuxtConfigPath = NUXT_CONFIG_FILES.map((name) =>
+    path.resolve(nearestPkgDir, name),
+  ).find((candidate) => probe(candidate) !== "missing");
   const isNuxtProject =
-    Boolean(localPkg.dependencies?.nuxt || localPkg.devDependencies?.nuxt || pkg.dependencies?.nuxt || pkg.devDependencies?.nuxt) ||
+    Boolean(
+      localPkg.dependencies?.nuxt ||
+      localPkg.devDependencies?.nuxt ||
+      pkg.dependencies?.nuxt ||
+      pkg.devDependencies?.nuxt,
+    ) ||
     probe(path.resolve(path.dirname(nearestTsConfig), ".nuxt")) !== "missing" ||
-    probe(path.resolve(nearestPkgDir, "nuxt.config.ts")) !== "missing" ||
-    probe(path.resolve(nearestPkgDir, "nuxt.config.js")) !== "missing";
+    Boolean(nuxtConfigPath);
   const isNitroProject =
     Boolean(
       localPkg.dependencies?.nitropack ||
-        localPkg.devDependencies?.nitropack ||
-        localPkg.dependencies?.nitro ||
-        localPkg.devDependencies?.nitro ||
-        pkg.dependencies?.nitropack ||
-        pkg.devDependencies?.nitropack ||
-        pkg.dependencies?.nitro ||
-        pkg.devDependencies?.nitro,
+      localPkg.devDependencies?.nitropack ||
+      localPkg.dependencies?.nitro ||
+      localPkg.devDependencies?.nitro ||
+      pkg.dependencies?.nitropack ||
+      pkg.devDependencies?.nitropack ||
+      pkg.dependencies?.nitro ||
+      pkg.devDependencies?.nitro,
     ) ||
     probe(path.resolve(nearestPkgDir, "nitro.config.ts")) !== "missing" ||
     probe(path.resolve(nearestPkgDir, "nitro.config.js")) !== "missing";
 
   if (isNuxtProject) {
     if (target.startsWith("#shared/")) {
-      const sharedFiles = filesAt(io, path.resolve(nearestPkgDir, "shared", target.slice("#shared/".length)), TS_EXTENSIONS);
-      if (sharedFiles.length) return fileResult(io, sharedFiles, "nuxt_shared_alias");
+      const sharedFiles = filesAt(
+        io,
+        path.resolve(nearestPkgDir, "shared", target.slice("#shared/".length)),
+        TS_EXTENSIONS,
+      );
+      if (sharedFiles.length)
+        return fileResult(io, sharedFiles, "nuxt_shared_alias");
     }
-    if (/^#(?:imports|app|components|build|internal|head|shared|nitro(?:-internal-[a-z0-9-]+)?|content|ui|color-mode|icon|vue-router)(?:\/|$)/.test(target)) {
+    if (
+      /^#(?:imports|app|components|build|internal|head|shared|nitro(?:-internal-[a-z0-9-]+)?|content|ui|color-mode|icon|vue-router)(?:\/|$)/.test(
+        target,
+      )
+    ) {
       return io.finish("external", "nuxt_virtual_module");
     }
     if (target.startsWith("~/") || target.startsWith("@/")) {
       const subpath = target.slice(2);
-      for (const baseDir of [path.resolve(nearestPkgDir, "app"), nearestPkgDir]) {
-        const nuxtAliasFiles = filesAt(io, path.resolve(baseDir, subpath), TS_EXTENSIONS);
-        if (nuxtAliasFiles.length) return fileResult(io, nuxtAliasFiles, "nuxt_alias_fallback");
+      const customSrcDir = readNuxtSrcDir(io, nuxtConfigPath, nearestPkgDir);
+      const baseDirs = [
+        ...(customSrcDir ? [customSrcDir] : []),
+        path.resolve(nearestPkgDir, "app"),
+        path.resolve(nearestPkgDir, "src"),
+        nearestPkgDir,
+      ];
+      for (const baseDir of [...new Set(baseDirs)]) {
+        const nuxtAliasFiles = filesAt(
+          io,
+          path.resolve(baseDir, subpath),
+          TS_EXTENSIONS,
+        );
+        if (nuxtAliasFiles.length)
+          return fileResult(io, nuxtAliasFiles, "nuxt_alias_fallback");
       }
     }
     if (target.startsWith("~~/") || target.startsWith("@@/")) {
-      const nuxtRootFiles = filesAt(io, path.resolve(nearestPkgDir, target.slice(3)), TS_EXTENSIONS);
-      if (nuxtRootFiles.length) return fileResult(io, nuxtRootFiles, "nuxt_root_alias_fallback");
+      const nuxtRootFiles = filesAt(
+        io,
+        path.resolve(nearestPkgDir, target.slice(3)),
+        TS_EXTENSIONS,
+      );
+      if (nuxtRootFiles.length)
+        return fileResult(io, nuxtRootFiles, "nuxt_root_alias_fallback");
     }
   }
-  const workspacePatterns = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? [];
+  const workspacePatterns = Array.isArray(pkg.workspaces)
+    ? pkg.workspaces
+    : (pkg.workspaces?.packages ?? []);
   const roots = [...packageRoots];
 
   for (const pattern of workspacePatterns) {
-    if (typeof pattern !== "string") return io.finish("unsupported", "malformed_workspace_pattern");
+    if (typeof pattern !== "string")
+      return io.finish("unsupported", "malformed_workspace_pattern");
     if (pattern.endsWith("/*")) {
       const parent = path.resolve(io.root, pattern.slice(0, -2));
       io.check(parent);
@@ -312,7 +467,9 @@ export function resolveTypeScript(
         if (!subdirs) {
           subdirs = readSourceDirectory(parent)
             .filter((entry) => entry.isDirectory())
-            .map((entry) => path.relative(io.root, path.join(parent, entry.name)));
+            .map((entry) =>
+              path.relative(io.root, path.join(parent, entry.name)),
+            );
           io.cache?.set(dirCacheKey, subdirs);
         }
         roots.push(...subdirs);
@@ -326,50 +483,89 @@ export function resolveTypeScript(
 
   const workspaceFiles: string[] = [];
   for (const directory of [...new Set(roots)]) {
-    const workspace = parseJsonManifest(io, path.resolve(io.root, directory, "package.json"));
-    if (typeof workspace.name !== "string" || !(target === workspace.name || target.startsWith(workspace.name + "/"))) {
+    const workspace = parseJsonManifest(
+      io,
+      path.resolve(io.root, directory, "package.json"),
+    );
+    if (
+      typeof workspace.name !== "string" ||
+      !(target === workspace.name || target.startsWith(workspace.name + "/"))
+    ) {
       continue;
     }
     const subpath = target.slice(workspace.name.length).replace(/^\//, "");
     let resolvedEntry: string | undefined;
 
     if (!subpath) {
-      const exported = typeof workspace.exports === "string" ? workspace.exports : workspace.exports?.["."];
+      const exported =
+        typeof workspace.exports === "string"
+          ? workspace.exports
+          : workspace.exports?.["."];
       if (typeof exported === "string") {
         resolvedEntry = exported;
       } else if (exported && typeof exported === "object") {
-        resolvedEntry = exported.import || exported.default || exported.require || exported.types;
-        if (typeof resolvedEntry !== "string") return io.finish("unsupported", "conditional_package_exports");
+        resolvedEntry =
+          exported.import ||
+          exported.default ||
+          exported.require ||
+          exported.types;
+        if (typeof resolvedEntry !== "string")
+          return io.finish("unsupported", "conditional_package_exports");
       }
     } else if (workspace.exports && typeof workspace.exports === "object") {
-      const subExport = workspace.exports["./" + subpath] ?? workspace.exports["./" + subpath + ".js"];
+      const subExport =
+        workspace.exports["./" + subpath] ??
+        workspace.exports["./" + subpath + ".js"];
       if (typeof subExport === "string") {
         resolvedEntry = subExport;
       } else if (subExport && typeof subExport === "object") {
-        resolvedEntry = subExport.import || subExport.default || subExport.require || subExport.types;
+        resolvedEntry =
+          subExport.import ||
+          subExport.default ||
+          subExport.require ||
+          subExport.types;
       }
     }
 
-    const entry = resolvedEntry || subpath || workspace.module || workspace.main || "index";
-    if (typeof entry !== "string") return io.finish("unsupported", "package_entry_not_literal");
-    workspaceFiles.push(...filesAt(io, path.resolve(io.root, directory, entry), TS_EXTENSIONS));
+    const entry =
+      resolvedEntry || subpath || workspace.module || workspace.main || "index";
+    if (typeof entry !== "string")
+      return io.finish("unsupported", "package_entry_not_literal");
+    workspaceFiles.push(
+      ...filesAt(io, path.resolve(io.root, directory, entry), TS_EXTENSIONS),
+    );
   }
 
-  if (workspaceFiles.length) return fileResult(io, workspaceFiles, "workspace_package");
+  if (workspaceFiles.length)
+    return fileResult(io, workspaceFiles, "workspace_package");
 
-  const name = target.startsWith("@") ? target.split("/").slice(0, 2).join("/") : target.split("/")[0]!;
+  const name = target.startsWith("@")
+    ? target.split("/").slice(0, 2).join("/")
+    : target.split("/")[0]!;
   const depMaps = [
-    localPkg.dependencies, localPkg.devDependencies, localPkg.peerDependencies, localPkg.optionalDependencies,
-    pkg.dependencies, pkg.devDependencies, pkg.peerDependencies, pkg.optionalDependencies,
+    localPkg.dependencies,
+    localPkg.devDependencies,
+    localPkg.peerDependencies,
+    localPkg.optionalDependencies,
+    pkg.dependencies,
+    pkg.devDependencies,
+    pkg.peerDependencies,
+    pkg.optionalDependencies,
   ];
   if (depMaps.some((deps) => deps && Object.hasOwn(deps, name))) {
     return io.finish("external", "package_manifest_dependency");
   }
-  if ((isNuxtProject || isNitroProject) && NUXT_NITRO_RUNTIME_PACKAGES.has(name)) {
+  if (
+    (isNuxtProject || isNitroProject) &&
+    NUXT_NITRO_RUNTIME_PACKAGES.has(name)
+  ) {
     return io.finish("external", "nuxt_nitro_runtime_dependency");
   }
   if (extendsMissing) {
-    return io.finish("unsupported", "manifest_or_source_error: tsconfig_extends_not_found");
+    return io.finish(
+      "unsupported",
+      "manifest_or_source_error: tsconfig_extends_not_found",
+    );
   }
   return io.finish("unresolved", "package_not_declared");
 }

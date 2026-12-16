@@ -2,7 +2,7 @@ import { blankCommentsAndStrings } from "../../boundary-tracker.ts";
 import { readOptionalSourceFile } from "../../../resources/source-files.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { warnIfUnexpectedParserError } from "../../extractors/manifest-helpers.ts";
+import { warnIfUnexpectedParserError } from "../../extractors/base.ts";
 import type {
   SchemaFieldSummary,
   SchemaMetadata,
@@ -15,18 +15,25 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
 
   public canHandle(projectRoot: string): boolean {
     const migrationsDir = path.join(projectRoot, "database", "migrations");
-    return fs.existsSync(migrationsDir) || fs.existsSync(path.join(projectRoot, "artisan"));
+    return (
+      fs.existsSync(migrationsDir) ||
+      fs.existsSync(path.join(projectRoot, "artisan"))
+    );
   }
 
   public resolveEntitySchema(
     projectRoot: string,
     entitySymbol: string,
-    entityFilePath?: string
+    entityFilePath?: string,
   ): SchemaMetadata | null {
     const migrationsDir = path.join(projectRoot, "database", "migrations");
     if (!fs.existsSync(migrationsDir)) return null;
 
-    const tableName = this.resolveTableName(projectRoot, entitySymbol, entityFilePath);
+    const tableName = this.resolveTableName(
+      projectRoot,
+      entitySymbol,
+      entityFilePath,
+    );
     if (!tableName) return null;
 
     const migrationFiles = this.findMigrationFiles(migrationsDir);
@@ -40,8 +47,10 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       try {
         const content = readOptionalSourceFile(fullPath, "utf-8");
         const before = JSON.stringify([...fieldsMap]);
-        if (!this.extractColumnsFromMigration(content, tableName, fieldsMap)) return null;
-        if (JSON.stringify([...fieldsMap]) !== before) primarySourceFile = migFile;
+        if (!this.extractColumnsFromMigration(content, tableName, fieldsMap))
+          return null;
+        if (JSON.stringify([...fieldsMap]) !== before)
+          primarySourceFile = migFile;
       } catch {
         // An unreadable migration can change the summary; do not certify older fields.
         return null;
@@ -50,7 +59,10 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
 
     if (fieldsMap.size === 0 || !primarySourceFile) return null;
 
-    const relSourceFile = path.relative(projectRoot, path.join(migrationsDir, primarySourceFile));
+    const relSourceFile = path.relative(
+      projectRoot,
+      path.join(migrationsDir, primarySourceFile),
+    );
 
     return {
       entityName: entitySymbol,
@@ -64,7 +76,7 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
   private resolveTableName(
     projectRoot: string,
     entitySymbol: string,
-    entityFilePath?: string
+    entityFilePath?: string,
   ): string {
     // 1. Check if model file defines explicit protected $table = '...';
     if (entityFilePath) {
@@ -75,12 +87,25 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
         try {
           const content = readOptionalSourceFile(fullEntityPath, "utf-8");
           const mask = blankCommentsAndStrings(content);
-          for (const tableMatch of content.matchAll(/protected\s+\$table\s*=\s*['"]([^'"]+)['"]/g)) {
-            if (/protected\s+\$table\s*=/.test(mask.slice(tableMatch.index, tableMatch.index + tableMatch[0].length))) return tableMatch[1]!;
+          for (const tableMatch of content.matchAll(
+            /protected\s+\$table\s*=\s*['"]([^'"]+)['"]/g,
+          )) {
+            if (
+              /protected\s+\$table\s*=/.test(
+                mask.slice(
+                  tableMatch.index,
+                  tableMatch.index + tableMatch[0].length,
+                ),
+              )
+            )
+              return tableMatch[1]!;
           }
           if (/protected\s+\$table\s*=/.test(mask)) return "";
         } catch (err: unknown) {
-          warnIfUnexpectedParserError(`Failed to read entity file ${fullEntityPath}`, err);
+          warnIfUnexpectedParserError(
+            `Failed to read entity file ${fullEntityPath}`,
+            err,
+          );
         }
       }
     }
@@ -107,13 +132,16 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
   }
 
   private findMigrationFiles(migrationsDir: string): string[] {
-    return fs.readdirSync(migrationsDir).filter(file => file.endsWith(".php")).sort();
+    return fs
+      .readdirSync(migrationsDir)
+      .filter((file) => file.endsWith(".php"))
+      .sort();
   }
 
   private extractColumnsFromMigration(
     content: string,
     tableName: string,
-    fieldsMap: Map<string, SchemaFieldSummary>
+    fieldsMap: Map<string, SchemaFieldSummary>,
   ): boolean {
     const mask = blankCommentsAndStrings(content, { hashComments: true });
     const blockEnd = (start: number) => {
@@ -137,8 +165,11 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       const literal = /^\s*['"]([^'"]+)['"]/.exec(content.slice(argsStart));
       if (!literal) return false; // Dynamic table names cannot yield a reliable static summary.
       if (operation[1] === "rename") {
-        const names = /^\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/.exec(content.slice(argsStart));
-        if (!names || names[1] === tableName || names[2] === tableName) return false;
+        const names = /^\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/.exec(
+          content.slice(argsStart),
+        );
+        if (!names || names[1] === tableName || names[2] === tableName)
+          return false;
       }
       if (literal[1] !== tableName) continue;
       const kind = operation[1];
@@ -154,16 +185,27 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       const body = content.slice(open + 1, close);
       // Copy executable statements only; quoted/comment decoys cannot provide a table call.
       for (const statement of bodyMask.matchAll(/\$table->[^;]+;/g)) {
-        bodies.push(body.slice(statement.index!, statement.index! + statement[0].length));
+        bodies.push(
+          body.slice(statement.index!, statement.index! + statement[0].length),
+        );
       }
       operations.lastIndex = close + 1;
     }
     for (const rawLine of bodies) {
       const line = rawLine.trim();
-      if (line === "__reset__") { fieldsMap.clear(); continue; }
+      if (line === "__reset__") {
+        fieldsMap.clear();
+        continue;
+      }
       const drop = /\$table->dropColumn\s*\(\s*['"]([^'"]+)['"]/.exec(line);
-      if (drop) { fieldsMap.delete(drop[1]!); continue; }
-      const rename = /\$table->renameColumn\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/.exec(line);
+      if (drop) {
+        fieldsMap.delete(drop[1]!);
+        continue;
+      }
+      const rename =
+        /\$table->renameColumn\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/.exec(
+          line,
+        );
       if (rename) {
         const field = fieldsMap.get(rename[1]!);
         fieldsMap.delete(rename[1]!);
@@ -180,19 +222,33 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       }
 
       // Special shorthand: $table->id('custom_id');
-      const customIdMatch = /\$table->id\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(line);
+      const customIdMatch = /\$table->id\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(
+        line,
+      );
       if (customIdMatch && customIdMatch[1] !== undefined) {
-        fieldsMap.set(customIdMatch[1], { name: customIdMatch[1], type: "id", isPrimary: true });
+        fieldsMap.set(customIdMatch[1], {
+          name: customIdMatch[1],
+          type: "id",
+          isPrimary: true,
+        });
         continue;
       }
 
       // Special shorthand: $table->timestamps();
       if (/\$table->timestamps\s*\(/.test(line)) {
         if (!fieldsMap.has("created_at")) {
-          fieldsMap.set("created_at", { name: "created_at", type: "timestamp", nullable: true });
+          fieldsMap.set("created_at", {
+            name: "created_at",
+            type: "timestamp",
+            nullable: true,
+          });
         }
         if (!fieldsMap.has("updated_at")) {
-          fieldsMap.set("updated_at", { name: "updated_at", type: "timestamp", nullable: true });
+          fieldsMap.set("updated_at", {
+            name: "updated_at",
+            type: "timestamp",
+            nullable: true,
+          });
         }
         continue;
       }
@@ -200,7 +256,11 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       // Special shorthand: $table->softDeletes();
       if (/\$table->softDeletes\s*\(/.test(line)) {
         if (!fieldsMap.has("deleted_at")) {
-          fieldsMap.set("deleted_at", { name: "deleted_at", type: "timestamp", nullable: true });
+          fieldsMap.set("deleted_at", {
+            name: "deleted_at",
+            type: "timestamp",
+            nullable: true,
+          });
         }
         continue;
       }
@@ -208,25 +268,43 @@ export class LaravelMigrationSchemaProvider implements StackSchemaProvider {
       // Special shorthand: $table->rememberToken();
       if (/\$table->rememberToken\s*\(/.test(line)) {
         if (!fieldsMap.has("remember_token")) {
-          fieldsMap.set("remember_token", { name: "remember_token", type: "string", nullable: true });
+          fieldsMap.set("remember_token", {
+            name: "remember_token",
+            type: "string",
+            nullable: true,
+          });
         }
         continue;
       }
 
       // Standard column definitions: $table->type('column_name', ...)
-      const colMatch = /\$table->([a-zA-Z0-9_]+)\s*\(\s*['"]([^'"]+)['"]/.exec(line);
+      const colMatch = /\$table->([a-zA-Z0-9_]+)\s*\(\s*['"]([^'"]+)['"]/.exec(
+        line,
+      );
       if (colMatch) {
         const type = colMatch[1];
         const name = colMatch[2];
         if (type === undefined || name === undefined) continue;
 
         // Skip non-column fluent methods like foreign, dropColumn, index, primary
-        if (["index", "unique", "primary", "foreign", "dropColumn", "dropForeign"].includes(type)) {
+        if (
+          [
+            "index",
+            "unique",
+            "primary",
+            "foreign",
+            "dropColumn",
+            "dropForeign",
+          ].includes(type)
+        ) {
           continue;
         }
 
         const nullable = line.includes("->nullable()");
-        const isPrimary = type === "increments" || type === "bigIncrements" || line.includes("->primary()");
+        const isPrimary =
+          type === "increments" ||
+          type === "bigIncrements" ||
+          line.includes("->primary()");
         const isForeign = type.startsWith("foreign") || name.endsWith("_id");
 
         fieldsMap.set(name, {

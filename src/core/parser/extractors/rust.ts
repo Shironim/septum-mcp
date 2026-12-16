@@ -1,7 +1,16 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
 import { findBraceBlockEnd } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 import type { CodeExtractor } from "./base.ts";
 import type Parser from "web-tree-sitter";
 
@@ -23,10 +32,15 @@ export class RustExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "rust";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("rust", content, (rootNode) =>
-      this.extractFromAst(rootNode, filePath, content),
-      () => this.extractFallback(filePath, content)
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "rust",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, filePath, content),
+      () => this.extractFallback(filePath, content),
     );
     if (astResult) {
       return astResult;
@@ -37,7 +51,11 @@ export class RustExtractor implements CodeExtractor {
 
   private isExternalUse(target: string): boolean {
     const trimmed = target.trim();
-    if (trimmed.startsWith("crate::") || trimmed.startsWith("super::") || trimmed.startsWith("self::")) {
+    if (
+      trimmed.startsWith("crate::") ||
+      trimmed.startsWith("super::") ||
+      trimmed.startsWith("self::")
+    ) {
       return false;
     }
     return true;
@@ -45,12 +63,11 @@ export class RustExtractor implements CodeExtractor {
 
   private extractFromAst(
     rootNode: Parser.SyntaxNode,
-    filePath: string,
-    content: string
+    _filePath: string,
+    content: string,
   ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
     const getVisibility = (node: Parser.SyntaxNode): Visibility => {
       for (const child of node.namedChildren) {
@@ -61,38 +78,62 @@ export class RustExtractor implements CodeExtractor {
       return "private";
     };
 
-    const processItem = (node: Parser.SyntaxNode, scopeName?: string, isMethod = false, inheritedVisibility?: Visibility): void => {
-      const qualify = (name: string) => scopeName ? `${scopeName}::${name}` : name;
+    const processItem = (
+      node: Parser.SyntaxNode,
+      scopeName?: string,
+      isMethod = false,
+      inheritedVisibility?: Visibility,
+    ): void => {
+      const qualify = (name: string) =>
+        scopeName ? `${scopeName}::${name}` : name;
       if (node.type === "mod_item") {
         const name = node.childForFieldName("name");
         const body = node.childForFieldName("body");
         if (name && body) {
-          for (const child of body.namedChildren) processItem(child, qualify(name.text));
+          for (const child of body.namedChildren)
+            processItem(child, qualify(name.text));
         } else if (name) {
-          dependencies.push({ target: `mod:${name.text}`, statement: node.text.trim(),
-            line_number: node.startPosition.row + 1, is_external: false, imported_symbols: [name.text] });
+          dependencies.push({
+            target: `mod:${name.text}`,
+            statement: node.text.trim(),
+            line_number: node.startPosition.row + 1,
+            is_external: false,
+            imported_symbols: [name.text],
+          });
         }
         return;
       }
       if (node.type === "use_declaration") {
         const argument = node.childForFieldName("argument");
         const addUse = (item: Parser.SyntaxNode, prefix = ""): void => {
-          if (item.type === "line_comment" || item.type === "block_comment") return;
+          if (item.type === "line_comment" || item.type === "block_comment")
+            return;
           if (item.type === "scoped_use_list") {
             const scope = item.childForFieldName("path")?.text;
             const list = item.childForFieldName("list");
             const nestedPrefix = [prefix, scope].filter(Boolean).join("::");
-            if (list) for (const child of list.namedChildren) addUse(child, nestedPrefix);
+            if (list)
+              for (const child of list.namedChildren)
+                addUse(child, nestedPrefix);
             return;
           }
           if (item.type === "use_list") {
             for (const child of item.namedChildren) addUse(child, prefix);
             return;
           }
-          const alias = item.type === "use_as_clause" ? item.childForFieldName("alias")?.text : undefined;
-          const importPath = item.type === "use_as_clause" ? item.childForFieldName("path")?.text : item.text;
+          const alias =
+            item.type === "use_as_clause"
+              ? item.childForFieldName("alias")?.text
+              : undefined;
+          const importPath =
+            item.type === "use_as_clause"
+              ? item.childForFieldName("path")?.text
+              : item.text;
           if (!importPath) return;
-          const target = importPath === "self" && prefix ? prefix : [prefix, importPath].filter(Boolean).join("::");
+          const target =
+            importPath === "self" && prefix
+              ? prefix
+              : [prefix, importPath].filter(Boolean).join("::");
           const leaf = target.split("::").pop()!;
           dependencies.push({
             target,
@@ -106,7 +147,10 @@ export class RustExtractor implements CodeExtractor {
         return;
       }
 
-      if (node.type === "function_item" || node.type === "function_signature_item") {
+      if (
+        node.type === "function_item" ||
+        node.type === "function_signature_item"
+      ) {
         const nameNode =
           node.childForFieldName("name") ??
           node.namedChildren.find((c) => c.type === "identifier");
@@ -119,7 +163,7 @@ export class RustExtractor implements CodeExtractor {
         const nestingDepth = calculateAstControlFlowNesting(
           node,
           RUST_CONTROL_FLOW_NODES,
-          RUST_FUNCTION_BOUNDARY_NODES
+          RUST_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
@@ -216,7 +260,9 @@ export class RustExtractor implements CodeExtractor {
       if (node.type === "impl_item") {
         const typeNode =
           node.childForFieldName("type") ??
-          node.namedChildren.find((c) => c.type === "type_identifier" || c.type === "generic_type");
+          node.namedChildren.find(
+            (c) => c.type === "type_identifier" || c.type === "generic_type",
+          );
         const implTarget = typeNode ? typeNode.text : undefined;
 
         const bodyNode =
@@ -224,7 +270,11 @@ export class RustExtractor implements CodeExtractor {
           node.namedChildren.find((c) => c.type === "declaration_list");
         if (bodyNode) {
           for (const item of bodyNode.namedChildren) {
-            processItem(item, implTarget ? qualify(implTarget) : scopeName, true);
+            processItem(
+              item,
+              implTarget ? qualify(implTarget) : scopeName,
+              true,
+            );
           }
         }
         return;
@@ -238,10 +288,10 @@ export class RustExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 
-  private extractFallback(filePath: string, content: string): ParsedFileAST {
+  private extractFallback(_filePath: string, content: string): ParsedFileAST {
+    const lines = content.split("\n");
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -254,7 +304,11 @@ export class RustExtractor implements CodeExtractor {
       const useMatch = /^(?:pub\s+)?use\s+([^;]+);/.exec(trimmed);
       if (useMatch?.[1]) {
         const target = useMatch[1].trim();
-        const leaf = target.split("::").pop()?.replace(/[{}\s]/g, "") || target;
+        const leaf =
+          target
+            .split("::")
+            .pop()
+            ?.replace(/[{}\s]/g, "") || target;
         dependencies.push({
           target,
           statement: trimmed,
@@ -265,7 +319,10 @@ export class RustExtractor implements CodeExtractor {
         continue;
       }
 
-      const fnMatch = /^(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?fn\s+([a-zA-Z0-9_]+)/.exec(trimmed);
+      const fnMatch =
+        /^(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?fn\s+([a-zA-Z0-9_]+)/.exec(
+          trimmed,
+        );
       if (fnMatch?.[1]) {
         const name = fnMatch[1];
         const lineEnd = findBraceBlockEnd(lines, i);
@@ -282,10 +339,13 @@ export class RustExtractor implements CodeExtractor {
         continue;
       }
 
-      const structMatch = /^(?:pub(?:\([^)]+\))?\s+)?struct\s+([a-zA-Z0-9_]+)/.exec(trimmed);
+      const structMatch =
+        /^(?:pub(?:\([^)]+\))?\s+)?struct\s+([a-zA-Z0-9_]+)/.exec(trimmed);
       if (structMatch?.[1]) {
         const name = structMatch[1];
-        const lineEnd = trimmed.endsWith(";") ? lineNum : findBraceBlockEnd(lines, i);
+        const lineEnd = trimmed.endsWith(";")
+          ? lineNum
+          : findBraceBlockEnd(lines, i);
         symbols.push({
           name,
           kind: "struct",

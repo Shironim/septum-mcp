@@ -12,7 +12,11 @@ import {
   calculateControlFlowNesting,
   findBraceBlockEnd,
 } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 import type { CodeExtractor } from "./base.ts";
 
 const PHP_CONTROL_FLOW_NODES = new Set([
@@ -40,10 +44,15 @@ export class PHPExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "php";
   }
 
-  public async extract(_filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("php", content, (rootNode) =>
-      this.extractFromAst(rootNode, content),
-      () => this.extractFallback(content)
+  public async extract(
+    _filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "php",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, content),
+      () => this.extractFallback(content),
     );
     if (astResult) {
       return astResult;
@@ -66,7 +75,9 @@ export class PHPExtractor implements CodeExtractor {
     const dependencies: ExtractedDependency[] = [];
 
     const lines = content.split("\n");
-    const cleanLines = blankCommentsAndStrings(content, { hashComments: true }).split("\n");
+    const cleanLines = blankCommentsAndStrings(content, {
+      hashComments: true,
+    }).split("\n");
 
     let currentNamespace = "";
     let currentContainer: string | null = null;
@@ -97,7 +108,10 @@ export class PHPExtractor implements CodeExtractor {
         for (let j = 0; j < i; j++) {
           const prevClean = cleanLines[j];
           if (prevClean === undefined) continue;
-          const cMatch = /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(prevClean.trim());
+          const cMatch =
+            /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(
+              prevClean.trim(),
+            );
           if (cMatch) {
             tempContainerEnd = findBraceBlockEnd(cleanLines, j);
           }
@@ -109,7 +123,9 @@ export class PHPExtractor implements CodeExtractor {
 
         const rawBody = match[1].trim();
         // Check grouped imports: prefix\{A, B as C}
-        const groupMatch = /^([A-Za-z0-9_\\]+)\s*\\\{\s*([^}]+)\s*\}/.exec(rawBody);
+        const groupMatch = /^([A-Za-z0-9_\\]+)\s*\\\{\s*([^}]+)\s*\}/.exec(
+          rawBody,
+        );
         if (groupMatch?.[1] && groupMatch[2]) {
           const prefix = groupMatch[1].trim();
           const items = groupMatch[2].split(",");
@@ -117,33 +133,46 @@ export class PHPExtractor implements CodeExtractor {
             const trimmedItem = item.trim();
             if (!trimmedItem) continue;
             const aliasMatch = /\bas\s+([A-Za-z0-9_]+)$/i.exec(trimmedItem);
-            const rawTarget = trimmedItem.replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").trim();
+            const rawTarget = trimmedItem
+              .replace(/\s+as\s+[A-Za-z0-9_]+$/i, "")
+              .trim();
             const target = `${prefix}\\${rawTarget}`;
             const shortName = rawTarget.split("\\").pop() || rawTarget;
-            const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])).filter(Boolean);
+            const importedSymbols = Array.from(
+              new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])]),
+            ).filter(Boolean);
             dependencies.push({
               target,
               statement: line.trim(),
               line_number: i + 1,
               is_external: this.isExternalNamespace(target),
-              ...(importedSymbols.length > 0 ? { imported_symbols: importedSymbols } : {}),
+              ...(importedSymbols.length > 0
+                ? { imported_symbols: importedSymbols }
+                : {}),
             });
           }
           continue;
         }
 
         const fullTarget = rawBody;
-        const cleaned = fullTarget.replace(/^(function|const)\s+/, "").replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").trim();
+        const cleaned = fullTarget
+          .replace(/^(function|const)\s+/, "")
+          .replace(/\s+as\s+[A-Za-z0-9_]+$/i, "")
+          .trim();
         const aliasMatch = /\bas\s+([A-Za-z0-9_]+)$/i.exec(fullTarget);
         const shortName = cleaned.split("\\").pop() || cleaned;
-        const importedSymbols = Array.from(new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])).filter(Boolean);
+        const importedSymbols = Array.from(
+          new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])]),
+        ).filter(Boolean);
 
         dependencies.push({
           target: cleaned,
           statement: line.trim(),
           line_number: i + 1,
           is_external: this.isExternalNamespace(cleaned),
-          ...(importedSymbols.length > 0 ? { imported_symbols: importedSymbols } : {}),
+          ...(importedSymbols.length > 0
+            ? { imported_symbols: importedSymbols }
+            : {}),
         });
       }
     }
@@ -169,12 +198,15 @@ export class PHPExtractor implements CodeExtractor {
         currentContainerEndLine = 0;
       }
 
-      const classMatch = /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(
-        trimmed
-      );
+      const classMatch =
+        /^(?:abstract\s+|final\s+|readonly\s+)*\b(class|interface|trait|enum)\s+([A-Za-z0-9_]+)\b/.exec(
+          trimmed,
+        );
       if (classMatch?.[2]) {
         const shortClassName = classMatch[2];
-        const containerName = currentNamespace ? `${currentNamespace}\\${shortClassName}` : shortClassName;
+        const containerName = currentNamespace
+          ? `${currentNamespace}\\${shortClassName}`
+          : shortClassName;
         currentContainer = containerName;
         const endLine = findBraceBlockEnd(cleanLines, i);
         currentContainerEndLine = endLine;
@@ -191,7 +223,10 @@ export class PHPExtractor implements CodeExtractor {
       }
 
       if (currentContainer) {
-        const constMatch = /^(?:(public|protected|private)\s+)?\bconst\s+([A-Za-z0-9_]+)\s*=/.exec(trimmed);
+        const constMatch =
+          /^(?:(public|protected|private)\s+)?\bconst\s+([A-Za-z0-9_]+)\s*=/.exec(
+            trimmed,
+          );
         if (constMatch) {
           const vis = (constMatch[1] as Visibility) || "public";
           const constName = constMatch[2];
@@ -209,7 +244,7 @@ export class PHPExtractor implements CodeExtractor {
 
         const propMatch =
           /^(?:(public|protected|private)\s+)?(?:readonly\s+)?(?:static\s+)?(?:\??[A-Za-z0-9_\\]+\s+)?\$([A-Za-z0-9_]+)(?:\s*=[^;]+)?;\s*$/.exec(
-            trimmed
+            trimmed,
           );
         if (propMatch && !trimmed.includes("function ")) {
           const vis = (propMatch[1] as Visibility) || "public";
@@ -228,7 +263,7 @@ export class PHPExtractor implements CodeExtractor {
 
         const methodMatch =
           /^(?:(public|protected|private)\s+)?(?:static\s+)?(?:final\s+)?\bfunction\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(
-            trimmed
+            trimmed,
           );
         if (methodMatch?.[2]) {
           const vis = (methodMatch[1] as Visibility) || "public";
@@ -236,7 +271,11 @@ export class PHPExtractor implements CodeExtractor {
           const params = (methodMatch[3] ?? "").trim();
           const retType = methodMatch[4] ? `: ${methodMatch[4].trim()}` : "";
           const endLine = findBraceBlockEnd(cleanLines, i);
-          const nestingDepth = calculateControlFlowNesting(lines, i, endLine - 1);
+          const nestingDepth = calculateControlFlowNesting(
+            lines,
+            i,
+            endLine - 1,
+          );
           symbols.push({
             name: `${currentContainer}::${name}`,
             kind: "method",
@@ -251,10 +290,15 @@ export class PHPExtractor implements CodeExtractor {
         }
       }
 
-      const funcMatch = /^(?:final\s+)?\bfunction\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(trimmed);
+      const funcMatch =
+        /^(?:final\s+)?\bfunction\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^;{]+))?/.exec(
+          trimmed,
+        );
       if (funcMatch?.[1] && !currentContainer) {
         const shortFnName = funcMatch[1];
-        const fnName = currentNamespace ? `${currentNamespace}\\${shortFnName}` : shortFnName;
+        const fnName = currentNamespace
+          ? `${currentNamespace}\\${shortFnName}`
+          : shortFnName;
         const params = (funcMatch[2] ?? "").trim();
         const retType = funcMatch[3] ? `: ${funcMatch[3].trim()}` : "";
         const endLine = findBraceBlockEnd(cleanLines, i);
@@ -275,7 +319,10 @@ export class PHPExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 
-  private extractFromAst(rootNode: Parser.SyntaxNode, content: string): ParsedFileAST {
+  private extractFromAst(
+    rootNode: Parser.SyntaxNode,
+    content: string,
+  ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
     const lines = content.split("\n");
@@ -283,67 +330,105 @@ export class PHPExtractor implements CodeExtractor {
     const walk = (node: Parser.SyntaxNode, currentNamespace: string): void => {
       if (node.type === "namespace_use_declaration") {
         const rawStmt = (lines[node.startPosition.row] ?? node.text).trim();
-        const useGroupNode = node.namedChildren.find((c) => c.type === "namespace_use_group");
-        const prefixNode = node.namedChildren.find((c) => c.type === "namespace_name");
+        const useGroupNode = node.namedChildren.find(
+          (c) => c.type === "namespace_use_group",
+        );
+        const prefixNode = node.namedChildren.find(
+          (c) => c.type === "namespace_name",
+        );
 
         if (useGroupNode && prefixNode) {
           const prefix = prefixNode.text.replace(/^\\/, "");
-          for (const clause of useGroupNode.namedChildren.filter((c) => c.type === "namespace_use_group_clause")) {
-            const clauseNameNode = clause.namedChildren.find((c) => c.type === "namespace_name" || c.type === "name");
+          for (const clause of useGroupNode.namedChildren.filter(
+            (c) => c.type === "namespace_use_group_clause",
+          )) {
+            const clauseNameNode = clause.namedChildren.find(
+              (c) => c.type === "namespace_name" || c.type === "name",
+            );
             if (!clauseNameNode) continue;
             const clauseName = clauseNameNode.text.replace(/^\\/, "");
-            const aliasClause = clause.namedChildren.find((c) => c.type === "namespace_aliasing_clause");
-            const aliasNode = aliasClause?.namedChildren.find((c) => c.type === "name");
+            const aliasClause = clause.namedChildren.find(
+              (c) => c.type === "namespace_aliasing_clause",
+            );
+            const aliasNode = aliasClause?.namedChildren.find(
+              (c) => c.type === "name",
+            );
             const alias = aliasNode?.text;
             const target = `${prefix}\\${clauseName}`;
             const shortName = clauseName.split("\\").pop() || clauseName;
-            const importedSymbols = Array.from(new Set([shortName, ...(alias ? [alias] : [])])).filter(Boolean);
+            const importedSymbols = Array.from(
+              new Set([shortName, ...(alias ? [alias] : [])]),
+            ).filter(Boolean);
 
             dependencies.push({
               target,
               statement: rawStmt,
               line_number: clause.startPosition.row + 1,
               is_external: this.isExternalNamespace(target),
-              ...(importedSymbols.length > 0 ? { imported_symbols: importedSymbols } : {}),
+              ...(importedSymbols.length > 0
+                ? { imported_symbols: importedSymbols }
+                : {}),
             });
           }
           return;
         }
 
-        const useClauses = node.namedChildren.filter((c) => c.type === "namespace_use_clause");
+        const useClauses = node.namedChildren.filter(
+          (c) => c.type === "namespace_use_clause",
+        );
         if (useClauses.length > 0) {
           for (const clause of useClauses) {
-            const qualifiedNode = clause.namedChildren.find((c) => c.type === "qualified_name" || c.type === "name");
-            const target = (qualifiedNode ? qualifiedNode.text : clause.text.replace(/\s+as\s+[A-Za-z0-9_]+$/i, ""))
+            const qualifiedNode = clause.namedChildren.find(
+              (c) => c.type === "qualified_name" || c.type === "name",
+            );
+            const target = (
+              qualifiedNode
+                ? qualifiedNode.text
+                : clause.text.replace(/\s+as\s+[A-Za-z0-9_]+$/i, "")
+            )
               .replace(/^(function|const)\s+/i, "")
               .replace(/^\\/, "")
               .trim();
-            const aliasClause = clause.namedChildren.find((c) => c.type === "namespace_aliasing_clause");
-            const aliasNode = aliasClause?.namedChildren.find((c) => c.type === "name");
+            const aliasClause = clause.namedChildren.find(
+              (c) => c.type === "namespace_aliasing_clause",
+            );
+            const aliasNode = aliasClause?.namedChildren.find(
+              (c) => c.type === "name",
+            );
             const alias = aliasNode?.text;
             const shortName = target.split("\\").pop() || target;
-            const importedSymbols = Array.from(new Set([shortName, ...(alias ? [alias] : [])])).filter(Boolean);
+            const importedSymbols = Array.from(
+              new Set([shortName, ...(alias ? [alias] : [])]),
+            ).filter(Boolean);
 
             dependencies.push({
               target,
               statement: rawStmt,
               line_number: clause.startPosition.row + 1,
               is_external: this.isExternalNamespace(target),
-              ...(importedSymbols.length > 0 ? { imported_symbols: importedSymbols } : {}),
+              ...(importedSymbols.length > 0
+                ? { imported_symbols: importedSymbols }
+                : {}),
             });
           }
           return;
         }
 
         // Fallback for unexpected use format
-        const bodyMatch = /^\s*use\s+([^;]+);/i.exec(node.text.replace(/\r?\n/g, " "));
+        const bodyMatch = /^\s*use\s+([^;]+);/i.exec(
+          node.text.replace(/\r?\n/g, " "),
+        );
         if (bodyMatch?.[1]) {
           const fullTarget = bodyMatch[1].trim();
-          const cleaned = fullTarget.replace(/^(function|const)\s+/i, "").replace(/\s+as\s+[A-Za-z0-9_]+$/i, "").replace(/^\\/, "").trim();
+          const cleaned = fullTarget
+            .replace(/^(function|const)\s+/i, "")
+            .replace(/\s+as\s+[A-Za-z0-9_]+$/i, "")
+            .replace(/^\\/, "")
+            .trim();
           const aliasMatch = /\bas\s+([A-Za-z0-9_]+)$/i.exec(fullTarget);
           const shortName = cleaned.split("\\").pop() || cleaned;
           const importedSymbols = Array.from(
-            new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])])
+            new Set([shortName, ...(aliasMatch?.[1] ? [aliasMatch[1]] : [])]),
           ).filter(Boolean);
 
           dependencies.push({
@@ -351,7 +436,9 @@ export class PHPExtractor implements CodeExtractor {
             statement: rawStmt,
             line_number: node.startPosition.row + 1,
             is_external: this.isExternalNamespace(cleaned),
-            ...(importedSymbols.length > 0 ? { imported_symbols: importedSymbols } : {}),
+            ...(importedSymbols.length > 0
+              ? { imported_symbols: importedSymbols }
+              : {}),
           });
         }
         return;
@@ -363,11 +450,15 @@ export class PHPExtractor implements CodeExtractor {
         node.type === "trait_declaration" ||
         node.type === "enum_declaration"
       ) {
-        const nameNode = node.childForFieldName("name") ?? node.namedChildren.find((c) => c.type === "name");
+        const nameNode =
+          node.childForFieldName("name") ??
+          node.namedChildren.find((c) => c.type === "name");
         if (!nameNode) return;
 
         const rawName = nameNode.text;
-        const containerName = currentNamespace ? `${currentNamespace}\\${rawName}` : rawName;
+        const containerName = currentNamespace
+          ? `${currentNamespace}\\${rawName}`
+          : rawName;
         const kindMap: Record<string, SymbolKind> = {
           class_declaration: "class",
           interface_declaration: "interface",
@@ -389,20 +480,36 @@ export class PHPExtractor implements CodeExtractor {
         });
 
         const bodyNode =
-          node.childForFieldName("body") ?? node.namedChildren.find((c) => c.type === "declaration_list" || c.type === "enum_declaration_list");
+          node.childForFieldName("body") ??
+          node.namedChildren.find(
+            (c) =>
+              c.type === "declaration_list" ||
+              c.type === "enum_declaration_list",
+          );
         if (bodyNode) {
-          this.extractPhpContainerMembers(containerName, bodyNode, lines, symbols);
+          this.extractPhpContainerMembers(
+            containerName,
+            bodyNode,
+            lines,
+            symbols,
+          );
         }
         return;
       }
 
       if (node.type === "function_definition") {
-        const nameNode = node.childForFieldName("name") ?? node.namedChildren.find((c) => c.type === "name");
+        const nameNode =
+          node.childForFieldName("name") ??
+          node.namedChildren.find((c) => c.type === "name");
         if (!nameNode) return;
 
         const fnShortName = nameNode.text;
-        const fnName = currentNamespace ? `${currentNamespace}\\${fnShortName}` : fnShortName;
-        const paramsNode = node.childForFieldName("parameters") ?? node.namedChildren.find((c) => c.type === "formal_parameters");
+        const fnName = currentNamespace
+          ? `${currentNamespace}\\${fnShortName}`
+          : fnShortName;
+        const paramsNode =
+          node.childForFieldName("parameters") ??
+          node.namedChildren.find((c) => c.type === "formal_parameters");
         const retNode = node.childForFieldName("return_type");
         const paramsText = paramsNode ? paramsNode.text : "()";
         const retText = retNode ? `: ${retNode.text.replace(/^:\s*/, "")}` : "";
@@ -411,7 +518,7 @@ export class PHPExtractor implements CodeExtractor {
         const nestingDepth = calculateAstControlFlowNesting(
           node,
           PHP_CONTROL_FLOW_NODES,
-          PHP_FUNCTION_BOUNDARY_NODES
+          PHP_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
@@ -436,7 +543,9 @@ export class PHPExtractor implements CodeExtractor {
     for (const topChild of rootNode.namedChildren) {
       if (topChild.type === "namespace_definition") {
         const bodyNode = topChild.childForFieldName("body");
-        const nameNode = topChild.childForFieldName("name") ?? topChild.namedChildren.find((c) => c.type === "namespace_name");
+        const nameNode =
+          topChild.childForFieldName("name") ??
+          topChild.namedChildren.find((c) => c.type === "namespace_name");
         const nsName = nameNode ? nameNode.text.replace(/^\\/, "") : "";
         if (bodyNode) {
           for (const bodyChild of bodyNode.namedChildren) {
@@ -457,7 +566,7 @@ export class PHPExtractor implements CodeExtractor {
     containerName: string,
     bodyNode: Parser.SyntaxNode,
     lines: string[],
-    symbols: ExtractedSymbol[]
+    symbols: ExtractedSymbol[],
   ): void {
     for (const member of bodyNode.namedChildren) {
       const mStart = member.startPosition.row + 1;
@@ -466,7 +575,9 @@ export class PHPExtractor implements CodeExtractor {
       const vis = this.extractPhpVisibility(member);
 
       if (member.type === "method_declaration") {
-        const nameNode = member.childForFieldName("name") ?? member.namedChildren.find((c) => c.type === "name");
+        const nameNode =
+          member.childForFieldName("name") ??
+          member.namedChildren.find((c) => c.type === "name");
         if (!nameNode) continue;
 
         const methodName = nameNode.text;
@@ -479,7 +590,7 @@ export class PHPExtractor implements CodeExtractor {
         const nestingDepth = calculateAstControlFlowNesting(
           member,
           PHP_CONTROL_FLOW_NODES,
-          PHP_FUNCTION_BOUNDARY_NODES
+          PHP_FUNCTION_BOUNDARY_NODES,
         );
 
         symbols.push({
@@ -512,7 +623,9 @@ export class PHPExtractor implements CodeExtractor {
       }
 
       if (member.type === "property_declaration") {
-        const propElems = member.namedChildren.filter((c) => c.type === "property_element");
+        const propElems = member.namedChildren.filter(
+          (c) => c.type === "property_element",
+        );
         if (propElems.length > 0) {
           for (const propElem of propElems) {
             const varNode =
@@ -520,16 +633,23 @@ export class PHPExtractor implements CodeExtractor {
               propElem;
             const rawText = varNode.text;
             const propName = rawText.startsWith("$") ? rawText : `$${rawText}`;
-            const rawLine = (lines[member.startPosition.row] ?? member.text).trim().replace(/;\s*$/, "");
+            const rawLine = (lines[member.startPosition.row] ?? member.text)
+              .trim()
+              .replace(/;\s*$/, "");
 
             symbols.push({
               name: `${containerName}::${propName}`,
               kind: "property",
-              signature: rawLine.startsWith(vis) ? rawLine : `${vis} ${rawLine}`,
+              signature: rawLine.startsWith(vis)
+                ? rawLine
+                : `${vis} ${rawLine}`,
               visibility: vis,
               line_start: propElem.startPosition.row + 1,
               line_end: propElem.endPosition.row + 1,
-              line_count: Math.max(1, propElem.endPosition.row - propElem.startPosition.row + 1),
+              line_count: Math.max(
+                1,
+                propElem.endPosition.row - propElem.startPosition.row + 1,
+              ),
             });
           }
         }
@@ -537,8 +657,10 @@ export class PHPExtractor implements CodeExtractor {
       }
 
       if (member.type === "const_declaration") {
-        const constElems = member.namedChildren.filter((c) => c.type === "const_element");
-        for (const constElem of (constElems.length > 0 ? constElems : [member])) {
+        const constElems = member.namedChildren.filter(
+          (c) => c.type === "const_element",
+        );
+        for (const constElem of constElems.length > 0 ? constElems : [member]) {
           const nameNode =
             constElem.childForFieldName("name") ??
             constElem.namedChildren.find((c) => c.type === "name");
@@ -552,21 +674,28 @@ export class PHPExtractor implements CodeExtractor {
             visibility: vis,
             line_start: constElem.startPosition.row + 1,
             line_end: constElem.endPosition.row + 1,
-            line_count: Math.max(1, constElem.endPosition.row - constElem.startPosition.row + 1),
+            line_count: Math.max(
+              1,
+              constElem.endPosition.row - constElem.startPosition.row + 1,
+            ),
           });
         }
         continue;
       }
 
       if (member.type === "enum_case") {
-        const nameNode = member.childForFieldName("name") ?? member.namedChildren.find((c) => c.type === "name");
+        const nameNode =
+          member.childForFieldName("name") ??
+          member.namedChildren.find((c) => c.type === "name");
         if (!nameNode) continue;
 
         const caseName = nameNode.text;
         symbols.push({
           name: `${containerName}::${caseName}`,
           kind: "property",
-          signature: (lines[member.startPosition.row] ?? member.text).trim().replace(/;\s*$/, ""),
+          signature: (lines[member.startPosition.row] ?? member.text)
+            .trim()
+            .replace(/;\s*$/, ""),
           visibility: "public",
           line_start: mStart,
           line_end: mEnd,
@@ -589,4 +718,3 @@ export class PHPExtractor implements CodeExtractor {
     return "public";
   }
 }
-

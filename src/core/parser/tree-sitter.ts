@@ -11,7 +11,7 @@ import { JavaExtractor } from "./extractors/java.ts";
 import { CSharpExtractor } from "./extractors/csharp.ts";
 import { RubyExtractor } from "./extractors/ruby.ts";
 
-import { getLanguageCapability } from "./language-capabilities.ts";
+import { getLanguageCapability } from "./language-registry.ts";
 
 export class ASTParserEngine {
   public static isSourceFile(filePath: string): boolean {
@@ -34,14 +34,21 @@ export class ASTParserEngine {
     ];
   }
 
-  public async parseFile(filePath: string, content: string): Promise<ParsedFileAST> {
+  public async parseFile(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
     for (const extractor of this.extractors) {
       if (extractor.canHandle(filePath)) {
         const result = await extractor.extract(filePath, content);
         const capability = getLanguageCapability(filePath);
         return {
-          status: "parsed", ...result,
-          extraction: result.extraction ?? { method: capability?.method ?? "fallback", coverage: "partial" },
+          status: "parsed",
+          ...result,
+          extraction: result.extraction ?? {
+            method: capability?.method ?? "fallback",
+            coverage: "partial",
+          },
           diagnostics: result.diagnostics ?? [],
         };
       }
@@ -51,7 +58,12 @@ export class ASTParserEngine {
     return {
       status: "unsupported",
       extraction: { method: "unsupported", coverage: "none" },
-      diagnostics: [{ code: "extractor_unavailable", message: `No extractor registered for '${filePath}'.` }],
+      diagnostics: [
+        {
+          code: "extractor_unavailable",
+          message: `No extractor registered for '${filePath}'.`,
+        },
+      ],
       symbols: [],
       dependencies: [],
     };

@@ -11,7 +11,10 @@ export class BladeExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "blade";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
 
@@ -53,7 +56,9 @@ export class BladeExtractor implements CodeExtractor {
       if (!trimmed) continue;
 
       // Extends: @extends('layouts.app')
-      const extendsMatch = /@extends\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(trimmed);
+      const extendsMatch = /@extends\s*\(\s*['"]([^'"]+)['"]\s*\)/.exec(
+        trimmed,
+      );
       if (extendsMatch?.[1]) {
         dependencies.push({
           target: extendsMatch[1],
@@ -64,7 +69,8 @@ export class BladeExtractor implements CodeExtractor {
       }
 
       // Includes: @include('partials.store_card'), @includeIf, @includeWhen, @includeUnless
-      const includeRegex = /@include(?:If|When|Unless)?\s*\(\s*['"]([^'"]+)['"]/g;
+      const includeRegex =
+        /@include(?:If|When|Unless)?\s*\(\s*['"]([^'"]+)['"]/g;
       let incMatch: RegExpExecArray | null;
       while ((incMatch = includeRegex.exec(trimmed)) !== null) {
         const incTarget = incMatch[1];
@@ -157,7 +163,10 @@ export class BladeExtractor implements CodeExtractor {
       const sub = clean.slice(viewsIdx + 6).replace(/\.blade\.php$/i, "");
       return sub.replace(/\//g, ".");
     }
-    const base = clean.split("/").pop()?.replace(/\.blade\.php$/i, "");
+    const base = clean
+      .split("/")
+      .pop()
+      ?.replace(/\.blade\.php$/i, "");
     return base || null;
   }
 }

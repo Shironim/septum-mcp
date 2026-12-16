@@ -1,7 +1,16 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
 import { findBraceBlockEnd } from "../boundary-tracker.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 import type { CodeExtractor } from "./base.ts";
 import type Parser from "web-tree-sitter";
 
@@ -27,10 +36,15 @@ export class CSharpExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "csharp";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("c_sharp", content, (rootNode) =>
-      this.extractFromAst(rootNode, filePath, content),
-      () => this.extractFallback(filePath, content)
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "c_sharp",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, filePath, content),
+      () => this.extractFallback(filePath, content),
     );
     if (astResult) {
       return astResult;
@@ -49,8 +63,8 @@ export class CSharpExtractor implements CodeExtractor {
 
   private extractFromAst(
     rootNode: Parser.SyntaxNode,
-    filePath: string,
-    content: string
+    _filePath: string,
+    content: string,
   ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
@@ -69,9 +83,15 @@ export class CSharpExtractor implements CodeExtractor {
       return "private";
     };
 
-    const processTypeBody = (bodyNode: Parser.SyntaxNode, typeName: string): void => {
+    const processTypeBody = (
+      bodyNode: Parser.SyntaxNode,
+      typeName: string,
+    ): void => {
       for (const member of bodyNode.namedChildren) {
-        if (member.type === "method_declaration" || member.type === "constructor_declaration") {
+        if (
+          member.type === "method_declaration" ||
+          member.type === "constructor_declaration"
+        ) {
           const nameNode =
             member.childForFieldName("name") ??
             member.namedChildren.find((c) => c.type === "identifier");
@@ -84,7 +104,7 @@ export class CSharpExtractor implements CodeExtractor {
           const nestingDepth = calculateAstControlFlowNesting(
             member,
             CSHARP_CONTROL_FLOW_NODES,
-            CSHARP_FUNCTION_BOUNDARY_NODES
+            CSHARP_FUNCTION_BOUNDARY_NODES,
           );
 
           symbols.push({
@@ -109,23 +129,37 @@ export class CSharpExtractor implements CodeExtractor {
       }
     };
 
-    const processNode = (node: Parser.SyntaxNode, parentScope?: string): void => {
+    const processNode = (
+      node: Parser.SyntaxNode,
+      parentScope?: string,
+    ): void => {
       if (node.type === "using_directive") {
         const pathNode = node.namedChildren.find(
-          (c) => c.type === "qualified_name" || c.type === "identifier"
+          (c) => c.type === "qualified_name" || c.type === "identifier",
         );
         const rawUsing = pathNode
           ? pathNode.text
-          : (lines[node.startPosition.row] ?? "").replace(/^using\s+|;$/g, "").trim();
+          : (lines[node.startPosition.row] ?? "")
+              .replace(/^using\s+|;$/g, "")
+              .trim();
         const leafSymbol = rawUsing.split(".").pop() || rawUsing;
 
         dependencies.push({
           target: rawUsing,
-          statement: (lines[node.startPosition.row] ?? node.text).trim().replace(/;$/, ""),
+          statement: (lines[node.startPosition.row] ?? node.text)
+            .trim()
+            .replace(/;$/, ""),
           line_number: node.startPosition.row + 1,
           is_external: this.isExternalUsing(rawUsing),
-          imported_symbols: [...new Set([leafSymbol, ...node.namedChildren
-            .filter(c => c.type === "name_equals").map(c => c.firstNamedChild?.text).filter((name): name is string => !!name)])],
+          imported_symbols: [
+            ...new Set([
+              leafSymbol,
+              ...node.namedChildren
+                .filter((c) => c.type === "name_equals")
+                .map((c) => c.firstNamedChild?.text)
+                .filter((name): name is string => !!name),
+            ]),
+          ],
         });
         return;
       }
@@ -135,7 +169,11 @@ export class CSharpExtractor implements CodeExtractor {
         node.type === "file_scoped_namespace_declaration"
       ) {
         const name = node.childForFieldName("name")?.text;
-        const namespaceScope = name ? (parentScope ? `${parentScope}.${name}` : name) : parentScope;
+        const namespaceScope = name
+          ? parentScope
+            ? `${parentScope}.${name}`
+            : name
+          : parentScope;
         const body =
           node.childForFieldName("body") ??
           node.namedChildren.find((c) => c.type === "declaration_list") ??
@@ -167,10 +205,10 @@ export class CSharpExtractor implements CodeExtractor {
           node.type === "interface_declaration"
             ? "interface"
             : node.type === "struct_declaration"
-            ? "struct"
-            : node.type === "enum_declaration"
-            ? "enum"
-            : "class";
+              ? "struct"
+              : node.type === "enum_declaration"
+                ? "enum"
+                : "class";
 
         symbols.push({
           name: fullName,
@@ -199,7 +237,7 @@ export class CSharpExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 
-  private extractFallback(filePath: string, content: string): ParsedFileAST {
+  private extractFallback(_filePath: string, content: string): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
     const lines = content.split("\n");
@@ -226,15 +264,27 @@ export class CSharpExtractor implements CodeExtractor {
         continue;
       }
 
-      const classMatch = /^(?:(?:public|protected|private|internal|static|abstract|sealed|partial)\s+)*(?:class|interface|struct|record|enum)\s+([a-zA-Z0-9_]+)/.exec(trimmed);
+      const classMatch =
+        /^(?:(?:public|protected|private|internal|static|abstract|sealed|partial)\s+)*(?:class|interface|struct|record|enum)\s+([a-zA-Z0-9_]+)/.exec(
+          trimmed,
+        );
       if (classMatch && classMatch[1] !== undefined) {
         const name = classMatch[1];
         const lineEnd = findBraceBlockEnd(lines, i);
         symbols.push({
           name,
-          kind: trimmed.includes("interface") ? "interface" : trimmed.includes("struct") ? "struct" : trimmed.includes("enum") ? "enum" : "class",
+          kind: trimmed.includes("interface")
+            ? "interface"
+            : trimmed.includes("struct")
+              ? "struct"
+              : trimmed.includes("enum")
+                ? "enum"
+                : "class",
           signature: trimmed.replace(/\{$/, "").trim(),
-          visibility: trimmed.startsWith("public") || trimmed.startsWith("internal") ? "public" : "private",
+          visibility:
+            trimmed.startsWith("public") || trimmed.startsWith("internal")
+              ? "public"
+              : "private",
           line_start: lineNum,
           line_end: lineEnd,
           line_count: Math.max(1, lineEnd - lineNum + 1),

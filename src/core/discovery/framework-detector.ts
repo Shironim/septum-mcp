@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export type DetectedLanguage = "typescript" | "javascript" | "php" | "python" | "go" | "generic";
+export type DetectedLanguage =
+  "typescript" | "javascript" | "php" | "python" | "go" | "generic";
 
 function warnIfUnexpectedError(context: string, err: unknown): void {
   const errno = (err as NodeJS.ErrnoException | undefined)?.code;
@@ -13,7 +14,9 @@ function warnIfUnexpectedError(context: string, err: unknown): void {
 /**
  * Reads compilerOptions.paths from tsconfig.json or jsconfig.json.
  */
-export function readTsConfigPaths(projectRoot: string): Record<string, string[]> {
+export function readTsConfigPaths(
+  projectRoot: string,
+): Record<string, string[]> {
   for (const file of ["tsconfig.json", "jsconfig.json"]) {
     const fullPath = path.join(projectRoot, file);
     if (fs.existsSync(fullPath)) {
@@ -64,7 +67,7 @@ export function detectProjectLanguage(projectRoot: string): DetectedLanguage {
 
 export function detectProjectFramework(
   projectRoot: string,
-  language: DetectedLanguage
+  language: DetectedLanguage,
 ): string {
   if (language === "php") {
     if (fs.existsSync(path.join(projectRoot, "artisan"))) return "laravel";
@@ -78,7 +81,10 @@ export function detectProjectFramework(
     if (fs.existsSync(composerJson)) {
       try {
         const composer = JSON.parse(fs.readFileSync(composerJson, "utf-8"));
-        const reqs = { ...(composer.require ?? {}), ...(composer["require-dev"] ?? {}) };
+        const reqs = {
+          ...(composer.require ?? {}),
+          ...(composer["require-dev"] ?? {}),
+        };
         if (reqs["symfony/framework-bundle"] || reqs["symfony/symfony"]) {
           return "symfony";
         }
@@ -106,7 +112,10 @@ export function detectProjectFramework(
         if (allDeps["@modelcontextprotocol/sdk"]) return "mcp-server";
       }
     } catch (err: unknown) {
-      warnIfUnexpectedError(`Failed to inspect dependencies in ${pkgJson}`, err);
+      warnIfUnexpectedError(
+        `Failed to inspect dependencies in ${pkgJson}`,
+        err,
+      );
     }
     return "generic-node";
   }
@@ -120,7 +129,9 @@ export function detectProjectFramework(
     }
     const readSafe = (p: string) => {
       try {
-        return fs.existsSync(p) ? fs.readFileSync(p, "utf-8").toLowerCase() : "";
+        return fs.existsSync(p)
+          ? fs.readFileSync(p, "utf-8").toLowerCase()
+          : "";
       } catch (err: unknown) {
         warnIfUnexpectedError(`Failed to read ${p}`, err);
         return "";

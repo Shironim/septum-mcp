@@ -1,18 +1,33 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
-import type { DomainConfig, FileRecord, ParsedFileAST } from "../../types/index.ts";
-import { assertUniqueDomainRoots, domainNameKey, DomainRootConflictError } from "../config/domain-ownership.ts";
+import type {
+  DomainConfig,
+  FileRecord,
+  ParsedFileAST,
+} from "../../types/index.ts";
+import {
+  assertUniqueDomainRoots,
+  domainNameKey,
+  DomainRootConflictError,
+} from "../config/domain-ownership.ts";
 import { ConfigLoader } from "../config/loader.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { SeptumRepository } from "../database/repository.ts";
+import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { TopologyDetector } from "../discovery/topology-detector.ts";
 import { SyncConflictError } from "../errors.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
 import { ASTParserEngine } from "../parser/tree-sitter.ts";
 import { RESOLVER_REVISION } from "../resolver/import-resolver.ts";
-import { isPathContained, resolveWorkspaceRoot } from "../resolver/path-resolver.ts";
+import {
+  isPathContained,
+  resolveWorkspaceRoot,
+} from "../resolver/path-resolver.ts";
 import { RESOURCE_LIMITS } from "../resources/limits.ts";
-import { readSourceFile, SourceFileLimitError, type SkippedSourceFile } from "../resources/source-files.ts";
+import {
+  readSourceFile,
+  SourceFileLimitError,
+  type SkippedSourceFile,
+} from "../resources/source-files.ts";
 import { SeptumTelemetry } from "../telemetry/telemetry.ts";
 import { tryRunDeltaSync } from "./delta-sync.ts";
 import { computeContentHash } from "./hasher.ts";
@@ -47,13 +62,17 @@ export class IngestionPipeline {
   // Only trust metadata already content-verified by this pipeline instance.
   // ctime catches edits which deliberately preserve size and mtime.
   private verifiedFiles = new Map<string, VerifiedFileEntry>();
-  private repo: SeptumRepository;
-  private parserEngine: ASTParserEngine;
+  private repo: IngestionRepository;
+  private parserEngine: IngestionParserEngine;
   private customWorkspaceRoot?: string;
 
-  constructor(repo: SeptumRepository, workspaceRoot?: string) {
+  constructor(
+    repo: IngestionRepository,
+    workspaceRoot?: string,
+    parserEngine?: IngestionParserEngine,
+  ) {
     this.repo = repo;
-    this.parserEngine = new ASTParserEngine();
+    this.parserEngine = parserEngine ?? new ASTParserEngine();
     if (workspaceRoot) {
       this.customWorkspaceRoot = resolve(workspaceRoot);
     }
@@ -61,12 +80,12 @@ export class IngestionPipeline {
 
   public async run(
     config: ValidatedSeptumConfig,
-    options: IngestionRunOptions = {}
+    options: IngestionRunOptions = {},
   ): Promise<IngestionMetrics> {
     const workspaceRoot = resolveEffectiveWorkspaceRoot(
       this.customWorkspaceRoot,
       config,
-      Object.values(config.domains)[0]?.root ?? "."
+      Object.values(config.domains)[0]?.root ?? ".",
     );
     const prevSyncComplete = this.repo.getMeta("sync_state") === "complete";
     this.repo.setMeta("workspace_root", workspaceRoot);
@@ -83,7 +102,10 @@ export class IngestionPipeline {
         } catch (error) {
           const isSyncConflict =
             error instanceof SyncConflictError ||
-            (error instanceof Error && error.message.startsWith("Source changed during synchronization:"));
+            (error instanceof Error &&
+              error.message.startsWith(
+                "Source changed during synchronization:",
+              ));
           if (attempt || !isSyncConflict) throw error;
           options.signal?.throwIfAborted();
         }
@@ -118,8 +140,12 @@ export class IngestionPipeline {
         fields: {
           state_previous: "running",
           state_current: "error",
-          error_code: error instanceof DomainRootConflictError ? error.code : undefined,
-          message: (error instanceof Error ? error.message : String(error)).slice(0, 256),
+          error_code:
+            error instanceof DomainRootConflictError ? error.code : undefined,
+          message: (error instanceof Error
+            ? error.message
+            : String(error)
+          ).slice(0, 256),
         },
         workspaceRoot,
         emitStderr: false,
@@ -131,7 +157,7 @@ export class IngestionPipeline {
   private async runSync(
     config: ValidatedSeptumConfig,
     options: IngestionRunOptions,
-    work: IngestionWorkState
+    work: IngestionWorkState,
   ): Promise<IngestionMetrics> {
     const startTime = performance.now();
     let parseMs = 0;
@@ -159,10 +185,12 @@ export class IngestionPipeline {
       for (const [dName, dCfg] of Object.entries(discovered)) {
         config.domains[dName] = {
           root: dCfg.root,
+          ...(dCfg.role ? { role: dCfg.role } : {}),
           description: dCfg.description,
           allowed_dependencies: dCfg.allowed_dependencies || [],
           forbidden_dependencies: dCfg.forbidden_dependencies || [],
           archetypes: dCfg.archetypes || {},
+          ...(dCfg.layer_policy ? { layer_policy: dCfg.layer_policy } : {}),
         };
       }
       domainNames = Object.keys(config.domains);
@@ -190,17 +218,35 @@ export class IngestionPipeline {
       configDigest,
       options,
       work,
-      startTime
+      startTime,
     );
     if (deltaMetrics) {
       return deltaMetrics;
     }
 
-    const { initialScan, initialStats, initialEntries, inventory, entriesByDomain, scanMs } =
-      scanAndPartitionWorkspace(config, projectRoot, domainNames, this.customWorkspaceRoot, options);
+    const {
+      initialScan,
+      initialStats,
+      initialEntries,
+      inventory,
+      entriesByDomain,
+      scanMs,
+    } = scanAndPartitionWorkspace(
+      config,
+      projectRoot,
+      domainNames,
+      this.customWorkspaceRoot,
+      options,
+    );
     const totalEstimatedFiles = initialEntries.length;
-    const batchFilesLimit = options.rebuild && totalEstimatedFiles >= 500 ? 250 : RESOURCE_LIMITS.batchFiles;
-    const batchBytesLimit = options.rebuild && totalEstimatedFiles >= 500 ? 4 * 1024 * 1024 : RESOURCE_LIMITS.batchBytes;
+    const batchFilesLimit =
+      options.rebuild && totalEstimatedFiles >= 500
+        ? 250
+        : RESOURCE_LIMITS.batchFiles;
+    const batchBytesLimit =
+      options.rebuild && totalEstimatedFiles >= 500
+        ? 4 * 1024 * 1024
+        : RESOURCE_LIMITS.batchBytes;
 
     const existingFilesMap = new Map<string, FileRecord>();
     const existingFilesByDomain = new Map<number, Map<string, FileRecord>>();
@@ -218,11 +264,15 @@ export class IngestionPipeline {
       const domainCfg = config.domains[domainName];
       if (!domainCfg) continue;
       const domainId = this.repo.upsertDomain(domainName, domainCfg);
-      const workspaceRoot = resolveEffectiveWorkspaceRoot(this.customWorkspaceRoot, config, domainCfg.root);
+      const workspaceRoot = resolveEffectiveWorkspaceRoot(
+        this.customWorkspaceRoot,
+        config,
+        domainCfg.root,
+      );
       // SV-02: Enforce workspace containment during ingestion (reject traversal/symlink escape)
       if (!isPathContained(domainCfg.root, workspaceRoot)) {
         throw new Error(
-          `Domain root '${domainCfg.root}' for domain '${domainName}' escapes workspace boundary '${workspaceRoot}'.`
+          `Domain root '${domainCfg.root}' for domain '${domainName}' escapes workspace boundary '${workspaceRoot}'.`,
         );
       }
       const absDomainRoot = resolve(workspaceRoot, domainCfg.root);
@@ -230,7 +280,9 @@ export class IngestionPipeline {
       try {
         const rootStat = statSync(absDomainRoot);
         if (!rootStat.isDirectory()) {
-          throw new Error(`Domain root '${domainCfg.root}' is not a directory.`);
+          throw new Error(
+            `Domain root '${domainCfg.root}' is not a directory.`,
+          );
         }
       } catch (err: any) {
         if (err?.code === "ENOENT") {
@@ -246,7 +298,7 @@ export class IngestionPipeline {
         }
         // SV-01: Permission or I/O failure (EACCES, EPERM, EIO). Do NOT prune, propagate error!
         throw new Error(
-          `Failed to access domain root '${domainCfg.root}' for domain '${domainName}': ${err.message || err}`
+          `Failed to access domain root '${domainCfg.root}' for domain '${domainName}': ${err.message || err}`,
         );
       }
 
@@ -262,11 +314,19 @@ export class IngestionPipeline {
                 .flatMap((name) => {
                   const otherCfg = config.domains[name];
                   return otherCfg
-                    ? [relative(workspaceRoot, resolve(workspaceRoot, otherCfg.root)).replace(/\\/g, "/")]
+                    ? [
+                        relative(
+                          workspaceRoot,
+                          resolve(workspaceRoot, otherCfg.root),
+                        ).replace(/\\/g, "/"),
+                      ]
                     : [];
                 })
                 .filter((child) => {
-                  const fromParent = relative(absDomainRoot, resolve(workspaceRoot, child)).replace(/\\/g, "/");
+                  const fromParent = relative(
+                    absDomainRoot,
+                    resolve(workspaceRoot, child),
+                  ).replace(/\\/g, "/");
                   return (
                     fromParent !== "" &&
                     fromParent !== ".." &&
@@ -274,7 +334,7 @@ export class IngestionPipeline {
                     !isAbsolute(fromParent)
                   );
                 }),
-              options.signal
+              options.signal,
             );
       const activeRelPaths = new Set<string>();
 
@@ -316,7 +376,7 @@ export class IngestionPipeline {
           } catch (error: any) {
             if (error?.code === "ENOENT") {
               throw new SyncConflictError(
-                `Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`
+                `Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`,
               );
             }
             throw error;
@@ -324,13 +384,15 @@ export class IngestionPipeline {
           if (changed) {
             let currentHash: string | undefined;
             try {
-              currentHash = existsSync(item.fullPath) ? computeContentHash(readSourceFile(item.fullPath)) : undefined;
+              currentHash = existsSync(item.fullPath)
+                ? computeContentHash(readSourceFile(item.fullPath))
+                : undefined;
             } catch (error: any) {
               if (error?.code !== "ENOENT") throw error;
             }
             if (currentHash !== item.contentHash) {
               throw new SyncConflictError(
-                `Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`
+                `Source changed during synchronization: '${item.relPath}'. Run sync again after the file stops changing.`,
               );
             }
           }
@@ -346,11 +408,15 @@ export class IngestionPipeline {
                 meta.file.content_hash,
                 meta.file.line_count,
                 meta.mtimeMs,
-                meta.sizeBytes
+                meta.sizeBytes,
               );
               this.repo.setMeta("slices_dirty", "1");
             } else {
-              this.repo.updateFileMetadataOnly(meta.id, meta.mtimeMs, meta.sizeBytes);
+              this.repo.updateFileMetadataOnly(
+                meta.id,
+                meta.mtimeMs,
+                meta.sizeBytes,
+              );
             }
           }
 
@@ -383,11 +449,19 @@ export class IngestionPipeline {
         existingFile?: FileRecord;
       }> = [];
       let candidateBytes = 0;
-      const useWorkerBatchWindow = collectedFiles.length >= DEFAULT_PARALLEL_PARSE_THRESHOLD;
-      const workerBatchFilesLimit = useWorkerBatchWindow ? Math.max(batchFilesLimit, 500) : batchFilesLimit;
-      const workerBatchBytesLimit = useWorkerBatchWindow ? Math.max(batchBytesLimit, 8 * 1024 * 1024) : batchBytesLimit;
+      const useWorkerBatchWindow =
+        collectedFiles.length >= DEFAULT_PARALLEL_PARSE_THRESHOLD;
+      const workerBatchFilesLimit = useWorkerBatchWindow
+        ? Math.max(batchFilesLimit, 500)
+        : batchFilesLimit;
+      const workerBatchBytesLimit = useWorkerBatchWindow
+        ? Math.max(batchBytesLimit, 8 * 1024 * 1024)
+        : batchBytesLimit;
 
-      const handleParsedResult = (c: (typeof pendingParseCandidates)[number], ast: ParsedFileAST) => {
+      const handleParsedResult = (
+        c: (typeof pendingParseCandidates)[number],
+        ast: ParsedFileAST,
+      ) => {
         if (ast.status === "unsupported" || ast.status === "degraded") {
           unsupportedFiles.push(c.relPath);
           if (c.existingFile) removedFiles++;
@@ -400,7 +474,10 @@ export class IngestionPipeline {
               event: "parser_degraded_isolated",
               fields: {
                 file: c.relPath,
-                diagnostics: ast.diagnostics?.map((d) => `${d.code}: ${d.message}`).join("; ").slice(0, 200),
+                diagnostics: ast.diagnostics
+                  ?.map((d) => `${d.code}: ${d.message}`)
+                  .join("; ")
+                  .slice(0, 200),
               },
               workspaceRoot: projectRoot,
               emitStderr: false,
@@ -430,14 +507,21 @@ export class IngestionPipeline {
         if (pendingParseCandidates.length === 0) return;
         options.signal?.throwIfAborted();
         const parseStart = performance.now();
-        const asts = await parseCandidatesBatch(this.parserEngine, pendingParseCandidates, options.signal);
+        const asts = await parseCandidatesBatch(
+          this.parserEngine,
+          pendingParseCandidates,
+          options.signal,
+        );
         parseMs += performance.now() - parseStart;
 
         for (let i = 0; i < pendingParseCandidates.length; i++) {
           const c = pendingParseCandidates[i]!;
           work.parserInvocations++;
           handleParsedResult(c, asts[i]!);
-          if (pendingUpdates.length >= batchFilesLimit || (batchBytes >= batchBytesLimit && pendingUpdates.length > 0)) {
+          if (
+            pendingUpdates.length >= batchFilesLimit ||
+            (batchBytes >= batchBytesLimit && pendingUpdates.length > 0)
+          ) {
             commitBatch();
           }
         }
@@ -450,7 +534,12 @@ export class IngestionPipeline {
         if (pendingMetadataUpdates.length >= batchFilesLimit) commitBatch();
         filesScanned++;
         if (filesScanned % RESOURCE_LIMITS.batchFiles === 0) {
-          options.onProgress?.({ phase: "parsing", status: "progress", processed: filesScanned, total: totalEstimatedFiles });
+          options.onProgress?.({
+            phase: "parsing",
+            status: "progress",
+            processed: filesScanned,
+            total: totalEstimatedFiles,
+          });
           await new Promise<void>((done) => setTimeout(done, 0));
           options.signal?.throwIfAborted();
         }
@@ -462,7 +551,9 @@ export class IngestionPipeline {
             stat = statSync(fullPath);
           } catch (error: any) {
             if (error?.code === "ENOENT") continue;
-            throw new Error(`Failed to inspect source '${relPath}': ${error?.message || error}`);
+            throw new Error(
+              `Failed to inspect source '${relPath}': ${error?.message || error}`,
+            );
           }
         }
 
@@ -495,7 +586,8 @@ export class IngestionPipeline {
         }
         if (
           pendingParseCandidates.length >= workerBatchFilesLimit ||
-          (candidateBytes + sizeBytes > workerBatchBytesLimit && pendingParseCandidates.length > 0)
+          (candidateBytes + sizeBytes > workerBatchBytesLimit &&
+            pendingParseCandidates.length > 0)
         ) {
           await flushParseCandidates();
           await new Promise<void>((done) => setTimeout(done, 0));
@@ -513,12 +605,29 @@ export class IngestionPipeline {
           continue;
         }
         const currentHash = computeContentHash(content);
-        this.verifiedFiles.set(relPath, { ctime: stat.ctimeMs, hash: currentHash });
+        this.verifiedFiles.set(relPath, {
+          ctime: stat.ctimeMs,
+          hash: currentHash,
+        });
 
-        if (existingFile && existingFile.domain_id === domainId && existingFile.content_hash === currentHash) {
+        if (
+          existingFile &&
+          existingFile.domain_id === domainId &&
+          existingFile.content_hash === currentHash
+        ) {
           // Content identical despite mtime bump (e.g. touch) - queue metadata update for batch transaction
-          if (existingFile.mtime_ms !== mtimeMs || existingFile.size_bytes !== sizeBytes || existingFile.archetype !== archetype) {
-            pendingMetadataUpdates.push({ id: existingFile.id, mtimeMs, sizeBytes, file: existingFile, archetype });
+          if (
+            existingFile.mtime_ms !== mtimeMs ||
+            existingFile.size_bytes !== sizeBytes ||
+            existingFile.archetype !== archetype
+          ) {
+            pendingMetadataUpdates.push({
+              id: existingFile.id,
+              mtimeMs,
+              sizeBytes,
+              file: existingFile,
+              archetype,
+            });
           }
           filesSkipped++;
           continue;
@@ -564,7 +673,9 @@ export class IngestionPipeline {
       const pruned = this.repo.pruneEmptyDomains();
       prunedDomains = pruned.prunedDomains;
       if (prunedDomains.length > 0) {
-        const prunedSet = new Set(prunedDomains.map((name) => name.toLowerCase()));
+        const prunedSet = new Set(
+          prunedDomains.map((name) => name.toLowerCase()),
+        );
         for (const key of Object.keys(config.domains)) {
           if (prunedSet.has(key.toLowerCase())) {
             delete config.domains[key];
@@ -575,8 +686,18 @@ export class IngestionPipeline {
       }
     }
 
-    options.onProgress?.({ phase: "parsing", status: "done", processed: filesScanned, total: totalEstimatedFiles });
-    options.onProgress?.({ phase: "resolving", status: "done", symbols: symbolsIndexed, dependencies: dependenciesIndexed });
+    options.onProgress?.({
+      phase: "parsing",
+      status: "done",
+      processed: filesScanned,
+      total: totalEstimatedFiles,
+    });
+    options.onProgress?.({
+      phase: "resolving",
+      status: "done",
+      symbols: symbolsIndexed,
+      dependencies: dependenciesIndexed,
+    });
 
     return finalizeFullSync({
       repo: this.repo,
@@ -609,26 +730,34 @@ export class IngestionPipeline {
     });
   }
 
-  public autoDiscoverDomains(projectRoot: string): Record<string, DomainConfig> {
+  public autoDiscoverDomains(
+    projectRoot: string,
+  ): Record<string, DomainConfig> {
     return TopologyDetector.detect(projectRoot).domains;
   }
 
-  public assertDomainOwnership(config: ValidatedSeptumConfig, projectRoot: string): void {
-    const proposedNames = new Set(Object.keys(config.domains).map(domainNameKey));
+  public assertDomainOwnership(
+    config: ValidatedSeptumConfig,
+    projectRoot: string,
+  ): void {
+    const proposedNames = new Set(
+      Object.keys(config.domains).map(domainNameKey),
+    );
     const retained = Object.fromEntries(
       this.repo
         .getAllDomains()
         .filter((domain) => !proposedNames.has(domainNameKey(domain.name)))
-        .map((domain) => [domain.name, { root: domain.root_path }])
+        .map((domain) => [domain.name, { root: domain.root_path }]),
     );
     assertUniqueDomainRoots({ ...retained, ...config.domains }, projectRoot);
   }
 
   public refreshDependencyTargets(
     config: ValidatedSeptumConfig,
-    options: { fullRefresh?: boolean; updatedPaths?: ReadonlySet<string> } = {}
+    options: { fullRefresh?: boolean; updatedPaths?: ReadonlySet<string> } = {},
   ): number {
-    const resolvedTargetsDirty = this.repo.getMeta("resolved_targets_dirty") === "1";
+    const resolvedTargetsDirty =
+      this.repo.getMeta("resolved_targets_dirty") === "1";
     const fullRefresh = Boolean(options.fullRefresh || resolvedTargetsDirty);
     const updatedPaths = options.updatedPaths ?? new Set<string>();
     if (!fullRefresh && updatedPaths.size === 0) return 0;
@@ -636,7 +765,7 @@ export class IngestionPipeline {
     const projectRoot = resolveEffectiveWorkspaceRoot(
       this.customWorkspaceRoot,
       config,
-      Object.values(config.domains)[0]?.root ?? "."
+      Object.values(config.domains)[0]?.root ?? ".",
     );
     let effectiveConfig = config;
     if (Object.keys(config.domains).length === 0) {
@@ -655,10 +784,15 @@ export class IngestionPipeline {
       }
       effectiveConfig = { ...config, domains: normalizedDomains };
     }
-    const updatedCount = refreshResolvedDependencyTargets(this.repo, projectRoot, effectiveConfig, {
-      fullRefresh,
-      updatedPaths,
-    });
+    const updatedCount = refreshResolvedDependencyTargets(
+      this.repo,
+      projectRoot,
+      effectiveConfig,
+      {
+        fullRefresh,
+        updatedPaths,
+      },
+    );
     this.repo.runInTransaction(() => {
       this.repo.setMeta("resolved_targets_dirty", "");
       this.repo.setMeta("resolved_targets_ready", "1");
@@ -670,7 +804,10 @@ export class IngestionPipeline {
     return updatedCount;
   }
 
-  public removeFile(path: string, reason?: "file_too_large" | "unsupported"): void {
+  public removeFile(
+    path: string,
+    reason?: "file_too_large" | "unsupported",
+  ): void {
     this.repo.runInTransaction(() => {
       removeIndexedFile(this.repo, path);
       this.repo.clearVerticalSlices();
@@ -684,7 +821,10 @@ export class IngestionPipeline {
    * JIT single-file ingestion: quickly verifies and updates a single file's AST,
    * symbols, and dependencies in SQLite if its mtime or content hash has changed.
    */
-  public async ingestFile(targetFilePath: string, config: ValidatedSeptumConfig): Promise<boolean> {
+  public async ingestFile(
+    targetFilePath: string,
+    config: ValidatedSeptumConfig,
+  ): Promise<boolean> {
     const projectRoot = this.customWorkspaceRoot || resolveWorkspaceRoot();
     try {
       this.assertDomainOwnership(config, projectRoot);
@@ -698,7 +838,7 @@ export class IngestionPipeline {
       projectRoot,
       targetFilePath,
       config,
-      (path, reason) => this.removeFile(path, reason)
+      (path, reason) => this.removeFile(path, reason),
     );
   }
 }

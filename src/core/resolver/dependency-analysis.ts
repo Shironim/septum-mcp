@@ -1,84 +1,33 @@
 import { posix } from "node:path";
 import type {
+  DependencyQueryStore,
   FileConnectionsSummary,
   GetSymbolImpactResponse,
   ImportRelationship,
+  IndexedDependency,
   SymbolReference,
 } from "../../types/index.ts";
-import { collectImportEvidence, type ImportEvidence, type IndexedDependency } from "./import-evidence.ts";
+import {
+  collectImportEvidence,
+  type ImportEvidence,
+} from "./import-evidence.ts";
+import { escapeRegExp } from "./path-resolver.ts";
 import { analyzeSymbolImpact } from "./symbol-impact.ts";
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-export interface DependencyQueryStore {
-  getWorkspaceRootMeta(): string | undefined;
-  getIndexedFilesForEvidence(sourceFile?: string): Array<{ path: string; content_hash: string; domain_id: number }>;
-  getDomainsForEvidence(): Array<{ name: string; root_path: string }>;
-  hasIndexedFile(path: string): boolean;
-  getAllDependenciesWithDomains(sourceFile?: string): Array<IndexedDependency & { resolved_target_file?: string | null }>;
-  getDependenciesForFiles(filePaths: string[]): IndexedDependency[];
-  getDependenciesBySourceOrResolvedTarget?(paths: string[]): Array<IndexedDependency & { resolved_target_file?: string | null }>;
-  getNullResolvedInternalDependencies?(): Array<IndexedDependency & { resolved_target_file?: string | null }>;
-  getIndexedFilesByPaths(filePaths: string[]): Array<{ path: string; content_hash: string; domain_id: number }>;
-  getAllFileSummaries(): Array<{ id: number; domain_id: number; path: string }>;
-  getAllInternalDependencyTargets(): Array<{ source_file_id: number; target_symbol_or_path: string }>;
-  findImpactMethodCandidates(trimmed: string, container: string, method: string, domain?: string): Array<{
-    name: string;
-    kind: string;
-    signature: string;
-    line_start: number;
-    line_end: number;
-    file_path: string;
-    domain_name?: string | null;
-  }>;
-  findImpactContainerCandidates(trimmed: string, container: string, domain?: string): Array<{
-    name: string;
-    kind: string;
-    line_start: number;
-    line_end: number;
-    file_path: string;
-    domain_name?: string | null;
-  }>;
-  queryDependenciesForImpact(patterns: {
-    container: string;
-    trimmed: string;
-    stems: string[];
-  }): Array<{
-    file: string;
-    line_number: number;
-    target_symbol_or_path: string;
-    import_statement: string;
-    domain_name?: string | null;
-  }>;
-  findSameDirectoryPackageFiles(dirs: string[]): Array<{ path: string; domain_name: string | null }>;
-  findSymbolsForFiles(filePaths: string[]): Array<{
-    name: string;
-    kind: string;
-    signature: string;
-    line_start: number;
-    line_end: number;
-    path: string;
-  }>;
-  findFileSymbolNames(cleanPath: string): string[];
-  queryDependenciesForFileInbound(cleanPath: string, baseName: string, symbolNames: string[]): Array<{
-    file: string;
-    target: string;
-    stmt: string;
-  }>;
-}
+export type { DependencyQueryStore };
 
 export function buildImportEvidence(
   store: DependencyQueryStore,
   workspaceRoot?: string,
   sourceFile?: string,
-  verifyFile?: (file: string) => boolean
+  verifyFile?: (file: string) => boolean,
 ): ImportEvidence {
   const root = workspaceRoot ?? store.getWorkspaceRootMeta();
   if (!root) return { dependencies: [], relationships: [], staleFiles: [] };
   const files = store.getIndexedFilesForEvidence(sourceFile);
-  const domains = store.getDomainsForEvidence().sort((a, b) => b.root_path.length - a.root_path.length);
+  const domains = store
+    .getDomainsForEvidence()
+    .sort((a, b) => b.root_path.length - a.root_path.length);
   const dependencies = store.getAllDependenciesWithDomains(sourceFile);
   return collectImportEvidence({
     root,
@@ -86,14 +35,17 @@ export function buildImportEvidence(
     domains,
     dependencies,
     verifyFile,
-    hasAdditionalIndexedFile: sourceFile === undefined ? undefined : (file) => store.hasIndexedFile(file),
+    hasAdditionalIndexedFile:
+      sourceFile === undefined
+        ? undefined
+        : (file) => store.hasIndexedFile(file),
   });
 }
 
 export function buildImportRelationships(
   store: DependencyQueryStore,
   workspaceRoot?: string,
-  sourceFile?: string
+  sourceFile?: string,
 ): ImportRelationship[] {
   return buildImportEvidence(store, workspaceRoot, sourceFile).relationships;
 }
@@ -105,7 +57,7 @@ export function buildScopedImportRelationships(
     sourceFiles?: ReadonlySet<string>;
     targetCandidateFiles?: ReadonlySet<string>;
     sourceOrTargetPaths?: ReadonlySet<string>;
-  } = {}
+  } = {},
 ): ImportRelationship[] {
   const { sourceFiles, targetCandidateFiles, sourceOrTargetPaths } = options;
   if (!sourceFiles && !targetCandidateFiles && !sourceOrTargetPaths) {
@@ -129,11 +81,17 @@ export function buildScopedImportRelationships(
     }
     const tokenList = Array.from(targetTokens);
 
-    if (store.getDependenciesBySourceOrResolvedTarget && store.getNullResolvedInternalDependencies) {
+    if (
+      store.getDependenciesBySourceOrResolvedTarget &&
+      store.getNullResolvedInternalDependencies
+    ) {
       const merged = new Map<string, IndexedDependency>();
-      const depKey = (d: IndexedDependency) => `${d.source_file}\0${d.line_number}\0${d.target}\0${d.statement}`;
+      const depKey = (d: IndexedDependency) =>
+        `${d.source_file}\0${d.line_number}\0${d.target}\0${d.statement}`;
 
-      for (const dep of store.getDependenciesBySourceOrResolvedTarget(pathList)) {
+      for (const dep of store.getDependenciesBySourceOrResolvedTarget(
+        pathList,
+      )) {
         merged.set(depKey(dep), dep);
       }
 
@@ -174,11 +132,19 @@ export function buildScopedImportRelationships(
         const rawBase = parts.pop()?.replace(/\.[^.]+$/, "") || "";
         const parentDir = parts.pop() || "";
         const symbolNames = store.findFileSymbolNames(cleanPath);
-        for (const row of store.queryDependenciesForFileInbound(cleanPath, rawBase, symbolNames)) {
+        for (const row of store.queryDependenciesForFileInbound(
+          cleanPath,
+          rawBase,
+          symbolNames,
+        )) {
           scopedSources.add(row.file);
         }
         if (parentDir.length >= 3 && parentDir !== rawBase) {
-          for (const row of store.queryDependenciesForFileInbound(cleanPath, parentDir, [])) {
+          for (const row of store.queryDependenciesForFileInbound(
+            cleanPath,
+            parentDir,
+            [],
+          )) {
             scopedSources.add(row.file);
           }
         }
@@ -191,9 +157,13 @@ export function buildScopedImportRelationships(
 
   if (dependencies.length === 0) return [];
 
-  const uniqueSources = Array.from(new Set(dependencies.map((d) => d.source_file)));
+  const uniqueSources = Array.from(
+    new Set(dependencies.map((d) => d.source_file)),
+  );
   const files = store.getIndexedFilesByPaths(uniqueSources);
-  const domains = store.getDomainsForEvidence().sort((a, b) => b.root_path.length - a.root_path.length);
+  const domains = store
+    .getDomainsForEvidence()
+    .sort((a, b) => b.root_path.length - a.root_path.length);
   return collectImportEvidence({
     root,
     files,
@@ -203,10 +173,10 @@ export function buildScopedImportRelationships(
   }).relationships;
 }
 
-export function buildDomainFileConnections(
+function buildDomainFileConnections(
   store: DependencyQueryStore,
   domainId?: number,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ): Map<string, FileConnectionsSummary> {
   const root = workspaceRoot ?? store.getWorkspaceRootMeta();
   if (root) {
@@ -251,7 +221,10 @@ export function buildDomainFileConnections(
   }
 
   const allFiles = store.getAllFileSummaries();
-  const fileById = new Map<number, { id: number; domain_id: number; path: string }>();
+  const fileById = new Map<
+    number,
+    { id: number; domain_id: number; path: string }
+  >();
   const fileByNormPath = new Map<string, string>();
   const fileByNoExtPath = new Map<string, string>();
 
@@ -266,21 +239,33 @@ export function buildDomainFileConnections(
     }
   }
 
-  const resolveInternalTarget = (sourcePath: string, rawTarget: string): string | null => {
-    const cleaned = rawTarget.trim().replace(/^['"]|['"]$/g, "").replace(/\\/g, "/");
+  const resolveInternalTarget = (
+    sourcePath: string,
+    rawTarget: string,
+  ): string | null => {
+    const cleaned = rawTarget
+      .trim()
+      .replace(/^['"]|['"]$/g, "")
+      .replace(/\\/g, "/");
     if (!cleaned) return null;
 
     if (cleaned.startsWith(".")) {
       const srcDir = posix.dirname(sourcePath.replace(/\\/g, "/"));
-      const joined = posix.normalize(posix.join(srcDir, cleaned)).replace(/^\.\//, "");
+      const joined = posix
+        .normalize(posix.join(srcDir, cleaned))
+        .replace(/^\.\//, "");
       const lowerJoined = joined.toLowerCase();
-      const exact = fileByNormPath.get(lowerJoined) ?? fileByNoExtPath.get(lowerJoined.replace(/\.[^/.]+$/, ""));
+      const exact =
+        fileByNormPath.get(lowerJoined) ??
+        fileByNoExtPath.get(lowerJoined.replace(/\.[^/.]+$/, ""));
       if (exact) return exact;
     }
 
     const aliasClean = cleaned.replace(/^@\//, "src/").replace(/^\.\//, "");
     const lowerAlias = aliasClean.toLowerCase();
-    const byAlias = fileByNormPath.get(lowerAlias) ?? fileByNoExtPath.get(lowerAlias.replace(/\.[^/.]+$/, ""));
+    const byAlias =
+      fileByNormPath.get(lowerAlias) ??
+      fileByNoExtPath.get(lowerAlias.replace(/\.[^/.]+$/, ""));
     if (byAlias) return byAlias;
 
     for (const [noExt, origPath] of fileByNoExtPath.entries()) {
@@ -301,7 +286,10 @@ export function buildDomainFileConnections(
   for (const dep of store.getAllInternalDependencyTargets()) {
     const srcFile = fileById.get(dep.source_file_id);
     if (!srcFile) continue;
-    const resolvedTarget = resolveInternalTarget(srcFile.path, dep.target_symbol_or_path);
+    const resolvedTarget = resolveInternalTarget(
+      srcFile.path,
+      dep.target_symbol_or_path,
+    );
     if (resolvedTarget && resolvedTarget !== srcFile.path) {
       importsFromMap.get(srcFile.path)?.add(resolvedTarget);
       if (!importedByMap.has(resolvedTarget)) {
@@ -329,7 +317,7 @@ export function buildDomainFileConnections(
 export function buildFileConnections(
   store: DependencyQueryStore,
   filePath: string,
-  workspaceRoot?: string
+  workspaceRoot?: string,
 ): FileConnectionsSummary {
   const clean = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const allConns = buildDomainFileConnections(store, undefined, workspaceRoot);
@@ -346,7 +334,12 @@ export function buildFileConnections(
 export function buildSymbolImpact(
   store: DependencyQueryStore,
   symbolQuery: string,
-  options: { domain?: string; workspaceRoot?: string; filePath?: string; reference?: SymbolReference } = {}
+  options: {
+    domain?: string;
+    workspaceRoot?: string;
+    filePath?: string;
+    reference?: SymbolReference;
+  } = {},
 ): GetSymbolImpactResponse {
   const trimmed = symbolQuery.trim();
   if (!trimmed) {
@@ -386,10 +379,17 @@ export function buildSymbolImpact(
 
   if (targetMethod) {
     targetSymRows = store
-      .findImpactMethodCandidates(trimmed, targetContainer, targetMethod, options.domain)
+      .findImpactMethodCandidates(
+        trimmed,
+        targetContainer,
+        targetMethod,
+        options.domain,
+      )
       .filter((row) => {
         if (row.name !== targetMethod) return true;
-        const receiver = row.signature.match(/^func\s*\(\s*(?:[A-Za-z_]\w*\s+)?\*?([A-Za-z_]\w*)(?:\[[^\]]+\])?\s*\)/);
+        const receiver = row.signature.match(
+          /^func\s*\(\s*(?:[A-Za-z_]\w*\s+)?\*?([A-Za-z_]\w*)(?:\[[^\]]+\])?\s*\)/,
+        );
         return receiver?.[1] === targetContainer;
       });
 
@@ -407,7 +407,11 @@ export function buildSymbolImpact(
       };
     }
   } else {
-    targetSymRows = store.findImpactContainerCandidates(trimmed, targetContainer, options.domain);
+    targetSymRows = store.findImpactContainerCandidates(
+      trimmed,
+      targetContainer,
+      options.domain,
+    );
     if (targetSymRows.length === 0) {
       return {
         target_symbol: trimmed,
@@ -423,9 +427,13 @@ export function buildSymbolImpact(
     }
   }
 
-  const targetFilePath = (options.filePath ?? options.reference?.file_path)?.replace(/\\/g, "/");
+  const targetFilePath = (
+    options.filePath ?? options.reference?.file_path
+  )?.replace(/\\/g, "/");
   if (targetFilePath) {
-    targetSymRows = targetSymRows.filter((r) => r.file_path.replace(/\\/g, "/") === targetFilePath);
+    targetSymRows = targetSymRows.filter(
+      (r) => r.file_path.replace(/\\/g, "/") === targetFilePath,
+    );
     if (targetSymRows.length === 0) {
       return {
         target_symbol: trimmed,
@@ -441,18 +449,27 @@ export function buildSymbolImpact(
     }
   }
 
-  const definingFiles = new Set<string>(targetSymRows.map((r) => r.file_path.replace(/\\/g, "/")));
+  const definingFiles = new Set<string>(
+    targetSymRows.map((r) => r.file_path.replace(/\\/g, "/")),
+  );
   const domainByFile = new Map<string, string>();
   for (const row of targetSymRows) {
-    if (row.domain_name) domainByFile.set(row.file_path.replace(/\\/g, "/"), row.domain_name);
+    if (row.domain_name)
+      domainByFile.set(row.file_path.replace(/\\/g, "/"), row.domain_name);
   }
 
   const definingFileStems = Array.from(
     new Set(
       Array.from(definingFiles)
-        .map((p) => p.split("/").pop()?.replace(/\.[^.]+$/, "") || "")
-        .filter((s) => s.length >= 2)
-    )
+        .map(
+          (p) =>
+            p
+              .split("/")
+              .pop()
+              ?.replace(/\.[^.]+$/, "") || "",
+        )
+        .filter((s) => s.length >= 2),
+    ),
   );
 
   const rawDepRows = store.queryDependenciesForImpact({
@@ -462,14 +479,22 @@ export function buildSymbolImpact(
   });
 
   const isTargetedFile = Boolean(targetFilePath);
-  const definingFileMatchers = new Map<string, { suffixRes: RegExp[]; barrelRes: RegExp[] }>();
+  const definingFileMatchers = new Map<
+    string,
+    { suffixRes: RegExp[]; barrelRes: RegExp[] }
+  >();
   for (const df of definingFiles) {
     const clean = df.replace(/\.[^.]+$/, "");
     const parts = clean.split("/");
     const suffixRes: RegExp[] = [];
     for (let i = 0; i < parts.length; i++) {
       const escaped = escapeRegExp(parts.slice(i).join("/"));
-      suffixRes.push(new RegExp(`(?:^|[\\\\/\"\x27.@:])(?:${escaped})(?:$|[\\\\/\"\x27;:.()\\s]|\\.[^\\\\/]+)`, "i"));
+      suffixRes.push(
+        new RegExp(
+          `(?:^|[\\\\/\"\x27.@:])(?:${escaped})(?:$|[\\\\/\"\x27;:.()\\s]|\\.[^\\\\/]+)`,
+          "i",
+        ),
+      );
     }
     const barrelRes: RegExp[] = [];
     // Support barrel imports (e.g. `@/lib/api/links` -> `.../links/get-links-for-workspace.ts`)
@@ -479,13 +504,22 @@ export function buildSymbolImpact(
       const dirParts = dirClean.split("/");
       for (let i = 0; i < dirParts.length; i++) {
         const dirSuffix = escapeRegExp(dirParts.slice(i).join("/"));
-        barrelRes.push(new RegExp(`(?:^|[\\\\/]|@/)(?:${dirSuffix})(?:/index(?:\\.[^\\\\/]+)?)?$`, "i"));
+        barrelRes.push(
+          new RegExp(
+            `(?:^|[\\\\/]|@/)(?:${dirSuffix})(?:/index(?:\\.[^\\\\/]+)?)?$`,
+            "i",
+          ),
+        );
       }
     }
     definingFileMatchers.set(df, { suffixRes, barrelRes });
   }
 
-  const matchesDefiningFile = (df: string, stmt: string, target: string): boolean => {
+  const matchesDefiningFile = (
+    df: string,
+    stmt: string,
+    target: string,
+  ): boolean => {
     const matcher = definingFileMatchers.get(df);
     if (!matcher) return false;
     const normStmt = stmt.replace(/\\/g, "/");
@@ -496,13 +530,18 @@ export function buildSymbolImpact(
     return matcher.barrelRes.some((barrelRe) => barrelRe.test(normTarget));
   };
 
-  const targetContainerShort = targetContainer.split(/[\\/]/).pop() ?? targetContainer;
-  const containerWordRegex = targetContainerShort !== targetContainer
-    ? new RegExp(`\\b(?:${escapeRegExp(targetContainer)}|${escapeRegExp(targetContainerShort)})\\b`)
-    : new RegExp(`\\b${escapeRegExp(targetContainer)}\\b`);
+  const targetContainerShort =
+    targetContainer.split(/[\\/]/).pop() ?? targetContainer;
+  const containerWordRegex =
+    targetContainerShort !== targetContainer
+      ? new RegExp(
+          `\\b(?:${escapeRegExp(targetContainer)}|${escapeRegExp(targetContainerShort)})\\b`,
+        )
+      : new RegExp(`\\b${escapeRegExp(targetContainer)}\\b`);
   const depRows = rawDepRows.filter((row) => {
     const normCallerFile = String(row.file).replace(/\\/g, "/");
-    if (row.domain_name) domainByFile.set(normCallerFile, String(row.domain_name));
+    if (row.domain_name)
+      domainByFile.set(normCallerFile, String(row.domain_name));
     if (definingFiles.has(normCallerFile)) return false;
 
     const stmt = String(row.import_statement || "");
@@ -510,7 +549,9 @@ export function buildSymbolImpact(
 
     if (containerWordRegex.test(stmt) || containerWordRegex.test(target)) {
       if (isTargetedFile) {
-        const matchesDefining = Array.from(definingFiles).some((df) => matchesDefiningFile(df, stmt, target));
+        const matchesDefining = Array.from(definingFiles).some((df) =>
+          matchesDefiningFile(df, stmt, target),
+        );
         if (!matchesDefining) return false;
       }
       return true;
@@ -518,7 +559,9 @@ export function buildSymbolImpact(
 
     if (!stmt.includes("{")) {
       for (const stem of definingFileStems) {
-        const stemRegex = new RegExp(`(?:^|[\\\\/])${escapeRegExp(stem)}(?:\\.[^\\\\/]+)?$`);
+        const stemRegex = new RegExp(
+          `(?:^|[\\\\/])${escapeRegExp(stem)}(?:\\.[^\\\\/]+)?$`,
+        );
         if (stemRegex.test(target)) return true;
       }
     }
@@ -535,7 +578,9 @@ export function buildSymbolImpact(
     }
   }
   if (implicitLangDirs.size > 0) {
-    for (const r of store.findSameDirectoryPackageFiles(Array.from(implicitLangDirs))) {
+    for (const r of store.findSameDirectoryPackageFiles(
+      Array.from(implicitLangDirs),
+    )) {
       const norm = r.path.replace(/\\/g, "/");
       if (r.domain_name) domainByFile.set(norm, r.domain_name);
       if (!definingFiles.has(norm) && /\.(go|php|java|cs)$/i.test(norm)) {
@@ -544,13 +589,21 @@ export function buildSymbolImpact(
     }
   }
 
-  const uniqueCallerFiles = Array.from(new Set(depRows.map((r) => String(r.file))));
+  const uniqueCallerFiles = Array.from(
+    new Set(depRows.map((r) => String(r.file))),
+  );
   const allSymbolLookupFiles = Array.from(
-    new Set([...uniqueCallerFiles, ...definingFiles, ...implicitPackageFiles])
+    new Set([...uniqueCallerFiles, ...definingFiles, ...implicitPackageFiles]),
   );
   const callerSymbolsByFile = new Map<
     string,
-    Array<{ name: string; kind: string; signature: string; line_start: number; line_end: number }>
+    Array<{
+      name: string;
+      kind: string;
+      signature: string;
+      line_start: number;
+      line_end: number;
+    }>
   >();
 
   if (allSymbolLookupFiles.length > 0) {
@@ -577,7 +630,7 @@ export function buildSymbolImpact(
 export function buildFileInboundImpact(
   store: DependencyQueryStore,
   filePath: string,
-  precomputedRelationships?: ImportRelationship[]
+  precomputedRelationships?: ImportRelationship[],
 ): {
   direct_dependents_count: number;
   top_consumers: string[];
@@ -585,26 +638,40 @@ export function buildFileInboundImpact(
   risk_level: "low" | "medium" | "high";
 } {
   const cleanPath = filePath.replace(/\\/g, "/");
-  const baseName = cleanPath.split("/").pop()?.replace(/\.[^.]+$/, "") || "";
+  const baseName =
+    cleanPath
+      .split("/")
+      .pop()
+      ?.replace(/\.[^.]+$/, "") || "";
   const symbols = store.findFileSymbolNames(cleanPath);
 
   const matchedFiles = new Set<string>();
-  const relationships = precomputedRelationships ?? buildScopedImportRelationships(store, undefined, {
-    targetCandidateFiles: new Set([cleanPath]),
-  });
+  const relationships =
+    precomputedRelationships ??
+    buildScopedImportRelationships(store, undefined, {
+      targetCandidateFiles: new Set([cleanPath]),
+    });
   if (relationships.length > 0) {
     for (const edge of relationships) {
-      if (edge.freshness !== "current" || edge.resolution.status !== "resolved") continue;
+      if (edge.freshness !== "current" || edge.resolution.status !== "resolved")
+        continue;
       if (edge.source.file === cleanPath) continue;
       if (edge.resolution.targets.some((t) => t.files.includes(cleanPath))) {
         matchedFiles.add(edge.source.file);
       }
     }
   } else {
-    const depRows = store.queryDependenciesForFileInbound(cleanPath, baseName, symbols);
+    const depRows = store.queryDependenciesForFileInbound(
+      cleanPath,
+      baseName,
+      symbols,
+    );
     const baseBoundary =
       baseName.length >= 3
-        ? new RegExp(`(?:^|[\\/\\\\.])${escapeRegExp(baseName)}(?:\\.[^.\\/\\\\]+)?$`, "i")
+        ? new RegExp(
+            `(?:^|[\\/\\\\.])${escapeRegExp(baseName)}(?:\\.[^.\\/\\\\]+)?$`,
+            "i",
+          )
         : null;
     const symNames = symbols
       .slice(0, 8)

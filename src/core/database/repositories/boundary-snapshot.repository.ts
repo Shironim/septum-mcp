@@ -73,7 +73,7 @@ export class BoundarySnapshotRepository {
           partial_reasons_json = excluded.partial_reasons_json,
           violations_json = excluded.violations_json,
           warnings_json = excluded.warnings_json,
-          created_at = excluded.created_at`
+          created_at = excluded.created_at`,
       )
       .run(
         params.snapshot_key,
@@ -85,7 +85,7 @@ export class BoundarySnapshotRepository {
         JSON.stringify(params.partial_reasons),
         JSON.stringify(params.violations),
         JSON.stringify(params.warnings),
-        createdAt
+        createdAt,
       );
 
     return {
@@ -108,7 +108,7 @@ export class BoundarySnapshotRepository {
         `SELECT snapshot_key, scope, domain, workspace_revision, enforcement_mode,
                 is_partial, partial_reasons_json, violations_json, warnings_json, created_at
          FROM boundary_snapshots
-         WHERE snapshot_key = ?`
+         WHERE snapshot_key = ?`,
       )
       .get(snapshotKey);
 
@@ -122,8 +122,12 @@ export class BoundarySnapshotRepository {
       enforcement_mode: row.enforcement_mode,
       is_partial: Boolean(row.is_partial),
       partial_reasons: JSON.parse(row.partial_reasons_json || "[]") as string[],
-      violations: JSON.parse(row.violations_json || "[]") as StoredBoundarySnapshotItem[],
-      warnings: JSON.parse(row.warnings_json || "[]") as StoredBoundarySnapshotItem[],
+      violations: JSON.parse(
+        row.violations_json || "[]",
+      ) as StoredBoundarySnapshotItem[],
+      warnings: JSON.parse(
+        row.warnings_json || "[]",
+      ) as StoredBoundarySnapshotItem[],
       created_at: row.created_at,
     };
   }

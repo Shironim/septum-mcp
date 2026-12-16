@@ -17,7 +17,11 @@ export function indexLineOffsets(source: string): LineOffsets {
   return { lineStarts, lineEnds };
 }
 
-export function getCachedLineOffsets(scope: object, key: string, source: string): LineOffsets {
+export function getCachedLineOffsets(
+  scope: object,
+  key: string,
+  source: string,
+): LineOffsets {
   let byKey = lineOffsetCache.get(scope);
   if (!byKey) {
     byKey = new Map();
@@ -35,10 +39,11 @@ export function sliceSourceLines(
   source: string,
   startLine: number,
   endLine: number,
-  offsets: LineOffsets = indexLineOffsets(source)
+  offsets: LineOffsets = indexLineOffsets(source),
 ): string {
   const { lineStarts, lineEnds } = offsets;
   const startIdx = lineStarts[Math.max(0, startLine - 1)] ?? 0;
-  const endIdx = lineEnds[Math.min(lineEnds.length - 1, endLine - 1)] ?? source.length;
+  const endIdx =
+    lineEnds[Math.min(lineEnds.length - 1, endLine - 1)] ?? source.length;
   return source.slice(startIdx, endIdx);
 }

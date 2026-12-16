@@ -1,3 +1,5 @@
+import { buildImportRelationships } from "../resolver/dependency-analysis.ts";
+import { buildSymbolDetails } from "./symbol-details.ts";
 import { resolve } from "node:path";
 import type { SeptumRepository } from "../database/repository.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
@@ -8,22 +10,21 @@ import { readSourceFile } from "../resources/source-files.ts";
 import {
   pageContext,
   response,
-  budgetedResponse,
   type ContextItem,
   type SourceItem,
 } from "./context-page.ts";
 import type { ContextQuery } from "./context.ts";
 import { indexLineOffsets, sliceSourceLines } from "./source-slice-io.ts";
 
-export const UNIVERSAL_CONTEXT_POLICY = "referenced-universal-declarations/v1";
+const UNIVERSAL_CONTEXT_POLICY = "referenced-universal-declarations/v1";
 
 export async function retrieveUniversalContext(
   repo: SeptumRepository,
-  config: ValidatedSeptumConfig,
+  _config: ValidatedSeptumConfig,
   query: ContextQuery,
   target: SymbolCandidate,
   workspaceRoot: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
   const root = resolve(workspaceRoot);
@@ -32,34 +33,51 @@ export async function retrieveUniversalContext(
 
   const targetFile = repo.getFileByPath(target.file_path);
   if (!targetFile) {
-    return response({ status: "file_not_indexed", message: `File '${target.file_path}' is not indexed.` });
+    return response({
+      status: "file_not_indexed",
+      message: `File '${target.file_path}' is not indexed.`,
+    });
   }
 
-  const queryId = computeContentHash(JSON.stringify({
-    root,
-    target: target.name,
-    file_path: target.file_path,
-    policy: UNIVERSAL_CONTEXT_POLICY,
-    budget,
-  }));
-  let cursor: { query: string; snapshot: string; offset: number; source_offset?: number } | undefined;
+  const queryId = computeContentHash(
+    JSON.stringify({
+      root,
+      target: target.name,
+      file_path: target.file_path,
+      policy: UNIVERSAL_CONTEXT_POLICY,
+      budget,
+    }),
+  );
+  let cursor:
+    | {
+        query: string;
+        snapshot: string;
+        offset: number;
+        source_offset?: number;
+      }
+    | undefined;
   if (query.continuation) {
     try {
-      cursor = JSON.parse(Buffer.from(query.continuation, "base64url").toString("utf8"));
+      cursor = JSON.parse(
+        Buffer.from(query.continuation, "base64url").toString("utf8"),
+      );
       if (
         !cursor ||
         cursor.query !== queryId ||
         typeof cursor.snapshot !== "string" ||
         !Number.isSafeInteger(cursor.offset) ||
         cursor.offset < 0 ||
-        (cursor.source_offset !== undefined && (!Number.isSafeInteger(cursor.source_offset) || cursor.source_offset < 0))
+        (cursor.source_offset !== undefined &&
+          (!Number.isSafeInteger(cursor.source_offset) ||
+            cursor.source_offset < 0))
       ) {
         throw new Error("invalid");
       }
     } catch {
       return response({
         status: "invalid_continuation",
-        message: "Continuation must match the target, workspace, policy and budget; restart retrieval.",
+        message:
+          "Continuation must match the target, workspace, policy and budget; restart retrieval.",
       });
     }
   }
@@ -69,7 +87,10 @@ export async function retrieveUniversalContext(
     assertPathContained(target.file_path, root, "Universal context");
     targetSource = readSourceFile(resolve(root, target.file_path));
   } catch {
-    return response({ status: "source_unavailable", message: `Could not read source file '${target.file_path}'.` });
+    return response({
+      status: "source_unavailable",
+      message: `Could not read source file '${target.file_path}'.`,
+    });
   }
 
   const currentHash = computeContentHash(targetSource);
@@ -80,7 +101,11 @@ export async function retrieveUniversalContext(
     });
   }
 
-  const targetText = sliceSourceLines(targetSource, target.line_start, target.line_end);
+  const targetText = sliceSourceLines(
+    targetSource,
+    target.line_start,
+    target.line_end,
+  );
 
   const items: ContextItem[] = [];
   const emittedKeys = new Set<string>();
@@ -106,9 +131,16 @@ export async function retrieveUniversalContext(
   items.push(targetItem);
 
   // 2. Import relationships from target file
-  const fileRels = repo.getImportRelationships(root, target.file_path);
+  const fileRels = buildImportRelationships(
+    repo.dependencies,
+    root,
+    target.file_path,
+  );
   for (const edge of fileRels) {
-    if (edge.source.line >= target.line_start && edge.source.line <= target.line_end) {
+    if (
+      edge.source.line >= target.line_start &&
+      edge.source.line <= target.line_end
+    ) {
       items.push({
         kind: "relationship",
         reason: "target_file_import",
@@ -119,7 +151,7 @@ export async function retrieveUniversalContext(
 
   // 3. Inspect direct outbound calls & symbol dependencies if maxDepth > 0
   if (maxDepth > 0) {
-    const details = repo.getSymbolDetails(target.name, {
+    const details = buildSymbolDetails(repo, target.name, {
       filePath: target.file_path,
       workspaceRoot: root,
     });
@@ -130,7 +162,9 @@ export async function retrieveUniversalContext(
       const candidates = repo.findSymbolsByName(callName, {
         domain: query.domain,
       });
-      const resolved = candidates.find(c => c.file_path === target.file_path) ?? candidates[0];
+      const resolved =
+        candidates.find((c) => c.file_path === target.file_path) ??
+        candidates[0];
       if (resolved) {
         const key = `${resolved.file_path}:${resolved.line_start}-${resolved.line_end}`;
         if (emittedKeys.has(key)) continue;
@@ -143,8 +177,12 @@ export async function retrieveUniversalContext(
           if (computeContentHash(resSource) !== resFile.content_hash) continue;
 
           const offsets = indexLineOffsets(resSource);
-          const sIdx = offsets.lineStarts[Math.max(0, resolved.line_start - 1)] ?? 0;
-          const eIdx = offsets.lineEnds[Math.min(offsets.lineEnds.length - 1, resolved.line_end - 1)] ?? resSource.length;
+          const sIdx =
+            offsets.lineStarts[Math.max(0, resolved.line_start - 1)] ?? 0;
+          const eIdx =
+            offsets.lineEnds[
+              Math.min(offsets.lineEnds.length - 1, resolved.line_end - 1)
+            ] ?? resSource.length;
           const text = resSource.slice(sIdx, eIdx);
 
           items.push({
@@ -152,7 +190,10 @@ export async function retrieveUniversalContext(
             selection_role: "implementation",
             depth: 1,
             name: resolved.name,
-            reason: resolved.file_path === target.file_path ? "local_dependency" : "direct_import_declaration",
+            reason:
+              resolved.file_path === target.file_path
+                ? "local_dependency"
+                : "direct_import_declaration",
             source: {
               file_path: resolved.file_path,
               indexed_content_hash: resFile.content_hash,
@@ -168,10 +209,14 @@ export async function retrieveUniversalContext(
     }
   }
 
-  if (cursor && (cursor.snapshot !== currentHash || cursor.offset >= items.length)) {
+  if (
+    cursor &&
+    (cursor.snapshot !== currentHash || cursor.offset >= items.length)
+  ) {
     return response({
       status: "stale_continuation",
-      message: "Input/index identity changed or the page is invalid; restart retrieval.",
+      message:
+        "Input/index identity changed or the page is invalid; restart retrieval.",
     });
   }
 

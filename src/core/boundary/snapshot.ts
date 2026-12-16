@@ -7,7 +7,7 @@ import { getCanonicalCycleKey } from "./evaluator.ts";
 
 export function resolveBoundarySnapshotKey(
   scope: "all" | "domain" | "staged",
-  domain?: string
+  domain?: string,
 ): string {
   if (scope === "domain" && domain) {
     return `domain:${domain.trim().toLowerCase()}`;
@@ -24,13 +24,15 @@ function normalizePath(pathValue: string): string {
  * Import line shifts within the same file preserve identity; duplicate identical
  * imports in a file are handled via multiset counting during diffing.
  */
-export function fingerprintBoundaryViolation(violation: BoundaryViolation): string {
+function fingerprintBoundaryViolation(violation: BoundaryViolation): string {
   if (violation.rule === "circular_dependency") {
     const canonicalCycle = getCanonicalCycleKey(violation);
     if (canonicalCycle) {
       return `cycle:${canonicalCycle}`;
     }
-    const arrowMatch = violation.message.match(/Circular (file|domain) dependency detected:\s*(.+?)(?:\s*\(SCC of |\.\s*$|$)/);
+    const arrowMatch = violation.message.match(
+      /Circular (file|domain) dependency detected:\s*(.+?)(?:\s*\(SCC of |\.\s*$|$)/,
+    );
     if (arrowMatch?.[2]) {
       const nodes = arrowMatch[2]
         .split("->")
@@ -54,7 +56,7 @@ export function fingerprintBoundaryViolation(violation: BoundaryViolation): stri
 }
 
 export function toStoredSnapshotItems(
-  items: readonly BoundaryViolation[]
+  items: readonly BoundaryViolation[],
 ): StoredBoundarySnapshotItem[] {
   return items.map((item) => ({
     ...item,
@@ -62,16 +64,16 @@ export function toStoredSnapshotItems(
   }));
 }
 
-export interface MultisetDiffResult<T extends BoundaryViolation> {
+interface MultisetDiffResult<T extends BoundaryViolation> {
   newItems: T[];
   baselineItems: T[];
   resolvedItems: StoredBoundarySnapshotItem[];
 }
 
-export function diffBoundaryItems<T extends BoundaryViolation>(
+function diffBoundaryItems<T extends BoundaryViolation>(
   currentItems: readonly T[],
   baselineItems: readonly StoredBoundarySnapshotItem[],
-  includeResolved: boolean
+  includeResolved: boolean,
 ): MultisetDiffResult<T> {
   const baselineCounts = new Map<string, number>();
   for (const item of baselineItems) {
@@ -127,10 +129,18 @@ export function diffAgainstBoundarySnapshot(
   currentViolations: readonly BoundaryViolation[],
   currentWarnings: readonly BoundaryViolation[],
   snapshot: BoundarySnapshotRecord,
-  includeResolved: boolean
+  includeResolved: boolean,
 ): BoundarySnapshotDiff {
-  const vDiff = diffBoundaryItems(currentViolations, snapshot.violations, includeResolved);
-  const wDiff = diffBoundaryItems(currentWarnings, snapshot.warnings, includeResolved);
+  const vDiff = diffBoundaryItems(
+    currentViolations,
+    snapshot.violations,
+    includeResolved,
+  );
+  const wDiff = diffBoundaryItems(
+    currentWarnings,
+    snapshot.warnings,
+    includeResolved,
+  );
 
   return {
     new_violations: vDiff.newItems,

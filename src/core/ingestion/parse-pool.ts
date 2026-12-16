@@ -25,7 +25,11 @@ export interface ParallelParseResult {
 }
 
 function resolveWorkerScriptUrl(): URL | null {
-  const candidates = ["./parse-worker.ts", "./parse-worker.js", "./core/ingestion/parse-worker.js"];
+  const candidates = [
+    "./parse-worker.ts",
+    "./parse-worker.js",
+    "./core/ingestion/parse-worker.js",
+  ];
   for (const rel of candidates) {
     try {
       const url = new URL(rel, import.meta.url);
@@ -41,7 +45,8 @@ function resolveWorkerScriptUrl(): URL | null {
 
 function getCpuCount(): number {
   try {
-    if (typeof availableParallelism === "function") return availableParallelism();
+    if (typeof availableParallelism === "function")
+      return availableParallelism();
   } catch {
     // fallback
   }
@@ -53,7 +58,7 @@ function getCpuCount(): number {
  * Returns null if multi-core workers are unavailable, allowing seamless main-thread fallback.
  */
 export async function parseFilesInWorkerPool(
-  options: ParallelParseOptions
+  options: ParallelParseOptions,
 ): Promise<ParallelParseResult | null> {
   const { items, signal, onProgress } = options;
   if (items.length === 0 || typeof Worker === "undefined") return null;
@@ -69,13 +74,13 @@ export async function parseFilesInWorkerPool(
   const cap = options.maxWorkers ?? MAX_WORKERS;
   const workerCount = Math.max(
     1,
-    Math.min(cpuCount - 1, cap, Math.ceil(items.length / 32))
+    Math.min(cpuCount - 1, cap, Math.ceil(items.length / 32)),
   );
   if (workerCount <= 1) return null;
 
   const chunkSize = Math.max(
     16,
-    Math.min(WORKER_CHUNK_SIZE, Math.ceil(items.length / (workerCount * 3)))
+    Math.min(WORKER_CHUNK_SIZE, Math.ceil(items.length / (workerCount * 3))),
   );
   const chunks: ParseWorkerInputItem[][] = [];
   for (let i = 0; i < items.length; i += chunkSize) {
@@ -185,12 +190,18 @@ export async function parseFilesInWorkerPool(
         };
 
         worker.onerror = (ev) => {
-          fail(new Error(`Parse worker crashed: ${ev.message || "unknown error"}`));
+          fail(
+            new Error(`Parse worker crashed: ${ev.message || "unknown error"}`),
+          );
         };
 
         worker.addEventListener("close", () => {
           if (!settled && completedChunks < chunks.length) {
-            fail(new Error("Parse worker exited unexpectedly before completing assigned chunks."));
+            fail(
+              new Error(
+                "Parse worker exited unexpectedly before completing assigned chunks.",
+              ),
+            );
           }
         });
       }

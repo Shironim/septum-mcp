@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { resolve } from "node:path";
-import { bindContextFile } from "../retrieval/typescript-references.ts";
-import { lineOf, visitRouteCalls } from "../parser/extractors/typescript-bindings.ts";
+import { bindContextFile } from "../parser/typescript-binder.ts";
+import { lineOf, visitRouteCalls } from "../slice/typescript-bindings.ts";
 import { readOptionalSourceFile } from "../resources/source-files.ts";
 import type { FileRecord } from "../../types/index.ts";
 
@@ -20,7 +20,7 @@ export interface DiscoveredRoute {
 export function discoverDeclarativeRoutesFromFiles(
   projectRoot: string,
   filesByNormPath: ReadonlyMap<string, FileRecord>,
-  excluded?: ReadonlySet<string>
+  excluded?: ReadonlySet<string>,
 ): DiscoveredRoute[] {
   const routes: DiscoveredRoute[] = [];
   for (const [key, file] of filesByNormPath) {
@@ -50,13 +50,21 @@ export function discoverDeclarativeRoutesFromFiles(
       }
       const uri = call.arguments[0];
       const handler = call.arguments.at(-1);
-      if (!uri || !ts.isStringLiteralLike(uri) || call.arguments.length < 2 || !handler) return;
+      if (
+        !uri ||
+        !ts.isStringLiteralLike(uri) ||
+        call.arguments.length < 2 ||
+        !handler
+      )
+        return;
       routes.push({
         method: member.name.text.toUpperCase(),
         uri: uri.text,
         file: file.path,
         line: lineOf(call),
-        middlewareSymbols: call.arguments.slice(1, -1).map((arg) => arg.getText()),
+        middlewareSymbols: call.arguments
+          .slice(1, -1)
+          .map((arg) => arg.getText()),
         handlerSymbol: handler.getText(),
         ...(ts.isPropertyAccessExpression(handler) && {
           handlerClass: handler.expression.getText(),

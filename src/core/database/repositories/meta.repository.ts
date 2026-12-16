@@ -5,7 +5,9 @@ export class MetaRepository {
 
   public getMeta(key: string): string | null {
     const row = this.db
-      .query<{ value: string }, [string]>("SELECT value FROM repo_meta WHERE key = ?")
+      .query<{ value: string }, [string]>(
+        "SELECT value FROM repo_meta WHERE key = ?",
+      )
       .get(key);
     return row ? row.value : null;
   }
@@ -15,7 +17,7 @@ export class MetaRepository {
       .query(
         `INSERT INTO repo_meta (key, value, updated_at) 
          VALUES (?, ?, CURRENT_TIMESTAMP)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
       )
       .run(key, value);
   }
@@ -35,7 +37,7 @@ export class MetaRepository {
          ON CONFLICT(key) DO UPDATE SET
            value = CAST(COALESCE(CAST(repo_meta.value AS INTEGER), 0) + 1 AS TEXT),
            updated_at = CURRENT_TIMESTAMP
-         RETURNING CAST(value AS INTEGER) AS next`
+         RETURNING CAST(value AS INTEGER) AS next`,
       )
       .get(key);
     return row ? row.next : 1;
@@ -43,7 +45,9 @@ export class MetaRepository {
 
   public getAllMeta(): Record<string, string> {
     const rows = this.db
-      .query<{ key: string; value: string }, []>("SELECT key, value FROM repo_meta")
+      .query<{ key: string; value: string }, []>(
+        "SELECT key, value FROM repo_meta",
+      )
       .all();
     const result: Record<string, string> = {};
     for (const r of rows) {

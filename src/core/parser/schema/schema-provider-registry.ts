@@ -22,12 +22,16 @@ export class SchemaProviderRegistry {
   public static resolveSchema(
     projectRoot: string,
     entitySymbol: string,
-    entityFilePath?: string
+    entityFilePath?: string,
   ): SchemaMetadata | null {
     for (const provider of this.providers) {
       if (provider.canHandle(projectRoot)) {
         try {
-          const res = provider.resolveEntitySchema(projectRoot, entitySymbol, entityFilePath);
+          const res = provider.resolveEntitySchema(
+            projectRoot,
+            entitySymbol,
+            entityFilePath,
+          );
           if (res) {
             return res;
           }

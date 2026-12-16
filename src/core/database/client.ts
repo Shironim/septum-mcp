@@ -8,7 +8,9 @@ const BUSY_TIMEOUT_MS = 15000;
 function isSqliteBusyError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const err = error as { code?: string; message?: string };
-  return err.code === "SQLITE_BUSY" || /database is locked/i.test(err.message ?? "");
+  return (
+    err.code === "SQLITE_BUSY" || /database is locked/i.test(err.message ?? "")
+  );
 }
 
 function runWithBusyRetry<T>(fn: () => T, timeoutMs = BUSY_TIMEOUT_MS): T {
@@ -30,10 +32,8 @@ function runWithBusyRetry<T>(fn: () => T, timeoutMs = BUSY_TIMEOUT_MS): T {
 
 export class SeptumDatabase {
   private db: Database;
-  private dbPath: string;
 
   constructor(dbPath: string = ".septum/septum.db") {
-    this.dbPath = dbPath;
     if (dbPath !== ":memory:") {
       const dir = dirname(dbPath);
       if (!existsSync(dir)) {
@@ -57,8 +57,14 @@ export class SeptumDatabase {
       this.initSchema();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (/not a database|database disk image is malformed|file is not a database|malformed database schema/i.test(message)) {
-        throw new Error(`SQLite database at '${dbPath}' appears corrupt: ${message}. Stop Septum, back up the database and any matching -wal/-shm files, then diagnose or restore the backup manually. Septum did not remove or replace the files.`);
+      if (
+        /not a database|database disk image is malformed|file is not a database|malformed database schema/i.test(
+          message,
+        )
+      ) {
+        throw new Error(
+          `SQLite database at '${dbPath}' appears corrupt: ${message}. Stop Septum, back up the database and any matching -wal/-shm files, then diagnose or restore the backup manually. Septum did not remove or replace the files.`,
+        );
       }
       throw error;
     }
@@ -70,7 +76,9 @@ export class SeptumDatabase {
     // Switching DELETE -> WAL on a brand-new DB can still return SQLITE_BUSY immediately
     // without invoking the busy handler when two processes upgrade locks concurrently.
     runWithBusyRetry(() => {
-      const journalMode = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get()?.journal_mode;
+      const journalMode = this.db
+        .query<{ journal_mode: string }, []>("PRAGMA journal_mode;")
+        .get()?.journal_mode;
       if (journalMode?.toLowerCase() !== "wal") {
         this.db.run("PRAGMA journal_mode = WAL;");
       }

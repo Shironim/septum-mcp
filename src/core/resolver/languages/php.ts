@@ -1,28 +1,98 @@
 import * as path from "node:path";
 import type { ImportResolution } from "../../../types/index.ts";
 import { probeSourcePath } from "../../resources/source-files.ts";
-import { fileResult, filesAt, parseJsonManifest, type ResolutionIO } from "./shared.ts";
+import {
+  fileResult,
+  filesAt,
+  parseJsonManifest,
+  type ResolutionIO,
+} from "./shared.ts";
 
 const PHP_STDLIB = new Set([
-  "stdClass", "Exception", "ErrorException", "Error", "TypeError", "ValueError", "ArgumentCountError",
-  "ArithmeticError", "DivisionByZeroError", "ParseError", "AssertionError", "DateTime", "DateTimeImmutable",
-  "DateTimeZone", "DateInterval", "DatePeriod", "PDO", "PDOStatement", "PDOException", "Closure", "Generator",
-  "Fiber", "Throwable", "Stringable", "Countable", "Iterator", "IteratorAggregate", "Traversable", "ArrayAccess",
-  "Serializable", "SplFileInfo", "SplFileObject", "SplFixedArray", "SplDoublyLinkedList", "SplQueue", "SplStack",
-  "SplHeap", "SplMinHeap", "SplMaxHeap", "SplPriorityQueue", "SplObserver", "SplSubject", "Reflection",
-  "ReflectionClass", "ReflectionMethod", "ReflectionFunction", "ReflectionProperty", "ReflectionParameter",
-  "ReflectionType", "ReflectionNamedType", "ReflectionUnionType", "ReflectionIntersectionType", "ReflectionAttribute",
-  "ReflectionEnum", "ReflectionEnumUnitCase", "ReflectionEnumBackedCase", "JsonException", "DomainException",
-  "InvalidArgumentException", "LengthException", "LogicException", "OutOfBoundsException", "OutOfRangeException",
-  "OverflowException", "RangeException", "RuntimeException", "UnderflowException", "UnexpectedValueException",
-  "BadFunctionCallException", "BadMethodCallException", "Attribute",
+  "stdClass",
+  "Exception",
+  "ErrorException",
+  "Error",
+  "TypeError",
+  "ValueError",
+  "ArgumentCountError",
+  "ArithmeticError",
+  "DivisionByZeroError",
+  "ParseError",
+  "AssertionError",
+  "DateTime",
+  "DateTimeImmutable",
+  "DateTimeZone",
+  "DateInterval",
+  "DatePeriod",
+  "PDO",
+  "PDOStatement",
+  "PDOException",
+  "Closure",
+  "Generator",
+  "Fiber",
+  "Throwable",
+  "Stringable",
+  "Countable",
+  "Iterator",
+  "IteratorAggregate",
+  "Traversable",
+  "ArrayAccess",
+  "Serializable",
+  "SplFileInfo",
+  "SplFileObject",
+  "SplFixedArray",
+  "SplDoublyLinkedList",
+  "SplQueue",
+  "SplStack",
+  "SplHeap",
+  "SplMinHeap",
+  "SplMaxHeap",
+  "SplPriorityQueue",
+  "SplObserver",
+  "SplSubject",
+  "Reflection",
+  "ReflectionClass",
+  "ReflectionMethod",
+  "ReflectionFunction",
+  "ReflectionProperty",
+  "ReflectionParameter",
+  "ReflectionType",
+  "ReflectionNamedType",
+  "ReflectionUnionType",
+  "ReflectionIntersectionType",
+  "ReflectionAttribute",
+  "ReflectionEnum",
+  "ReflectionEnumUnitCase",
+  "ReflectionEnumBackedCase",
+  "JsonException",
+  "DomainException",
+  "InvalidArgumentException",
+  "LengthException",
+  "LogicException",
+  "OutOfBoundsException",
+  "OutOfRangeException",
+  "OverflowException",
+  "RangeException",
+  "RuntimeException",
+  "UnderflowException",
+  "UnexpectedValueException",
+  "BadFunctionCallException",
+  "BadMethodCallException",
+  "Attribute",
 ]);
 
-export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string): ImportResolution {
+export function resolvePhp(
+  io: ResolutionIO,
+  target: string,
+  sourceFile: string,
+): ImportResolution {
   const probe = io.probe ?? probeSourcePath;
   const source = path.resolve(io.root, sourceFile);
   let rawTarget = target.trim();
-  const useMatch = rawTarget.match(/^use\s+(?:function\s+|const\s+)?([^;\s]+)(?:\s+as\s+[^;\s]+)?\s*;?$/i);
+  const useMatch = rawTarget.match(
+    /^use\s+(?:function\s+|const\s+)?([^;\s]+)(?:\s+as\s+[^;\s]+)?\s*;?$/i,
+  );
   if (useMatch) {
     rawTarget = useMatch[1]!;
   } else {
@@ -33,7 +103,11 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
     const absPhp = path.resolve(io.root, rawTarget.replace(/^\.\//, ""));
     io.check(absPhp);
     if (probe(absPhp) === "file") {
-      return fileResult(io, [path.relative(io.root, absPhp).replace(/\\/g, "/")], "php_file_path");
+      return fileResult(
+        io,
+        [path.relative(io.root, absPhp).replace(/\\/g, "/")],
+        "php_file_path",
+      );
     }
     return io.finish("unresolved", "file_not_found");
   }
@@ -48,7 +122,11 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
   }
 
   let composerDir = io.root;
-  for (let dir = path.dirname(source); dir === io.root || dir.startsWith(io.root + path.sep); dir = path.dirname(dir)) {
+  for (
+    let dir = path.dirname(source);
+    dir === io.root || dir.startsWith(io.root + path.sep);
+    dir = path.dirname(dir)
+  ) {
     if (probe(path.join(dir, "composer.json")) !== "missing") {
       composerDir = dir;
       break;
@@ -56,8 +134,14 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
     if (dir === io.root) break;
   }
 
-  const composer = parseJsonManifest(io, path.join(composerDir, "composer.json"));
-  const rules = { ...(composer.autoload?.["psr-4"] ?? {}), ...(composer["autoload-dev"]?.["psr-4"] ?? {}) };
+  const composer = parseJsonManifest(
+    io,
+    path.join(composerDir, "composer.json"),
+  );
+  const rules = {
+    ...(composer.autoload?.["psr-4"] ?? {}),
+    ...(composer["autoload-dev"]?.["psr-4"] ?? {}),
+  };
   const matches = Object.keys(rules)
     .filter((prefix) => normTarget.startsWith(prefix.replace(/^\\/, "")))
     .sort((a, b) => b.length - a.length);
@@ -66,9 +150,12 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
     const prefix = matches[0]!;
     const cleanPrefix = prefix.replace(/^\\/, "");
     const dirs = Array.isArray(rules[prefix]) ? rules[prefix] : [rules[prefix]];
-    if (!dirs.every((d: unknown) => typeof d === "string")) return io.finish("unsupported", "malformed_psr4");
+    if (!dirs.every((d: unknown) => typeof d === "string"))
+      return io.finish("unsupported", "malformed_psr4");
 
-    const relativePath = normTarget.slice(cleanPrefix.length).replace(/\\/g, "/");
+    const relativePath = normTarget
+      .slice(cleanPrefix.length)
+      .replace(/\\/g, "/");
     const candidateFiles: string[] = [];
     for (const dir of dirs) {
       const absBase = path.resolve(composerDir, dir, relativePath);
@@ -83,7 +170,12 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
   }
 
   // Check installed Composer vendor PSR-4 autoload map (covers transitive & non-matching package names like Carbon\*, Inertia\*)
-  const autoloadPath = path.join(composerDir, "vendor", "composer", "autoload_psr4.php");
+  const autoloadPath = path.join(
+    composerDir,
+    "vendor",
+    "composer",
+    "autoload_psr4.php",
+  );
   const autoloadPsr4 = io.read(autoloadPath);
   if (autoloadPsr4) {
     const autoloadCacheKey = `php_autoload_psr4:${autoloadPath}`;
@@ -135,7 +227,10 @@ export function resolvePhp(io: ResolutionIO, target: string, sourceFile: string)
   }
 
   // Check declared composer dependencies
-  const requirements = { ...(composer.require ?? {}), ...(composer["require-dev"] ?? {}) };
+  const requirements = {
+    ...(composer.require ?? {}),
+    ...(composer["require-dev"] ?? {}),
+  };
   const topNamespace = normTarget.split("\\")[0]!.toLowerCase();
   for (const reqPackage of Object.keys(requirements)) {
     const [vendor, pkg] = reqPackage.toLowerCase().split("/");

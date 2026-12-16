@@ -1,6 +1,15 @@
 import { getLanguageCapability } from "../language-capabilities.ts";
-import type { ExtractedDependency, ExtractedSymbol, ParsedFileAST, Visibility } from "../../../types/index.ts";
-import { calculateAstControlFlowNesting, getNodeHeader, parseSourceWithTreeSitter } from "../wasm-loader.ts";
+import type {
+  ExtractedDependency,
+  ExtractedSymbol,
+  ParsedFileAST,
+  Visibility,
+} from "../../../types/index.ts";
+import {
+  calculateAstControlFlowNesting,
+  getNodeHeader,
+  parseSourceWithTreeSitter,
+} from "../wasm-loader.ts";
 import type { CodeExtractor } from "./base.ts";
 import type Parser from "web-tree-sitter";
 
@@ -13,20 +22,22 @@ const RUBY_CONTROL_FLOW_NODES = new Set([
   "case",
 ]);
 
-const RUBY_FUNCTION_BOUNDARY_NODES = new Set([
-  "method",
-  "singleton_method",
-]);
+const RUBY_FUNCTION_BOUNDARY_NODES = new Set(["method", "singleton_method"]);
 
 export class RubyExtractor implements CodeExtractor {
   public canHandle(filePath: string): boolean {
     return getLanguageCapability(filePath)?.extractor === "ruby";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
-    const astResult = await parseSourceWithTreeSitter("ruby", content, (rootNode) =>
-      this.extractFromAst(rootNode, filePath, content),
-      () => this.extractFallback(filePath, content)
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
+    const astResult = await parseSourceWithTreeSitter(
+      "ruby",
+      content,
+      (rootNode) => this.extractFromAst(rootNode, filePath, content),
+      () => this.extractFallback(filePath, content),
     );
     if (astResult) {
       return astResult;
@@ -44,19 +55,26 @@ export class RubyExtractor implements CodeExtractor {
 
   private extractFromAst(
     rootNode: Parser.SyntaxNode,
-    filePath: string,
-    content: string
+    _filePath: string,
+    content: string,
   ): ParsedFileAST {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
-    const processBlock = (node: Parser.SyntaxNode, scopeName?: string, visibility: Visibility = "public"): void => {
+    const processBlock = (
+      node: Parser.SyntaxNode,
+      scopeName?: string,
+      visibility: Visibility = "public",
+    ): void => {
       let currentVisibility: Visibility = visibility;
 
       for (const child of node.namedChildren) {
         // Track visibility modifiers: private, protected, public
-        if (child.type === "identifier" || child.type === "call" || child.type === "command") {
+        if (
+          child.type === "identifier" ||
+          child.type === "call" ||
+          child.type === "command"
+        ) {
           const text = child.text.trim();
           if (text === "private") {
             currentVisibility = "private";
@@ -70,22 +88,40 @@ export class RubyExtractor implements CodeExtractor {
           }
 
           // Check for require / require_relative calls
-          const methodChild = child.childForFieldName("method") ?? child.namedChildren[0];
+          const methodChild =
+            child.childForFieldName("method") ?? child.namedChildren[0];
           const methodName = methodChild?.text;
-          if (methodName === "private" || methodName === "protected" || methodName === "public") {
+          if (
+            methodName === "private" ||
+            methodName === "protected" ||
+            methodName === "public"
+          ) {
             const args = child.childForFieldName("arguments");
-            if (args?.namedChildren.some(c => c.type === "method" || c.type === "singleton_method")) {
+            if (
+              args?.namedChildren.some(
+                (c) => c.type === "method" || c.type === "singleton_method",
+              )
+            ) {
               processBlock(args, scopeName, methodName);
               continue;
             }
           }
-          if ((methodName === "require" || methodName === "require_relative") && !child.childForFieldName("receiver")) {
-            const argsNode = child.childForFieldName("arguments") ?? child.namedChildren[1];
+          if (
+            (methodName === "require" || methodName === "require_relative") &&
+            !child.childForFieldName("receiver")
+          ) {
+            const argsNode =
+              child.childForFieldName("arguments") ?? child.namedChildren[1];
             if (argsNode) {
               const arg = argsNode.namedChildren[0];
-              const literal = arg?.type === "string" && !arg.namedChildren.some(c => c.type === "interpolation")
-                && !arg.text.includes("\\") && argsNode.namedChildren.length === 1;
-              const rawTarget = literal ? arg.text.slice(1, -1) : `dynamic:${child.text}`;
+              const literal =
+                arg?.type === "string" &&
+                !arg.namedChildren.some((c) => c.type === "interpolation") &&
+                !arg.text.includes("\\") &&
+                argsNode.namedChildren.length === 1;
+              const rawTarget = literal
+                ? arg.text.slice(1, -1)
+                : `dynamic:${child.text}`;
               const isRel = methodName === "require_relative";
               const leaf = rawTarget.split("/").pop() || rawTarget;
 
@@ -93,7 +129,9 @@ export class RubyExtractor implements CodeExtractor {
                 target: rawTarget,
                 statement: child.text.trim(),
                 line_number: child.startPosition.row + 1,
-                is_external: literal ? this.isExternalRequire(rawTarget, isRel) : false,
+                is_external: literal
+                  ? this.isExternalRequire(rawTarget, isRel)
+                  : false,
                 ...(literal ? { imported_symbols: [leaf] } : {}),
               });
             }
@@ -103,7 +141,9 @@ export class RubyExtractor implements CodeExtractor {
         if (child.type === "class" || child.type === "module") {
           const nameNode =
             child.childForFieldName("name") ??
-            child.namedChildren.find((c) => c.type === "constant" || c.type === "scope_resolution");
+            child.namedChildren.find(
+              (c) => c.type === "constant" || c.type === "scope_resolution",
+            );
           if (!nameNode) continue;
 
           const baseName = nameNode.text;
@@ -135,7 +175,9 @@ export class RubyExtractor implements CodeExtractor {
         if (child.type === "method" || child.type === "singleton_method") {
           const nameNode =
             child.childForFieldName("name") ??
-            child.namedChildren.find((c) => c.type === "identifier" || c.type === "constant");
+            child.namedChildren.find(
+              (c) => c.type === "identifier" || c.type === "constant",
+            );
           if (!nameNode) continue;
 
           const methodName = nameNode.text;
@@ -149,7 +191,7 @@ export class RubyExtractor implements CodeExtractor {
           const nestingDepth = calculateAstControlFlowNesting(
             child,
             RUBY_CONTROL_FLOW_NODES,
-            RUBY_FUNCTION_BOUNDARY_NODES
+            RUBY_FUNCTION_BOUNDARY_NODES,
           );
 
           symbols.push({
@@ -172,10 +214,10 @@ export class RubyExtractor implements CodeExtractor {
     return { symbols, dependencies };
   }
 
-  private extractFallback(filePath: string, content: string): ParsedFileAST {
+  private extractFallback(_filePath: string, content: string): ParsedFileAST {
+    const lines = content.split("\n");
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
-    const lines = content.split("\n");
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -185,7 +227,8 @@ export class RubyExtractor implements CodeExtractor {
 
       if (!trimmed || trimmed.startsWith("#")) continue;
 
-      const requireMatch = /^(?:require|require_relative)\s+["']([^"']+)["']/.exec(trimmed);
+      const requireMatch =
+        /^(?:require|require_relative)\s+["']([^"']+)["']/.exec(trimmed);
       if (requireMatch?.[1]) {
         const target = requireMatch[1].trim();
         const isRel = trimmed.startsWith("require_relative");

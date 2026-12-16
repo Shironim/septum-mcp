@@ -12,7 +12,9 @@ export function extractImportedSymbolNames(statement: string): string[] {
       }
     }
   }
-  const defaultMatch = statement.match(/^\s*import\s+(?:type\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s+from\b/);
+  const defaultMatch = statement.match(
+    /^\s*import\s+(?:type\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s+from\b/,
+  );
   if (defaultMatch?.[1] !== undefined) names.add(defaultMatch[1]);
   const pyMatch = statement.match(/\bfrom\s+[^\s]+\s+import\s+([^;(\n]+)/);
   if (pyMatch?.[1] !== undefined) {
@@ -22,7 +24,9 @@ export function extractImportedSymbolNames(statement: string): string[] {
       if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(id)) names.add(id);
     }
   }
-  const phpMatch = statement.match(/^\s*use\s+(?:function\s+|const\s+)?[A-Za-z0-9_\\]+\\([A-Za-z0-9_]+)/);
+  const phpMatch = statement.match(
+    /^\s*use\s+(?:function\s+|const\s+)?[A-Za-z0-9_\\]+\\([A-Za-z0-9_]+)/,
+  );
   if (phpMatch?.[1] !== undefined) names.add(phpMatch[1]);
   return Array.from(names);
 }
@@ -30,7 +34,10 @@ export function extractImportedSymbolNames(statement: string): string[] {
 /**
  * Detect generic pipeline stage from file path and archetype.
  */
-export function detectPipelineStage(filePath: string, archetype: string): string {
+export function detectPipelineStage(
+  filePath: string,
+  archetype: string,
+): string {
   const norm = filePath.toLowerCase();
 
   if (

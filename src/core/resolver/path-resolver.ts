@@ -1,5 +1,12 @@
 import { existsSync, statSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  resolve,
+} from "node:path";
 
 export const PROJECT_ROOT_MARKERS = [
   "package.json",
@@ -19,12 +26,16 @@ export const PROJECT_ROOT_MARKERS = [
  * Normalizes and canonicalizes a path for cross-platform consistency.
  * On Windows, uppercases drive letters (e.g. "c:\" -> "C:\") to eliminate map lookup misses.
  */
-export function canonicalizePath(targetPath: string): string {
+function canonicalizePath(targetPath: string): string {
   if (!targetPath || typeof targetPath !== "string") {
     return targetPath;
   }
   let abs = normalize(resolve(targetPath));
-  try { if (existsSync(abs)) abs = realpathSync(abs); } catch { /* Keep lexical paths for missing or inaccessible files. */ }
+  try {
+    if (existsSync(abs)) abs = realpathSync(abs);
+  } catch {
+    /* Keep lexical paths for missing or inaccessible files. */
+  }
   if (process.platform === "win32") {
     abs = abs.replace(/^[a-zA-Z]:/, (m) => m.toUpperCase());
   }
@@ -41,11 +52,6 @@ export function getLastKnownProjectRoot(): string | undefined {
   return undefined;
 }
 
-/** @deprecated No-op: global workspace root caching was removed. */
-export function clearLastKnownProjectRoot(): void {
-  // Intentionally a no-op.
-}
-
 /**
  * Checks whether a given directory is an MCP host / IDE installation directory
  * (e.g. Antigravity Electron install directory) rather than a user project codebase.
@@ -53,7 +59,10 @@ export function clearLastKnownProjectRoot(): void {
 export function isAppHostDirectory(dirPath: string): boolean {
   try {
     const norm = dirPath.toLowerCase().replace(/\\/g, "/");
-    if (norm.includes("/antigravity") || norm.includes("/appdata/local/programs/antigravity")) {
+    if (
+      norm.includes("/antigravity") ||
+      norm.includes("/appdata/local/programs/antigravity")
+    ) {
       // Check if it has Electron app runtime signatures
       if (
         existsSync(join(dirPath, "resources", "app.asar")) ||
@@ -104,7 +113,11 @@ export function findProjectRoot(fromPath: string): string {
     // Filesystem traversal error fallback
   }
 
-  return canonicalizePath(existsSync(fromPath) && statSync(fromPath).isDirectory() ? fromPath : dirname(resolve(fromPath)));
+  return canonicalizePath(
+    existsSync(fromPath) && statSync(fromPath).isDirectory()
+      ? fromPath
+      : dirname(resolve(fromPath)),
+  );
 }
 
 /**
@@ -119,14 +132,21 @@ export function resolveWorkspaceRoot(pathHint?: string): string {
     const unquoted = trimmed.replace(/^['"]|['"]$/g, "");
     const literalPath = resolve(trimmed);
     // Keep an existing literal path before accepting shell-style quoting.
-    const absHint = unquoted !== trimmed && !existsSync(literalPath) ? resolve(unquoted) : literalPath;
-    const candidate = existsSync(absHint) && statSync(absHint).isDirectory() ? canonicalizePath(absHint) : findProjectRoot(absHint);
+    const absHint =
+      unquoted !== trimmed && !existsSync(literalPath)
+        ? resolve(unquoted)
+        : literalPath;
+    const candidate =
+      existsSync(absHint) && statSync(absHint).isDirectory()
+        ? canonicalizePath(absHint)
+        : findProjectRoot(absHint);
     if (candidate && existsSync(candidate) && !isAppHostDirectory(candidate)) {
       return candidate;
     }
   }
 
-  const envRoot = process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT;
+  const envRoot =
+    process.env.SEPTUM_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT;
   if (envRoot && existsSync(envRoot) && !isAppHostDirectory(envRoot)) {
     return canonicalizePath(envRoot);
   }
@@ -143,23 +163,42 @@ export function resolveWorkspaceRoot(pathHint?: string): string {
  * Verifies that candidatePath is strictly contained within workspaceRoot.
  * Resolves symlinks (realpath) if the path exists, and checks ancestor realpath if not yet created.
  */
-export function isPathContained(candidatePath: string, workspaceRoot: string): boolean {
+export function isPathContained(
+  candidatePath: string,
+  workspaceRoot: string,
+): boolean {
   if (!candidatePath || !workspaceRoot) return false;
   try {
     const canonicalWorkspace = canonicalizePath(workspaceRoot);
-    const resolvedTarget = isAbsolute(candidatePath) ? normalize(candidatePath) : resolve(canonicalWorkspace, candidatePath);
+    const resolvedTarget = isAbsolute(candidatePath)
+      ? normalize(candidatePath)
+      : resolve(canonicalWorkspace, candidatePath);
 
     // Lexical containment
-    const relLexical = relative(canonicalWorkspace, resolvedTarget).replace(/\\/g, "/");
-    if (relLexical === ".." || relLexical.startsWith("../") || isAbsolute(relLexical)) {
+    const relLexical = relative(canonicalWorkspace, resolvedTarget).replace(
+      /\\/g,
+      "/",
+    );
+    if (
+      relLexical === ".." ||
+      relLexical.startsWith("../") ||
+      isAbsolute(relLexical)
+    ) {
       return false;
     }
 
     // Realpath / symlink containment
     if (existsSync(resolvedTarget)) {
       const realTarget = realpathSync(resolvedTarget);
-      const relReal = relative(canonicalWorkspace, realTarget).replace(/\\/g, "/");
-      if (relReal === ".." || relReal.startsWith("../") || isAbsolute(relReal)) {
+      const relReal = relative(canonicalWorkspace, realTarget).replace(
+        /\\/g,
+        "/",
+      );
+      if (
+        relReal === ".." ||
+        relReal.startsWith("../") ||
+        isAbsolute(relReal)
+      ) {
         return false;
       }
     } else {
@@ -171,7 +210,10 @@ export function isPathContained(candidatePath: string, workspaceRoot: string): b
       }
       if (existsSync(cur)) {
         const realCur = realpathSync(cur);
-        const relCur = relative(canonicalWorkspace, realCur).replace(/\\/g, "/");
+        const relCur = relative(canonicalWorkspace, realCur).replace(
+          /\\/g,
+          "/",
+        );
         if (relCur === ".." || relCur.startsWith("../") || isAbsolute(relCur)) {
           return false;
         }
@@ -184,8 +226,18 @@ export function isPathContained(candidatePath: string, workspaceRoot: string): b
   }
 }
 
-export function assertPathContained(candidatePath: string, workspaceRoot: string, contextDescription = "Path"): void {
+export function assertPathContained(
+  candidatePath: string,
+  workspaceRoot: string,
+  contextDescription = "Path",
+): void {
   if (!isPathContained(candidatePath, workspaceRoot)) {
-    throw new Error(`${contextDescription} '${candidatePath}' escapes workspace boundary '${workspaceRoot}'.`);
+    throw new Error(
+      `${contextDescription} '${candidatePath}' escapes workspace boundary '${workspaceRoot}'.`,
+    );
   }
+}
+
+export function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

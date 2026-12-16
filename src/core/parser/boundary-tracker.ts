@@ -2,7 +2,10 @@
  * Utility to find the end line (1-based index) of a code block.
  * Handles brace matching with string and comment awareness for C-like languages (TS, JS, PHP, Go).
  */
-export function findBraceBlockEnd(lines: string[], startLineIndex: number): number {
+export function findBraceBlockEnd(
+  lines: string[],
+  startLineIndex: number,
+): number {
   let depth = 0;
   let hasOpened = false;
   let inMultiLineComment = false;
@@ -29,27 +32,54 @@ export function findBraceBlockEnd(lines: string[], startLineIndex: number): numb
       }
 
       // Check start of multi-line comment /*
-      if (!inSingleQuote && !inDoubleQuote && !inTemplateString && char === "/" && nextChar === "*") {
+      if (
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        char === "/" &&
+        nextChar === "*"
+      ) {
         inMultiLineComment = true;
         j++;
         continue;
       }
 
       // Check single-line comment //
-      if (!inSingleQuote && !inDoubleQuote && !inTemplateString && char === "/" && nextChar === "/") {
+      if (
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        char === "/" &&
+        nextChar === "/"
+      ) {
         break; // ignore rest of line
       }
 
       // String quote handling (with escape character check)
-      if (char === "'" && !inDoubleQuote && !inTemplateString && prevChar !== "\\") {
+      if (
+        char === "'" &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        prevChar !== "\\"
+      ) {
         inSingleQuote = !inSingleQuote;
         continue;
       }
-      if (char === '"' && !inSingleQuote && !inTemplateString && prevChar !== "\\") {
+      if (
+        char === '"' &&
+        !inSingleQuote &&
+        !inTemplateString &&
+        prevChar !== "\\"
+      ) {
         inDoubleQuote = !inDoubleQuote;
         continue;
       }
-      if (char === "`" && !inSingleQuote && !inDoubleQuote && prevChar !== "\\") {
+      if (
+        char === "`" &&
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        prevChar !== "\\"
+      ) {
         inTemplateString = !inTemplateString;
         continue;
       }
@@ -91,7 +121,10 @@ export function findBraceBlockEnd(lines: string[], startLineIndex: number): numb
 /**
  * Utility to find the end line (1-based index) of an indentation-based block (Python).
  */
-export function findPythonBlockEnd(lines: string[], startLineIndex: number): number {
+export function findPythonBlockEnd(
+  lines: string[],
+  startLineIndex: number,
+): number {
   if (startLineIndex >= lines.length) return startLineIndex + 1;
 
   const startLine = lines[startLineIndex];
@@ -139,7 +172,7 @@ export function findPythonBlockEnd(lines: string[], startLineIndex: number): num
 export function calculateControlFlowNesting(
   lines: string[],
   startLineIndex: number,
-  endLineIndex: number
+  endLineIndex: number,
 ): number {
   if (startLineIndex >= endLineIndex) return 1;
 
@@ -152,7 +185,8 @@ export function calculateControlFlowNesting(
   let braceDepth = 0;
   let pendingControl = false;
 
-  const controlRegex = /\b(if|else\s+if|else|for|foreach|while|do|switch|try|catch)\b/;
+  const controlRegex =
+    /\b(if|else\s+if|else|for|foreach|while|do|switch|try|catch)\b/;
 
   const startIdx = Math.max(0, startLineIndex);
   const endIdx = Math.min(lines.length - 1, endLineIndex);
@@ -179,25 +213,52 @@ export function calculateControlFlowNesting(
         continue;
       }
 
-      if (!inSingleQuote && !inDoubleQuote && !inTemplateString && char === "/" && nextChar === "*") {
+      if (
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        char === "/" &&
+        nextChar === "*"
+      ) {
         inMultiLineComment = true;
         j++;
         continue;
       }
 
-      if (!inSingleQuote && !inDoubleQuote && !inTemplateString && char === "/" && nextChar === "/") {
+      if (
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        char === "/" &&
+        nextChar === "/"
+      ) {
         break; // Single line comment: ignore rest of line
       }
 
-      if (char === "'" && !inDoubleQuote && !inTemplateString && prevChar !== "\\") {
+      if (
+        char === "'" &&
+        !inDoubleQuote &&
+        !inTemplateString &&
+        prevChar !== "\\"
+      ) {
         inSingleQuote = !inSingleQuote;
         continue;
       }
-      if (char === '"' && !inSingleQuote && !inTemplateString && prevChar !== "\\") {
+      if (
+        char === '"' &&
+        !inSingleQuote &&
+        !inTemplateString &&
+        prevChar !== "\\"
+      ) {
         inDoubleQuote = !inDoubleQuote;
         continue;
       }
-      if (char === "`" && !inSingleQuote && !inDoubleQuote && prevChar !== "\\") {
+      if (
+        char === "`" &&
+        !inSingleQuote &&
+        !inDoubleQuote &&
+        prevChar !== "\\"
+      ) {
         inTemplateString = !inTemplateString;
         continue;
       }
@@ -231,7 +292,10 @@ export function calculateControlFlowNesting(
           pendingControl = false;
         }
       } else if (char === "}") {
-        if (controlStack.length > 0 && controlStack[controlStack.length - 1] === braceDepth) {
+        if (
+          controlStack.length > 0 &&
+          controlStack[controlStack.length - 1] === braceDepth
+        ) {
           controlStack.pop();
           currentDepth = Math.max(1, currentDepth - 1);
         }
@@ -253,7 +317,7 @@ export function calculateControlFlowNesting(
 export function calculatePythonNesting(
   lines: string[],
   startLineIndex: number,
-  endLineIndex: number
+  endLineIndex: number,
 ): number {
   if (startLineIndex >= endLineIndex) return 1;
 
@@ -262,7 +326,8 @@ export function calculatePythonNesting(
   const baseIndentMatch = startLine.match(/^(\s*)/);
   const baseIndent = baseIndentMatch?.[1]?.length ?? 0;
 
-  const controlRegex = /^\s*(if|elif|else|for|while|try|except|finally|match|case)\b/;
+  const controlRegex =
+    /^\s*(if|elif|else|for|while|try|except|finally|match|case)\b/;
   const indentStack: number[] = [baseIndent];
   let maxDepth = 1;
 
@@ -295,7 +360,10 @@ export function calculatePythonNesting(
   return maxDepth;
 }
 
-export function findClosingParenthesis(maskedSource: string, openingIndex: number): number {
+export function findClosingParenthesis(
+  maskedSource: string,
+  openingIndex: number,
+): number {
   if (maskedSource[openingIndex] !== "(") return -1;
   let depth = 0;
   for (let i = openingIndex; i < maskedSource.length; i++) {
@@ -311,7 +379,7 @@ export function findClosingParenthesis(maskedSource: string, openingIndex: numbe
  */
 export function blankCommentsAndStrings(
   content: string,
-  options?: { hashComments?: boolean }
+  options?: { hashComments?: boolean },
 ): string {
   const hashComments = options?.hashComments ?? false;
   const out = content.split("");
@@ -403,11 +471,15 @@ export function blankCommentsAndStrings(
 
     // PHP heredoc/nowdoc is non-code, including quotes and comment-like text.
     if (ch === "<" && content.slice(i, i + 3) === "<<<") {
-      const header = /^<<<[ \t]*['"]?([A-Za-z_]\w*)['"]?[ \t]*\r?\n/.exec(content.slice(i));
+      const header = /^<<<[ \t]*['"]?([A-Za-z_]\w*)['"]?[ \t]*\r?\n/.exec(
+        content.slice(i),
+      );
       if (header) {
         const rest = content.slice(i + header[0].length);
         const ending = new RegExp(`^[ \\t]*${header[1]}\\b`, "m").exec(rest);
-        const end = ending ? i + header[0].length + ending.index + ending[0].length : len;
+        const end = ending
+          ? i + header[0].length + ending.index + ending[0].length
+          : len;
         while (i < end) {
           if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
           i++;
@@ -463,4 +535,3 @@ export function blankCommentsAndStrings(
 
   return out.join("");
 }
-

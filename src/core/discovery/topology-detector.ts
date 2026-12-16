@@ -2,9 +2,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DomainConfig } from "../../types/index.ts";
 import type { SeptumRepository } from "../database/repository.ts";
-import { DEFAULT_IGNORED_DIRECTORIES, isIgnoredDirectory } from "../resources/ignore.ts";
+import {
+  DEFAULT_IGNORED_DIRECTORIES,
+  isIgnoredDirectory,
+} from "../resources/ignore.ts";
 import { persistDiscoveredTopology } from "./topology-persistence.ts";
-import { assertUniqueDomainRoots, domainNameKey, domainRootIdentity } from "../config/domain-ownership.ts";
 import {
   detectProjectFramework,
   detectProjectLanguage,
@@ -13,14 +15,9 @@ import {
 } from "./framework-detector.ts";
 
 export type ProjectType =
-  | "monorepo"
-  | "fullstack"
-  | "backend"
-  | "frontend"
-  | "cli-mcp"
-  | "generic";
+  "monorepo" | "fullstack" | "backend" | "frontend" | "cli-mcp" | "generic";
 
-export type ArchitectureStyle =
+type ArchitectureStyle =
   | "modular-ddd"
   | "layered-monolith"
   | "clean-architecture"
@@ -73,7 +70,9 @@ export class TopologyDetector {
   /**
    * Reads compilerOptions.paths from tsconfig.json or jsconfig.json.
    */
-  public static readTsConfigPaths(projectRoot: string): Record<string, string[]> {
+  public static readTsConfigPaths(
+    projectRoot: string,
+  ): Record<string, string[]> {
     return readTsConfigPathMappings(projectRoot);
   }
 
@@ -84,7 +83,8 @@ export class TopologyDetector {
     try {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
       for (const entry of entries) {
-        if (isIgnoredDirectory(entry.name) || this.IGNORED_DIRS.has(entry.name)) continue;
+        if (isIgnoredDirectory(entry.name) || this.IGNORED_DIRS.has(entry.name))
+          continue;
         const full = path.join(dir, entry.name);
         if (entry.isFile()) {
           const ext = path.extname(entry.name).toLowerCase();
@@ -120,7 +120,9 @@ export class TopologyDetector {
   /**
    * Detects project topology, classifies project type & architecture style, and maps domains.
    */
-  public static detect(projectRoot: string = process.cwd()): DiscoveredProjectTopology {
+  public static detect(
+    projectRoot: string = process.cwd(),
+  ): DiscoveredProjectTopology {
     const language = this.detectLanguage(projectRoot);
     const framework = this.detectFramework(projectRoot, language);
     const isMonorepo = this.detectMonorepo(projectRoot);
@@ -171,10 +173,11 @@ export class TopologyDetector {
           const ws = Array.isArray(pkg.workspaces)
             ? pkg.workspaces
             : Array.isArray(pkg.workspaces?.packages)
-            ? pkg.workspaces.packages
-            : [];
+              ? pkg.workspaces.packages
+              : [];
           for (const entry of ws) {
-            if (typeof entry === "string" && !entry.startsWith("!")) declaredPatterns.push(entry);
+            if (typeof entry === "string" && !entry.startsWith("!"))
+              declaredPatterns.push(entry);
           }
         } catch {
           // Ignore malformed package.json
@@ -182,12 +185,18 @@ export class TopologyDetector {
       }
 
       for (const rawPattern of declaredPatterns) {
-        const cleaned = rawPattern.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+        const cleaned = rawPattern
+          .replace(/\\/g, "/")
+          .replace(/^\.\//, "")
+          .replace(/\/+$/, "");
         if (!cleaned || cleaned === "." || cleaned === "*") continue;
         if (cleaned.endsWith("/*")) {
           const parent = cleaned.slice(0, -2);
           const fullParent = path.join(projectRoot, parent);
-          if (fs.existsSync(fullParent) && fs.statSync(fullParent).isDirectory()) {
+          if (
+            fs.existsSync(fullParent) &&
+            fs.statSync(fullParent).isDirectory()
+          ) {
             for (const sub of this.getSubdirectories(fullParent)) {
               addCandidate(parent, sub, path.join(parent, sub));
             }
@@ -195,7 +204,8 @@ export class TopologyDetector {
         } else if (!cleaned.includes("*")) {
           const parts = cleaned.split("/");
           const sub = parts[parts.length - 1]!;
-          const parent = parts.length > 1 ? parts.slice(0, -1).join("/") : "root";
+          const parent =
+            parts.length > 1 ? parts.slice(0, -1).join("/") : "root";
           addCandidate(parent, sub, cleaned);
         }
       }
@@ -203,7 +213,10 @@ export class TopologyDetector {
       // 1b. Standard monorepo parent directories fallback
       for (const parent of workspaceDirs) {
         const fullParent = path.join(projectRoot, parent);
-        if (fs.existsSync(fullParent) && fs.statSync(fullParent).isDirectory()) {
+        if (
+          fs.existsSync(fullParent) &&
+          fs.statSync(fullParent).isDirectory()
+        ) {
           const subs = this.getSubdirectories(fullParent);
           for (const sub of subs) {
             addCandidate(parent, sub, path.join(parent, sub));
@@ -220,13 +233,17 @@ export class TopologyDetector {
 
       const appDomains: string[] = [];
       const packageDomains: string[] = [];
-      const items: Array<{ domainName: string; parent: string; sub: string; relRoot: string }> = [];
+      const items: Array<{
+        domainName: string;
+        parent: string;
+        sub: string;
+        relRoot: string;
+      }> = [];
 
       for (const c of candidates) {
         const lower = c.sub.toLowerCase();
-        let domainName = (nameCounts.get(lower) || 0) > 1
-          ? `${c.parent}-${lower}`
-          : lower;
+        let domainName =
+          (nameCounts.get(lower) || 0) > 1 ? `${c.parent}-${lower}` : lower;
 
         let uniqueName = domainName;
         let counter = 2;
@@ -239,7 +256,12 @@ export class TopologyDetector {
         } else {
           packageDomains.push(uniqueName);
         }
-        items.push({ domainName: uniqueName, parent: c.parent, sub: c.sub, relRoot: c.relRoot });
+        items.push({
+          domainName: uniqueName,
+          parent: c.parent,
+          sub: c.sub,
+          relRoot: c.relRoot,
+        });
       }
 
       for (const item of items) {
@@ -248,38 +270,75 @@ export class TopologyDetector {
           description: `Monorepo ${item.parent} package: ${item.sub}`,
           allowed_dependencies: item.parent === "apps" ? packageDomains : [],
           forbidden_dependencies: item.parent !== "apps" ? appDomains : [],
-          archetypes: this.inferDefaultArchetypes(path.join(projectRoot, item.relRoot)),
+          archetypes: this.inferDefaultArchetypes(
+            path.join(projectRoot, item.relRoot),
+          ),
         };
       }
 
       // Polyglot monorepo backend/service sub-projects (e.g., backend/go.mod, services/*/go.mod)
-      const polyglotCandidates: Array<{ name: string; relRoot: string; fullPath: string }> = [];
+      const polyglotCandidates: Array<{
+        name: string;
+        relRoot: string;
+        fullPath: string;
+      }> = [];
       for (const topDir of ["backend", "api", "app", "server", "web", "sdk"]) {
         const fullTop = path.join(projectRoot, topDir);
-        if (fs.existsSync(fullTop) && fs.statSync(fullTop).isDirectory() && this.hasSourceFiles(fullTop)) {
-          polyglotCandidates.push({ name: topDir, relRoot: topDir, fullPath: fullTop });
+        if (
+          fs.existsSync(fullTop) &&
+          fs.statSync(fullTop).isDirectory() &&
+          this.hasSourceFiles(fullTop)
+        ) {
+          polyglotCandidates.push({
+            name: topDir,
+            relRoot: topDir,
+            fullPath: fullTop,
+          });
         }
       }
       const servicesParent = path.join(projectRoot, "services");
-      if (fs.existsSync(servicesParent) && fs.statSync(servicesParent).isDirectory()) {
+      if (
+        fs.existsSync(servicesParent) &&
+        fs.statSync(servicesParent).isDirectory()
+      ) {
         for (const sub of this.getSubdirectories(servicesParent)) {
           const fullSub = path.join(servicesParent, sub);
           if (this.hasSourceFiles(fullSub)) {
-            polyglotCandidates.push({ name: `services-${sub.toLowerCase()}`, relRoot: path.join("services", sub), fullPath: fullSub });
+            polyglotCandidates.push({
+              name: `services-${sub.toLowerCase()}`,
+              relRoot: path.join("services", sub),
+              fullPath: fullSub,
+            });
           }
         }
       }
 
       for (const cand of polyglotCandidates) {
         if (fs.existsSync(path.join(cand.fullPath, "go.mod"))) {
-          const addedGo = this.discoverGoLayout(projectRoot, cand.relRoot, domains, `${cand.name}-`);
+          const addedGo = this.discoverGoLayout(
+            projectRoot,
+            cand.relRoot,
+            domains,
+            `${cand.name}-`,
+          );
           if (addedGo) continue;
         }
         if (fs.existsSync(path.join(cand.fullPath, "artisan"))) {
-          const addedLaravel = this.discoverLaravelLayout(projectRoot, domains, cand.relRoot, `${cand.name}-`);
+          const addedLaravel = this.discoverLaravelLayout(
+            projectRoot,
+            domains,
+            cand.relRoot,
+            `${cand.name}-`,
+          );
           if (addedLaravel) continue;
         }
-        if (!domains[cand.name] && !Object.values(domains).some((d) => d.root === cand.relRoot || d.root.startsWith(`${cand.relRoot}/`))) {
+        if (
+          !domains[cand.name] &&
+          !Object.values(domains).some(
+            (d) =>
+              d.root === cand.relRoot || d.root.startsWith(`${cand.relRoot}/`),
+          )
+        ) {
           const isSdk = cand.name === "sdk";
           domains[cand.name] = {
             root: cand.relRoot,
@@ -314,24 +373,32 @@ export class TopologyDetector {
       for (const cand of modularCandidates) {
         if (fs.existsSync(cand.dir) && fs.statSync(cand.dir).isDirectory()) {
           const subdirs = this.getSubdirectories(cand.dir).filter((s) =>
-            this.hasSourceFiles(path.join(cand.dir, s))
+            this.hasSourceFiles(path.join(cand.dir, s)),
           );
           if (subdirs.length > 0) {
             architectureStyle = "modular-ddd";
             for (const sub of subdirs) {
-              const relRoot = path.relative(projectRoot, path.join(cand.dir, sub));
+              const relRoot = path.relative(
+                projectRoot,
+                path.join(cand.dir, sub),
+              );
               domains[sub.toLowerCase()] = {
                 root: relRoot,
                 description: `Modular ${cand.prefix} domain: ${sub}`,
                 allowed_dependencies: ["shared", "common", "root"],
                 forbidden_dependencies: [],
-                archetypes: this.inferDefaultArchetypes(path.join(projectRoot, relRoot)),
+                archetypes: this.inferDefaultArchetypes(
+                  path.join(projectRoot, relRoot),
+                ),
               };
             }
 
             // Check if parent container (e.g. src/ or app/) has direct entrypoint files
             const parentContainer = path.dirname(cand.dir);
-            if (parentContainer !== projectRoot && this.hasDirectSourceFiles(parentContainer)) {
+            if (
+              parentContainer !== projectRoot &&
+              this.hasDirectSourceFiles(parentContainer)
+            ) {
               const relParent = path.relative(projectRoot, parentContainer);
               domains["root"] = {
                 root: relParent,
@@ -351,7 +418,9 @@ export class TopologyDetector {
 
     // 2.5. Laravel structural layers before generic src/app/lib fallback so app/ + routes/ + database/ are classified accurately
     const isLaravelRoot =
-      language === "php" && (framework.includes("laravel") || fs.existsSync(path.join(projectRoot, "artisan")));
+      language === "php" &&
+      (framework.includes("laravel") ||
+        fs.existsSync(path.join(projectRoot, "artisan")));
     if (isLaravelRoot) {
       if (Object.keys(domains).length === 0) {
         if (this.discoverLaravelLayout(projectRoot, domains)) {
@@ -368,9 +437,12 @@ export class TopologyDetector {
       let matchedStandardDir: string | undefined;
       for (const standardDirName of ["src", "app", "lib"]) {
         const standardDir = path.join(projectRoot, standardDirName);
-        if (fs.existsSync(standardDir) && fs.statSync(standardDir).isDirectory()) {
+        if (
+          fs.existsSync(standardDir) &&
+          fs.statSync(standardDir).isDirectory()
+        ) {
           const subdirs = this.getSubdirectories(standardDir).filter((s) =>
-            this.hasSourceFiles(path.join(standardDir, s))
+            this.hasSourceFiles(path.join(standardDir, s)),
           );
           const hasDirectFiles = this.hasDirectSourceFiles(standardDir);
 
@@ -380,8 +452,19 @@ export class TopologyDetector {
                 ? "cli-adapter"
                 : "layered-monolith";
 
-            const sharedKernelNames = new Set(["types", "shared", "common", "contracts"]);
-            const coreNames = new Set(["core", "domain", "services", "usecase", "internal"]);
+            const sharedKernelNames = new Set([
+              "types",
+              "shared",
+              "common",
+              "contracts",
+            ]);
+            const coreNames = new Set([
+              "core",
+              "domain",
+              "services",
+              "usecase",
+              "internal",
+            ]);
             const adapterNames = new Set([
               "cli",
               "mcp",
@@ -402,7 +485,9 @@ export class TopologyDetector {
                 allowed = [];
                 forbidden = Array.from(adapterNames)
                   .concat(Array.from(coreNames))
-                  .filter((n) => subdirs.map((s) => s.toLowerCase()).includes(n));
+                  .filter((n) =>
+                    subdirs.map((s) => s.toLowerCase()).includes(n),
+                  );
               } else if (coreNames.has(name)) {
                 allowed = subdirs
                   .map((s) => s.toLowerCase())
@@ -423,7 +508,9 @@ export class TopologyDetector {
                 description: `${sub} layer`,
                 allowed_dependencies: [...new Set(allowed)],
                 forbidden_dependencies: forbidden,
-                archetypes: this.inferDefaultArchetypes(path.join(projectRoot, relRoot)),
+                archetypes: this.inferDefaultArchetypes(
+                  path.join(projectRoot, relRoot),
+                ),
               };
             }
 
@@ -462,11 +549,18 @@ export class TopologyDetector {
 
     // 4. Framework-specific structural patterns (Laravel, Go)
     if (Object.keys(domains).length === 0) {
-      if (language === "php" || framework.includes("laravel") || fs.existsSync(path.join(projectRoot, "artisan"))) {
+      if (
+        language === "php" ||
+        framework.includes("laravel") ||
+        fs.existsSync(path.join(projectRoot, "artisan"))
+      ) {
         if (this.discoverLaravelLayout(projectRoot, domains)) {
           architectureStyle = "layered-monolith";
         }
-      } else if (language === "go" || fs.existsSync(path.join(projectRoot, "go.mod"))) {
+      } else if (
+        language === "go" ||
+        fs.existsSync(path.join(projectRoot, "go.mod"))
+      ) {
         if (this.discoverGoLayout(projectRoot, "", domains, "")) {
           architectureStyle = "clean-architecture";
         }
@@ -476,7 +570,7 @@ export class TopologyDetector {
     // 5. Fallback: Top-level directories that contain source code
     if (Object.keys(domains).length === 0) {
       const topDirs = this.getSubdirectories(projectRoot).filter((d) =>
-        this.hasSourceFiles(path.join(projectRoot, d))
+        this.hasSourceFiles(path.join(projectRoot, d)),
       );
       for (const d of topDirs) {
         domains[d.toLowerCase()] = {
@@ -498,22 +592,35 @@ export class TopologyDetector {
       }
     }
 
-    const projectType = this.detectProjectType(projectRoot, framework, language, isMonorepo);
+    const projectType = this.detectProjectType(
+      projectRoot,
+      framework,
+      language,
+      isMonorepo,
+    );
 
-    const scanned_folders = Array.from(new Set(Object.values(domains).map((d) => d.root))).sort();
+    const scanned_folders = Array.from(
+      new Set(Object.values(domains).map((d) => d.root)),
+    ).sort();
 
     const ignored_folders: string[] = [];
     try {
       const entries = fs.readdirSync(projectRoot, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          if (isIgnoredDirectory(entry.name) || this.IGNORED_DIRS.has(entry.name)) {
+          if (
+            isIgnoredDirectory(entry.name) ||
+            this.IGNORED_DIRS.has(entry.name)
+          ) {
             ignored_folders.push(entry.name);
           }
         }
       }
     } catch (err: unknown) {
-      this.warnIfUnexpectedError(`Failed to scan ignored directories in ${projectRoot}`, err);
+      this.warnIfUnexpectedError(
+        `Failed to scan ignored directories in ${projectRoot}`,
+        err,
+      );
     }
     ignored_folders.sort();
 
@@ -536,10 +643,15 @@ export class TopologyDetector {
   public static discoverAndPersist(
     repo: SeptumRepository,
     projectRoot: string = process.cwd(),
-    forceResetPolicies: boolean = false
+    forceResetPolicies: boolean = false,
   ): Record<string, DomainConfig> {
     const topology = this.detect(projectRoot);
-    return persistDiscoveredTopology(repo, topology, projectRoot, forceResetPolicies);
+    return persistDiscoveredTopology(
+      repo,
+      topology,
+      projectRoot,
+      forceResetPolicies,
+    );
   }
 
   private static detectMonorepo(projectRoot: string): boolean {
@@ -561,7 +673,11 @@ export class TopologyDetector {
     if (fs.existsSync(pkgPath)) {
       try {
         const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
-        if (pkg.workspaces && Array.isArray(pkg.workspaces) && pkg.workspaces.length > 0) {
+        if (
+          pkg.workspaces &&
+          Array.isArray(pkg.workspaces) &&
+          pkg.workspaces.length > 0
+        ) {
           return true;
         }
       } catch (err: unknown) {
@@ -577,13 +693,17 @@ export class TopologyDetector {
     projectRoot: string,
     framework: string,
     language: string,
-    isMonorepo: boolean
+    isMonorepo: boolean,
   ): ProjectType {
     if (isMonorepo) return "monorepo";
 
     if (framework === "mcp-server" || framework === "cli") return "cli-mcp";
 
-    if (framework === "nextjs" || framework === "nuxt" || framework === "astro") {
+    if (
+      framework === "nextjs" ||
+      framework === "nuxt" ||
+      framework === "astro"
+    ) {
       return "fullstack";
     }
 
@@ -615,14 +735,23 @@ export class TopologyDetector {
     projectRoot: string,
     domains: Record<string, DomainConfig>,
   ): void {
-    const siblingCandidates = ["shared", "common", "server", "backend", "api", "lib"];
-    const claimedRoots = new Set(Object.values(domains).map((d) => d.root.replace(/\\/g, "/")));
+    const siblingCandidates = [
+      "shared",
+      "common",
+      "server",
+      "backend",
+      "api",
+      "lib",
+    ];
+    const claimedRoots = new Set(
+      Object.values(domains).map((d) => d.root.replace(/\\/g, "/")),
+    );
     const detectedSiblings: string[] = [];
 
     for (const siblingName of siblingCandidates) {
       if (siblingName in domains) continue;
       const alreadyCovered = [...claimedRoots].some(
-        (root) => root === siblingName || root.startsWith(`${siblingName}/`)
+        (root) => root === siblingName || root.startsWith(`${siblingName}/`),
       );
       if (alreadyCovered) continue;
 
@@ -638,7 +767,9 @@ export class TopologyDetector {
       }
     }
 
-    const sharedSiblings = detectedSiblings.filter((n) => n === "shared" || n === "common");
+    const sharedSiblings = detectedSiblings.filter(
+      (n) => n === "shared" || n === "common",
+    );
     for (const siblingName of detectedSiblings) {
       const siblingDir = path.join(projectRoot, siblingName);
       const isShared = siblingName === "shared" || siblingName === "common";
@@ -658,7 +789,10 @@ export class TopologyDetector {
       for (const [domainName, domainCfg] of Object.entries(domains)) {
         if (sharedSiblingSet.has(domainName)) continue;
         domainCfg.allowed_dependencies = Array.from(
-          new Set([...(domainCfg.allowed_dependencies ?? []), ...sharedSiblings])
+          new Set([
+            ...(domainCfg.allowed_dependencies ?? []),
+            ...sharedSiblings,
+          ]),
         );
       }
     }
@@ -671,9 +805,20 @@ export class TopologyDetector {
   ): string[] {
     const prefix = (name: string) => `${domainPrefix}${name}`;
     const pick = (candidates: string[]) =>
-      candidates.filter((c) => c !== layerName && availableLayers.has(c)).map(prefix);
+      candidates
+        .filter((c) => c !== layerName && availableLayers.has(c))
+        .map(prefix);
 
-    const leafAllowed = pick(["support", "enums", "traits", "casts", "contracts", "valueobjects", "exceptions", "helpers"]);
+    const leafAllowed = pick([
+      "support",
+      "enums",
+      "traits",
+      "casts",
+      "contracts",
+      "valueobjects",
+      "exceptions",
+      "helpers",
+    ]);
     switch (layerName) {
       case "support":
       case "enums":
@@ -686,37 +831,147 @@ export class TopologyDetector {
       case "exceptions":
         return pick(["support", "enums"]);
       case "models":
-        return pick(["support", "enums", "traits", "casts", "contracts", "valueobjects", "observers", "events", "scopes"]);
+        return pick([
+          "support",
+          "enums",
+          "traits",
+          "casts",
+          "contracts",
+          "valueobjects",
+          "observers",
+          "events",
+          "scopes",
+        ]);
       case "repositories":
       case "queries":
-        return pick(["models", "support", "enums", "contracts", "dto", "data", "exceptions"]);
+        return pick([
+          "models",
+          "support",
+          "enums",
+          "contracts",
+          "dto",
+          "data",
+          "exceptions",
+        ]);
       case "actions":
-        return pick(["models", "services", "repositories", "queries", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts"]);
+        return pick([
+          "models",
+          "services",
+          "repositories",
+          "queries",
+          "support",
+          "events",
+          "jobs",
+          "notifications",
+          "mail",
+          "exceptions",
+          "enums",
+          "dto",
+          "data",
+          "contracts",
+        ]);
       case "services":
-        return pick(["models", "actions", "repositories", "queries", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts"]);
+        return pick([
+          "models",
+          "actions",
+          "repositories",
+          "queries",
+          "support",
+          "events",
+          "jobs",
+          "notifications",
+          "mail",
+          "exceptions",
+          "enums",
+          "dto",
+          "data",
+          "contracts",
+        ]);
       case "http":
       case "controllers":
-        return pick(["services", "actions", "repositories", "queries", "models", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data", "contracts", "rules", "policies"]);
+        return pick([
+          "services",
+          "actions",
+          "repositories",
+          "queries",
+          "models",
+          "support",
+          "events",
+          "jobs",
+          "notifications",
+          "mail",
+          "exceptions",
+          "enums",
+          "dto",
+          "data",
+          "contracts",
+          "rules",
+          "policies",
+        ]);
       case "console":
       case "commands":
-        return pick(["services", "actions", "repositories", "queries", "models", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data"]);
+        return pick([
+          "services",
+          "actions",
+          "repositories",
+          "queries",
+          "models",
+          "support",
+          "events",
+          "jobs",
+          "notifications",
+          "mail",
+          "exceptions",
+          "enums",
+          "dto",
+          "data",
+        ]);
       case "observers":
       case "listeners":
       case "jobs":
       case "notifications":
       case "mail":
-        return pick(["models", "services", "actions", "repositories", "support", "events", "jobs", "notifications", "mail", "exceptions", "enums", "dto", "data"]);
+        return pick([
+          "models",
+          "services",
+          "actions",
+          "repositories",
+          "support",
+          "events",
+          "jobs",
+          "notifications",
+          "mail",
+          "exceptions",
+          "enums",
+          "dto",
+          "data",
+        ]);
       case "policies":
       case "rules":
         return pick(["models", "support", "enums"]);
       case "providers":
-        return [...availableLayers].filter((c) => c !== "providers").map(prefix);
+        return [...availableLayers]
+          .filter((c) => c !== "providers")
+          .map(prefix);
       case "routes":
-        return pick(["http", "controllers", "models", "services", "actions", "support", "middleware"]);
+        return pick([
+          "http",
+          "controllers",
+          "models",
+          "services",
+          "actions",
+          "support",
+          "middleware",
+        ]);
       case "database":
         return pick(["models", "support", "enums"]);
       default:
-        return Array.from(new Set([...leafAllowed, ...pick(["models", "services", "actions", "dto", "data"])]));
+        return Array.from(
+          new Set([
+            ...leafAllowed,
+            ...pick(["models", "services", "actions", "dto", "data"]),
+          ]),
+        );
     }
   }
 
@@ -727,7 +982,9 @@ export class TopologyDetector {
     domainPrefix: string,
     availableLayers?: Set<string>,
   ): void {
-    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const baseRoot = subRootRel
+      ? path.join(projectRoot, subRootRel)
+      : projectRoot;
     const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
     const layers = availableLayers ?? new Set(Object.keys(domains));
 
@@ -737,9 +994,15 @@ export class TopologyDetector {
       domains[`${domainPrefix}routes`] = {
         root: relJoin("routes"),
         description: "Laravel HTTP Route Definitions (auto-discovered)",
-        allowed_dependencies: this.inferLaravelLayerAllowedDependencies("routes", layers, domainPrefix),
+        allowed_dependencies: this.inferLaravelLayerAllowedDependencies(
+          "routes",
+          layers,
+          domainPrefix,
+        ),
         forbidden_dependencies: [],
-        archetypes: { route: `${relJoin("routes").replace(/\\/g, "/")}/**/*.php` },
+        archetypes: {
+          route: `${relJoin("routes").replace(/\\/g, "/")}/**/*.php`,
+        },
       };
     }
 
@@ -748,10 +1011,17 @@ export class TopologyDetector {
       layers.add("database");
       domains[`${domainPrefix}database`] = {
         root: relJoin("database"),
-        description: "Laravel Migrations and Database Schemas (auto-discovered)",
-        allowed_dependencies: this.inferLaravelLayerAllowedDependencies("database", layers, domainPrefix),
+        description:
+          "Laravel Migrations and Database Schemas (auto-discovered)",
+        allowed_dependencies: this.inferLaravelLayerAllowedDependencies(
+          "database",
+          layers,
+          domainPrefix,
+        ),
         forbidden_dependencies: [],
-        archetypes: { migration: `${relJoin("database").replace(/\\/g, "/")}/migrations/**/*.php` },
+        archetypes: {
+          migration: `${relJoin("database").replace(/\\/g, "/")}/migrations/**/*.php`,
+        },
       };
     }
 
@@ -763,7 +1033,9 @@ export class TopologyDetector {
         description: "Laravel Blade Templates and UI Views (auto-discovered)",
         allowed_dependencies: [],
         forbidden_dependencies: [],
-        archetypes: { view: `${relJoin("resources/views").replace(/\\/g, "/")}/**/*.blade.php` },
+        archetypes: {
+          view: `${relJoin("resources/views").replace(/\\/g, "/")}/**/*.blade.php`,
+        },
       };
     }
   }
@@ -774,7 +1046,9 @@ export class TopologyDetector {
     subRootRel: string = "",
     domainPrefix: string = "",
   ): boolean {
-    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const baseRoot = subRootRel
+      ? path.join(projectRoot, subRootRel)
+      : projectRoot;
     const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
     const appDir = path.join(baseRoot, "app");
     const hasApp = fs.existsSync(appDir) && fs.statSync(appDir).isDirectory();
@@ -782,11 +1056,15 @@ export class TopologyDetector {
 
     const availableLayers = new Set<string>();
     const subdirs = hasApp
-      ? this.getSubdirectories(appDir).filter((s) => this.hasSourceFiles(path.join(appDir, s)))
+      ? this.getSubdirectories(appDir).filter((s) =>
+          this.hasSourceFiles(path.join(appDir, s)),
+        )
       : [];
     for (const sub of subdirs) availableLayers.add(sub.toLowerCase());
-    if (fs.existsSync(path.join(baseRoot, "routes"))) availableLayers.add("routes");
-    if (fs.existsSync(path.join(baseRoot, "database"))) availableLayers.add("database");
+    if (fs.existsSync(path.join(baseRoot, "routes")))
+      availableLayers.add("routes");
+    if (fs.existsSync(path.join(baseRoot, "database")))
+      availableLayers.add("database");
 
     if (hasApp) {
       if (subdirs.length > 0) {
@@ -795,7 +1073,11 @@ export class TopologyDetector {
           domains[`${domainPrefix}${lower}`] = {
             root: relJoin(path.join("app", sub)),
             description: `Laravel layer: ${sub}`,
-            allowed_dependencies: this.inferLaravelLayerAllowedDependencies(lower, availableLayers, domainPrefix),
+            allowed_dependencies: this.inferLaravelLayerAllowedDependencies(
+              lower,
+              availableLayers,
+              domainPrefix,
+            ),
             forbidden_dependencies: [],
             archetypes: this.inferDefaultArchetypes(path.join(appDir, sub)),
           };
@@ -804,7 +1086,9 @@ export class TopologyDetector {
           domains[`${domainPrefix}root`] = {
             root: relJoin("app"),
             description: "Laravel application root",
-            allowed_dependencies: subdirs.map((s) => `${domainPrefix}${s.toLowerCase()}`),
+            allowed_dependencies: subdirs.map(
+              (s) => `${domainPrefix}${s.toLowerCase()}`,
+            ),
             forbidden_dependencies: [],
             archetypes: this.inferDefaultArchetypes(appDir),
           };
@@ -825,7 +1109,13 @@ export class TopologyDetector {
       }
     }
 
-    this.registerLaravelSupportRoots(projectRoot, domains, subRootRel, domainPrefix, availableLayers);
+    this.registerLaravelSupportRoots(
+      projectRoot,
+      domains,
+      subRootRel,
+      domainPrefix,
+      availableLayers,
+    );
     return Object.keys(domains).length > 0;
   }
 
@@ -835,7 +1125,9 @@ export class TopologyDetector {
     domains: Record<string, DomainConfig>,
     domainPrefix: string,
   ): boolean {
-    const baseRoot = subRootRel ? path.join(projectRoot, subRootRel) : projectRoot;
+    const baseRoot = subRootRel
+      ? path.join(projectRoot, subRootRel)
+      : projectRoot;
     const relJoin = (p: string) => (subRootRel ? path.join(subRootRel, p) : p);
     const domainName = (name: string) => `${domainPrefix}${name}`;
 
@@ -844,16 +1136,25 @@ export class TopologyDetector {
 
     const internalDir = path.join(baseRoot, "internal");
     const internalSubs = fs.existsSync(internalDir)
-      ? this.getSubdirectories(internalDir).filter((s) => this.hasSourceFiles(path.join(internalDir, s))).sort()
+      ? this.getSubdirectories(internalDir)
+          .filter((s) => this.hasSourceFiles(path.join(internalDir, s)))
+          .sort()
       : [];
 
     // Expand internal/modules/* into individual feature domains when present
     const modulesDir = path.join(internalDir, "modules");
     const moduleSubs = fs.existsSync(modulesDir)
-      ? this.getSubdirectories(modulesDir).filter((s) => this.hasSourceFiles(path.join(modulesDir, s))).sort()
+      ? this.getSubdirectories(modulesDir)
+          .filter((s) => this.hasSourceFiles(path.join(modulesDir, s)))
+          .sort()
       : [];
 
-    const internalEntries: Array<{ key: string; relPath: string; fullPath: string; isFeatureModule: boolean }> = [];
+    const internalEntries: Array<{
+      key: string;
+      relPath: string;
+      fullPath: string;
+      isFeatureModule: boolean;
+    }> = [];
     for (const sub of internalSubs) {
       if (sub.toLowerCase() === "modules" && moduleSubs.length > 0) {
         for (const mod of moduleSubs) {
@@ -874,19 +1175,31 @@ export class TopologyDetector {
       });
     }
 
-    const hasFlatInternal = !internalEntries.length && fs.existsSync(internalDir) && this.hasSourceFiles(internalDir);
-    const internalNames = internalEntries.length > 0
-      ? internalEntries.map((e) => e.key)
-      : hasFlatInternal ? [domainName("internal")] : [];
+    const hasFlatInternal =
+      !internalEntries.length &&
+      fs.existsSync(internalDir) &&
+      this.hasSourceFiles(internalDir);
+    const internalNames =
+      internalEntries.length > 0
+        ? internalEntries.map((e) => e.key)
+        : hasFlatInternal
+          ? [domainName("internal")]
+          : [];
 
     const cmdDir = path.join(baseRoot, "cmd");
     const cmdSubs = fs.existsSync(cmdDir)
-      ? this.getSubdirectories(cmdDir).filter((s) => this.hasSourceFiles(path.join(cmdDir, s))).sort()
+      ? this.getSubdirectories(cmdDir)
+          .filter((s) => this.hasSourceFiles(path.join(cmdDir, s)))
+          .sort()
       : [];
-    const hasFlatCmd = !cmdSubs.length && fs.existsSync(cmdDir) && this.hasSourceFiles(cmdDir);
-    const cmdNames = cmdSubs.length > 0
-      ? cmdSubs.map((s) => domainName(`cmd-${s.toLowerCase()}`))
-      : hasFlatCmd ? [domainName("cmd")] : [];
+    const hasFlatCmd =
+      !cmdSubs.length && fs.existsSync(cmdDir) && this.hasSourceFiles(cmdDir);
+    const cmdNames =
+      cmdSubs.length > 0
+        ? cmdSubs.map((s) => domainName(`cmd-${s.toLowerCase()}`))
+        : hasFlatCmd
+          ? [domainName("cmd")]
+          : [];
 
     if (!hasPkg && internalNames.length === 0 && cmdNames.length === 0) {
       return false;
@@ -906,16 +1219,23 @@ export class TopologyDetector {
     const sharedInternalNames = internalEntries
       .filter((e) => !e.isFeatureModule)
       .map((e) => e.key);
-    const baseAllowedForModules = [...(hasPkg ? [pkgKey] : []), ...sharedInternalNames];
+    const baseAllowedForModules = [
+      ...(hasPkg ? [pkgKey] : []),
+      ...sharedInternalNames,
+    ];
 
     if (internalEntries.length > 0) {
       for (const entry of internalEntries) {
         domains[entry.key] = {
           root: entry.relPath,
-          description: entry.isFeatureModule ? `Internal module ${entry.key}` : `Internal ${entry.key} domain`,
+          description: entry.isFeatureModule
+            ? `Internal module ${entry.key}`
+            : `Internal ${entry.key} domain`,
           allowed_dependencies: entry.isFeatureModule
             ? baseAllowedForModules.filter((k) => k !== entry.key)
-            : (hasPkg ? [pkgKey] : []),
+            : hasPkg
+              ? [pkgKey]
+              : [],
           forbidden_dependencies: [...cmdNames],
           archetypes: this.inferDefaultArchetypes(entry.fullPath),
         };
@@ -954,7 +1274,9 @@ export class TopologyDetector {
     return true;
   }
 
-  private static inferDefaultArchetypes(fullDir: string): Record<string, string> {
+  private static inferDefaultArchetypes(
+    fullDir: string,
+  ): Record<string, string> {
     const archetypes: Record<string, string> = {};
     if (!fs.existsSync(fullDir)) return archetypes;
 
@@ -970,7 +1292,10 @@ export class TopologyDetector {
         archetypes["source"] = "**/*.*";
       }
     } catch (err: unknown) {
-      this.warnIfUnexpectedError(`Failed to infer archetypes in ${fullDir}`, err);
+      this.warnIfUnexpectedError(
+        `Failed to infer archetypes in ${fullDir}`,
+        err,
+      );
     }
 
     return archetypes;
@@ -982,7 +1307,7 @@ export class TopologyDetector {
 
   private static detectFramework(
     projectRoot: string,
-    language: DetectedLanguage
+    language: DetectedLanguage,
   ): string {
     return detectProjectFramework(projectRoot, language);
   }
@@ -991,7 +1316,12 @@ export class TopologyDetector {
     try {
       return fs
         .readdirSync(dir, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && !isIgnoredDirectory(e.name) && !this.IGNORED_DIRS.has(e.name))
+        .filter(
+          (e) =>
+            e.isDirectory() &&
+            !isIgnoredDirectory(e.name) &&
+            !this.IGNORED_DIRS.has(e.name),
+        )
         .map((e) => e.name);
     } catch {
       return [];

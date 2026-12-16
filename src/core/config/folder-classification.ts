@@ -7,6 +7,7 @@ import {
   type ValidatedSeptumConfig,
 } from "./schema.ts";
 
+/** @public Required by tsc --declaration for exported return types. */
 export interface UnclassifiedFolderSummary {
   path: string;
   file_count: number;
@@ -15,6 +16,7 @@ export interface UnclassifiedFolderSummary {
   explanation: string;
 }
 
+/** @public Required by tsc --declaration for exported return types. */
 export interface ClassifiedFolderSummary {
   path: string;
   file_count: number;
@@ -31,7 +33,7 @@ export interface UncoveredFolderSummary {
   classified_file_count: number;
 }
 
-export function normalizeFolderPath(rawPath: string): string {
+function normalizeFolderPath(rawPath: string): string {
   return rawPath
     .trim()
     .replace(/\\/g, "/")
@@ -49,13 +51,18 @@ export function summarizeUncoveredFolders(
     .sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
 
   const unclassifiedCounts = new Map<string, number>();
-  const classifiedCounts = new Map<string, { entry: FolderLabelEntry; count: number }>();
+  const classifiedCounts = new Map<
+    string,
+    { entry: FolderLabelEntry; count: number }
+  >();
   let unclassifiedFileCount = 0;
   let classifiedFileCount = 0;
 
   for (const rawFile of uncoveredFiles) {
     const rel = rawFile.replace(/\\/g, "/").replace(/^\.\//, "");
-    const matched = normalizedLabels.find(([prefix]) => rel === prefix || rel.startsWith(prefix + "/"));
+    const matched = normalizedLabels.find(
+      ([prefix]) => rel === prefix || rel.startsWith(prefix + "/"),
+    );
     if (matched) {
       const [key, entry] = matched;
       const existing = classifiedCounts.get(key);
@@ -70,11 +77,16 @@ export function summarizeUncoveredFolders(
 
     const slash = rel.indexOf("/");
     const topFolder = slash > 0 ? rel.slice(0, slash) : "(workspace root)";
-    unclassifiedCounts.set(topFolder, (unclassifiedCounts.get(topFolder) ?? 0) + 1);
+    unclassifiedCounts.set(
+      topFolder,
+      (unclassifiedCounts.get(topFolder) ?? 0) + 1,
+    );
     unclassifiedFileCount++;
   }
 
-  const unclassified_folders: UnclassifiedFolderSummary[] = [...unclassifiedCounts.entries()]
+  const unclassified_folders: UnclassifiedFolderSummary[] = [
+    ...unclassifiedCounts.entries(),
+  ]
     .map(([path, file_count]) => ({
       path,
       file_count,
@@ -82,9 +94,13 @@ export function summarizeUncoveredFolders(
       status: "needs_confirmation" as const,
       explanation: `Contains ${file_count} source file(s) outside registered domains. Purpose is not confirmed; register as a domain or classify with a label (e.g. 'tooling', 'auxiliary', 'fixtures', 'non_domain', 'ignored').`,
     }))
-    .sort((a, b) => b.file_count - a.file_count || a.path.localeCompare(b.path));
+    .sort(
+      (a, b) => b.file_count - a.file_count || a.path.localeCompare(b.path),
+    );
 
-  const classified_folders: ClassifiedFolderSummary[] = [...classifiedCounts.entries()]
+  const classified_folders: ClassifiedFolderSummary[] = [
+    ...classifiedCounts.entries(),
+  ]
     .map(([path, { entry, count }]) => ({
       path,
       file_count: count,
@@ -134,15 +150,24 @@ export function classifyWorkspaceFolder(
   assertPathContained(rawPath, workspaceRoot, "Folder path");
   const absTarget = resolve(workspaceRoot, rawPath);
   const relPath = normalizeFolderPath(relative(workspaceRoot, absTarget));
-  if (!relPath || relPath === "." || relPath === ".." || relPath.startsWith("../")) {
-    throw new Error("Folder path must refer to a subdirectory inside the workspace.");
+  if (
+    !relPath ||
+    relPath === "." ||
+    relPath === ".." ||
+    relPath.startsWith("../")
+  ) {
+    throw new Error(
+      "Folder path must refer to a subdirectory inside the workspace.",
+    );
   }
 
   let validatedEntry: FolderLabelEntry | undefined;
   if (!input.remove) {
     validatedEntry = FolderLabelEntrySchema.parse({
       label: input.label,
-      ...(input.note !== undefined && input.note.trim() !== "" ? { note: input.note } : {}),
+      ...(input.note !== undefined && input.note.trim() !== ""
+        ? { note: input.note }
+        : {}),
       confirmed_at: new Date().toISOString(),
     });
   }
@@ -150,14 +175,22 @@ export function classifyWorkspaceFolder(
   let nextLabels: Record<string, FolderLabelEntry> = {};
   const workspaceRevision = repo.runInTransaction(() => {
     const storedRaw = repo.getMeta("settings_json");
-    const storedSettings = storedRaw ? (JSON.parse(storedRaw) as Record<string, unknown>) : {};
+    const storedSettings = storedRaw
+      ? (JSON.parse(storedRaw) as Record<string, unknown>)
+      : {};
     const currentSettings = {
       ...config.settings,
       ...storedSettings,
     };
     const existingLabels =
-      currentSettings.folder_labels && typeof currentSettings.folder_labels === "object"
-        ? { ...(currentSettings.folder_labels as Record<string, FolderLabelEntry>) }
+      currentSettings.folder_labels &&
+      typeof currentSettings.folder_labels === "object"
+        ? {
+            ...(currentSettings.folder_labels as Record<
+              string,
+              FolderLabelEntry
+            >),
+          }
         : {};
 
     if (input.remove) {

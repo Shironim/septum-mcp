@@ -14,7 +14,10 @@ export class FrontendExtractor implements CodeExtractor {
     return getLanguageCapability(filePath)?.extractor === "frontend";
   }
 
-  public async extract(filePath: string, content: string): Promise<ParsedFileAST> {
+  public async extract(
+    filePath: string,
+    content: string,
+  ): Promise<ParsedFileAST> {
     const symbols: ExtractedSymbol[] = [];
     const dependencies: ExtractedDependency[] = [];
 
@@ -36,7 +39,7 @@ export class FrontendExtractor implements CodeExtractor {
   private async extractVue(
     content: string,
     symbols: ExtractedSymbol[],
-    dependencies: ExtractedDependency[]
+    dependencies: ExtractedDependency[],
   ): Promise<void> {
     const scriptRegex = /<script(\s+[^>]*?)?>([\s\S]*?)<\/script>/gi;
     let match: RegExpExecArray | null;
@@ -52,7 +55,12 @@ export class FrontendExtractor implements CodeExtractor {
       const scriptStartOffset = match.index + tagOpenLen;
       const startLine = content.slice(0, scriptStartOffset).split("\n").length;
 
-      await this.extractScriptContent(scriptBody, startLine, symbols, dependencies);
+      await this.extractScriptContent(
+        scriptBody,
+        startLine,
+        symbols,
+        dependencies,
+      );
 
       if (isSetup) {
         const scriptLines = scriptBody.split("\n").length;
@@ -70,7 +78,9 @@ export class FrontendExtractor implements CodeExtractor {
 
     const definePropsMatch = content.match(/defineProps\s*<([^>]+)>/);
     if (definePropsMatch) {
-      const line = content.slice(0, content.indexOf(definePropsMatch[0])).split("\n").length;
+      const line = content
+        .slice(0, content.indexOf(definePropsMatch[0]))
+        .split("\n").length;
       const propLines = definePropsMatch[0].split("\n").length;
       symbols.push({
         name: "Props",
@@ -87,20 +97,25 @@ export class FrontendExtractor implements CodeExtractor {
   private async extractAstro(
     content: string,
     symbols: ExtractedSymbol[],
-    dependencies: ExtractedDependency[]
+    dependencies: ExtractedDependency[],
   ): Promise<void> {
     const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (frontmatterMatch) {
       const scriptBody = frontmatterMatch[1] ?? "";
       const startLine = 2;
-      await this.extractScriptContent(scriptBody, startLine, symbols, dependencies);
+      await this.extractScriptContent(
+        scriptBody,
+        startLine,
+        symbols,
+        dependencies,
+      );
     }
   }
 
   private async extractSvelte(
     content: string,
     symbols: ExtractedSymbol[],
-    dependencies: ExtractedDependency[]
+    dependencies: ExtractedDependency[],
   ): Promise<void> {
     const scriptRegex = /<script(\s+[^>]*?)?>([\s\S]*?)<\/script>/gi;
     let match: RegExpExecArray | null;
@@ -113,7 +128,12 @@ export class FrontendExtractor implements CodeExtractor {
       const scriptStartOffset = match.index + tagOpenLen;
       const startLine = content.slice(0, scriptStartOffset).split("\n").length;
 
-      await this.extractScriptContent(scriptBody, startLine, symbols, dependencies);
+      await this.extractScriptContent(
+        scriptBody,
+        startLine,
+        symbols,
+        dependencies,
+      );
     }
   }
 
@@ -121,10 +141,14 @@ export class FrontendExtractor implements CodeExtractor {
     scriptContent: string,
     startLine: number,
     symbols: ExtractedSymbol[],
-    dependencies: ExtractedDependency[]
+    dependencies: ExtractedDependency[],
   ): Promise<void> {
-    const parsed = await this.tsExtractor.extract("component-script.ts", scriptContent);
-    if (parsed.status === "degraded") throw new Error("Cannot reliably parse component script.");
+    const parsed = await this.tsExtractor.extract(
+      "component-script.ts",
+      scriptContent,
+    );
+    if (parsed.status === "degraded")
+      throw new Error("Cannot reliably parse component script.");
     const delta = Math.max(0, startLine - 1);
 
     for (const dep of parsed.dependencies) {
@@ -146,4 +170,3 @@ export class FrontendExtractor implements CodeExtractor {
     }
   }
 }
-
