@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0",
+  "id": "septum",
+  "name": "Septum MCP",
+  "packageName": "@dimassetoid/septum-mcp",
+  "binaryName": "septum",
+  "tagline": "Local MCP server and CLI mapping symbols, entrypoints, and module boundaries across 11 languages—checking imports before commit.",
+  "tools": [
+    {
+      "name": "septum_map",
+      "description": "Register codebases, inspect overview/health/entrypoints, and discover module boundary drift.",
+      "docPath": "/docs/tools/septum-map"
+    },
+    {
+      "name": "septum_symbol",
+      "description": "Search symbols, inspect signatures, locate callers/callees, and assess change blast radius.",
+      "docPath": "/docs/tools/septum-symbol"
+    },
+    {
+      "name": "septum_slice",
+      "description": "Read exact hash-verified symbol bodies, line windows, and cross-file dependency slices.",
+      "docPath": "/docs/tools/septum-slice"
+    },
+    {
+      "name": "septum_boundary",
+      "description": "Verify workspace import rules, boundary constraints, and staged/working-tree git diff invariants.",
+      "docPath": "/docs/tools/septum-boundary"
+    },
+    {
+      "name": "septum_app",
+      "description": "Interactive visual architecture map & boundary explorer over MCP Apps.",
+      "docPath": "/docs/tools/septum-app"
+    }
+  ]
+}
