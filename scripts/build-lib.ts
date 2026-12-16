@@ -1,5 +1,13 @@
 #!/usr/bin/env bun
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -85,7 +93,10 @@ if (!cliContent.startsWith("#!")) {
 chmodSync(cliOut, 0o755);
 
 // 4. Emit TypeScript declarations into dist/types and create dist/index.d.ts facade
-runOrThrow(["bun", "x", "tsc", "-p", "tsconfig.types.json"], "tsc declarations");
+runOrThrow(
+  ["bun", "x", "tsc", "-p", "tsconfig.types.json"],
+  "tsc declarations",
+);
 
 const emittedIndexDts = resolve(distDir, "types/src/index.d.ts");
 if (!existsSync(emittedIndexDts)) {
@@ -97,4 +108,6 @@ writeFileSync(
   "utf8",
 );
 
-console.log("[build:lib] Built dist/index.js, dist/index.d.ts, and dist/septum.js.");
+console.log(
+  "[build:lib] Built dist/index.js, dist/index.d.ts, and dist/septum.js.",
+);

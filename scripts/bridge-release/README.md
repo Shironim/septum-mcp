@@ -11,4 +11,4 @@ bun remove -g septum
 bun add -g @dimassetoid/septum-mcp
 ```
 
-*(Non-Bun users can install the standalone precompiled binary via `install.sh` or `install.ps1` from GitHub releases).*
+_(Non-Bun users can install the standalone precompiled binary via `install.sh` or `install.ps1` from GitHub releases)._

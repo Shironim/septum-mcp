@@ -18,7 +18,10 @@ if (!built.success) {
   process.exit(1);
 }
 
-const js = (await built.outputs[0]!.text()).replace(/<\/script/gi, "<\\/script");
+const js = (await built.outputs[0]!.text()).replace(
+  /<\/script/gi,
+  "<\\/script",
+);
 
 const html = `<!doctype html>
 <html lang="en">
