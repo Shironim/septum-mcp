@@ -6,7 +6,12 @@ import {
   RegisterDomainSchema,
   normalizeRegisterDomainArgs,
 } from "../../src/mcp/schemas.ts";
-import { handleRegisterDomain } from "../../src/mcp/tools/map.ts";
+import {
+  handleMapTool,
+  handleRegisterDomain,
+  handleUnregisterDomain,
+} from "../../src/mcp/tools/map.ts";
+import { MapToolSchema } from "../../src/mcp/schemas/map.ts";
 
 describe("Domain Registration & Identifier Unification", () => {
   let db: SeptumDatabase;
@@ -160,6 +165,34 @@ describe("Domain Registration & Identifier Unification", () => {
           root: "src/domains/empty",
         }),
       ).rejects.toThrow("Missing required arguments");
+    });
+
+    it("unregisters a registered domain via handleMapTool and cleans SQLite SSOT", async () => {
+      await handleRegisterDomain(repo, mockConfig, {
+        domain: "legacy_sub",
+        root: "src/domains/legacy_sub",
+      });
+      expect(repo.domains.getDomainByName("legacy_sub")).not.toBeNull();
+      expect(mockConfig.domains.legacy_sub).toBeDefined();
+
+      const res = await handleMapTool(
+        repo,
+        mockConfig,
+        MapToolSchema.parse({
+          action: "unregister",
+          domain: "legacy_sub",
+          format: "json",
+        }),
+      );
+      const payload = JSON.parse(res.content[0].text);
+      expect(payload.status).toBe("unregistered");
+      expect(payload.domain).toBe("legacy_sub");
+      expect(repo.domains.getDomainByName("legacy_sub")).toBeNull();
+      expect(mockConfig.domains.legacy_sub).toBeUndefined();
+
+      expect(() =>
+        handleUnregisterDomain(repo, mockConfig, { domain: "nonexistent" }),
+      ).toThrow("not registered");
     });
   });
 });

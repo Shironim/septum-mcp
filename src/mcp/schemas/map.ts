@@ -269,7 +269,14 @@ export const MapToolSchema = z.preprocess(
   normalizeMapToolArgs,
   z.object({
     action: z
-      .enum(["catalog", "register", "sync", "classify", "audit_architecture"])
+      .enum([
+        "catalog",
+        "register",
+        "unregister",
+        "sync",
+        "classify",
+        "audit_architecture",
+      ])
       .optional()
       .default("catalog"),
     domain: z.string().optional(),

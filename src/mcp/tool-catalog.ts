@@ -55,7 +55,7 @@ export const TOOL_CATALOG = [
     execute: (ctx, args, signal) =>
       handleMapTool(ctx.repo, ctx.config, args, ctx.root, signal, ctx.pipeline),
     description:
-      "Inspect workspace architecture, register domains, run incremental index sync, classify non-domain folders, or audit architecture patterns. action='catalog' (default) returns domain topology, cross-domain import adjacency (with policy_status), file neighborhoods, static entrypoints, workspace_revision, and index health (set dependency_granularity='file' for file-to-file edges, include_analysis=true for Tarjan SCC cycles, cheapest_cut, coupling hubs, and orphan files). action='audit_architecture' audits cross-module boundaries, intra-domain layer_policy, Go/TS DIP compliance (interface vs concrete), cycle cuts, and returns a phased refactoring roadmap. action='register' adds a bounded-context domain and optionally ingests it. action='sync' runs incremental re-indexing (optional prune_empty=true removes empty domains). action='classify' assigns a confirmed label to an unclassified non-domain folder. Example: {action:'catalog',domain:'mcp'}.",
+      "Inspect workspace architecture, register or unregister domains, run incremental index sync, classify non-domain folders, or audit architecture patterns. action='catalog' (default) returns domain topology, cross-domain import adjacency (with policy_status), file neighborhoods, static entrypoints, workspace_revision, and index health (set dependency_granularity='file' for file-to-file edges, include_analysis=true for Tarjan SCC cycles, cheapest_cut, coupling hubs, and orphan files). action='audit_architecture' audits cross-module boundaries, intra-domain layer_policy, Go/TS DIP compliance (interface vs concrete), cycle cuts, and returns a phased refactoring roadmap. action='register' adds a bounded-context domain and optionally ingests it. action='unregister' removes a declared domain and cleans dangling references from SQLite SSOT. action='sync' runs incremental re-indexing (optional prune_empty=true removes empty domains). action='classify' assigns a confirmed label to an unclassified non-domain folder. Example: {action:'catalog',domain:'mcp'}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -64,13 +64,14 @@ export const TOOL_CATALOG = [
           enum: [
             "catalog",
             "register",
+            "unregister",
             "sync",
             "classify",
             "audit_architecture",
           ],
           default: "catalog",
           description:
-            "Sub-operation to execute: 'catalog', 'register', 'sync', 'classify', or 'audit_architecture'.",
+            "Sub-operation to execute: 'catalog', 'register', 'unregister', 'sync', 'classify', or 'audit_architecture'.",
         },
         domain: {
           type: "string",
@@ -615,7 +616,10 @@ export function resolveToolAccessMode(
   const action = typeof args?.action === "string" ? args.action : undefined;
   switch (toolName) {
     case "septum_map":
-      return action === "register" || action === "sync" || action === "classify"
+      return action === "register" ||
+        action === "unregister" ||
+        action === "sync" ||
+        action === "classify"
         ? "write"
         : "read";
     case "septum_symbol":

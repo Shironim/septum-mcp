@@ -118,6 +118,17 @@ export async function runCLI(
         break;
       }
 
+      case "unregister": {
+        const { handleUnregisterCommand } =
+          await import("./commands/unregister.ts");
+        const domain =
+          positionals[1] ??
+          (typeof flags.domain === "string" ? flags.domain : undefined);
+        const json = Boolean(flags.json);
+        await handleUnregisterCommand({ domain, json });
+        break;
+      }
+
       case "check": {
         const { handleCheckCommand } = await import("./commands/check.ts");
         const strict = Boolean(flags.strict);
@@ -234,6 +245,8 @@ COMMANDS:
                           Flags: --rebuild, --prune-empty, --json
     classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)
                           Flags: --note <text>, --remove, --json
+    unregister <domain>   Remove a declared domain and clean dangling references from SQLite SSOT
+                          Flags: --domain <name>, --json
 
   Boundary & Enforcement:
     check                 Audit codebase for cross-domain boundary violations

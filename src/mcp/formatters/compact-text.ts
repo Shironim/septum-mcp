@@ -138,6 +138,12 @@ export function formatMapAsText(payload: Record<string, any>): string {
       `Revision: ${payload.workspace_revision ?? 0} | Scanned: ${m.files_scanned ?? 0} | Updated: ${m.files_updated ?? 0} | Symbols: ${symPart} | Deps: ${depPart} | Duration: ${m.duration_ms ?? 0}ms${pruned}`,
     ].join("\n");
   }
+  if (payload.status === "unregistered") {
+    return [
+      `# Septum Map: unregister [unregistered]`,
+      `Domain: ${payload.domain} | Removed files: ${payload.removed_files ?? 0} | Revision: ${payload.workspace_revision ?? 0}`,
+    ].join("\n");
+  }
   if (payload.status === "classified" || payload.status === "removed") {
     const labelPart = payload.label ? ` -> [${payload.label}]` : "";
     const notePart = payload.note ? ` (${payload.note})` : "";

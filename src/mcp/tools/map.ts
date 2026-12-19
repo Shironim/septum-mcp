@@ -44,6 +44,9 @@ export async function handleMapTool(
         signal,
       );
 
+    case "unregister":
+      return handleUnregisterDomain(repo, config, args, workspaceRoot);
+
     case "sync":
       return await handleSyncMap(
         repo,
@@ -360,5 +363,57 @@ export async function handleRegisterDomain(
         ),
       },
     ],
+  };
+}
+
+export function handleUnregisterDomain(
+  repo: SeptumRepository,
+  config: ValidatedSeptumConfig,
+  args: Partial<MapToolArgs>,
+  workspaceRoot: string = process.cwd(),
+) {
+  const domainName = (args.domain || args.name || "").trim();
+  if (!domainName) {
+    throw new Error(
+      "Missing required argument: 'domain' (or 'name') is required for action='unregister'.",
+    );
+  }
+
+  const deleted = repo.deleteDomain(domainName);
+  if (!deleted.deleted) {
+    throw new Error(`Domain '${domainName}' is not registered in SQLite SSOT.`);
+  }
+
+  for (const key of Object.keys(config.domains)) {
+    if (key.trim().toLowerCase() === domainName.toLowerCase()) {
+      delete config.domains[key];
+    }
+  }
+  repo.setMeta("slices_dirty", "1");
+  repo.bumpWorkspaceRevision();
+  const revision = repo.getWorkspaceRevision();
+
+  const payload = {
+    schema: NAVIGATION_SCHEMA,
+    status: "unregistered",
+    workspace_root: workspaceRoot,
+    domain: domainName,
+    removed_files: deleted.removedFiles,
+    workspace_revision: revision,
+    message: `Domain '${domainName}' unregistered from SQLite SSOT (${deleted.removedFiles} indexed file(s) removed).`,
+  };
+  const format = args.format ?? "text";
+  const text =
+    format === "json" ? JSON.stringify(payload) : formatMapAsText(payload);
+
+  return {
+    content: [{ type: "text" as const, text }],
+    structuredContent: payload,
+    metadata: {
+      schema: NAVIGATION_SCHEMA,
+      status: "unregistered",
+      workspace_revision: revision,
+      format,
+    },
   };
 }
