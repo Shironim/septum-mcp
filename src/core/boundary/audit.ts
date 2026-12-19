@@ -84,9 +84,15 @@ function buildBoundaryResolutionHints(
         `Remove forbidden import '${v.imported_target}' from '${v.file}' or move that infrastructure/transport dependency to an outer adapter layer.`,
       );
     } else if (v.rule === "unmapped_domain") {
-      hints.push(
-        `Register '${v.file}' under a declared domain in septum.config.json or via septum_map(action='register').`,
-      );
+      if (v.target_domain === "unmapped") {
+        hints.push(
+          `Map or move '${v.imported_target}' (${provenance}) into a declared domain via septum_map(action='register'), or remove the unmapped internal import from '${v.file}'.`,
+        );
+      } else {
+        hints.push(
+          `Register '${v.file}' under a declared domain via septum_map(action='register') or 'septum init'.`,
+        );
+      }
     }
     if (hints.length >= 5) break;
   }

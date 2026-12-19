@@ -33,6 +33,26 @@ import {
   getEffectiveLayerRules,
 } from "./layer-policy.ts";
 
+const ALLOWED_ROOT_MANIFESTS = new Set([
+  "package.json",
+  "tsconfig.json",
+  "jsconfig.json",
+  "composer.json",
+  "cargo.toml",
+  "pyproject.toml",
+  "go.mod",
+  "deno.json",
+  "deno.jsonc",
+]);
+
+function isAllowedRootManifestFile(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  return (
+    !normalized.includes("/") &&
+    ALLOWED_ROOT_MANIFESTS.has(normalized.toLowerCase())
+  );
+}
+
 const cycleCanonicalByViolation = new WeakMap<BoundaryViolation, string>();
 
 export function getCanonicalCycleKey(
@@ -729,12 +749,14 @@ export class BoundaryEvaluator {
         const resolution =
           evidence ??
           this.resolver.resolveImport(target, sourceFile, statement);
+        const fileTargets = resolution.targets.flatMap((t) =>
+          t.kind === "file" ? t.files : [],
+        );
         if (
           resolution.status === "resolved" &&
           resolution.coverage !== "conditional" &&
-          resolution.targets.some(
-            (t) => t.kind === "file" && t.files.length > 0,
-          )
+          fileTargets.length > 0 &&
+          !fileTargets.every(isAllowedRootManifestFile)
         ) {
           return {
             violation: {

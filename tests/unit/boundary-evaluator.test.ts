@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BoundaryEvaluator } from "../../src/core/boundary/evaluator.ts";
+import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
 import type { ValidatedSeptumConfig } from "../../src/core/config/schema.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
@@ -186,6 +190,74 @@ describe("BoundaryEvaluator", () => {
       expect(violations.some((v) => v.rule === "circular_dependency")).toBe(
         false,
       );
+    });
+
+    it("allows root project manifest imports (package.json, tsconfig.json) in strict mode while still rejecting unmapped code files", () => {
+      const root = mkdtempSync(join(tmpdir(), "septum-strict-manifest-"));
+      try {
+        mkdirSync(join(root, "src/cli"), { recursive: true });
+        mkdirSync(join(root, "unmapped"), { recursive: true });
+        writeFileSync(
+          join(root, "package.json"),
+          '{"name":"fixture","version":"1.0.0"}',
+        );
+        writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{}}');
+        writeFileSync(
+          join(root, "src/cli/index.ts"),
+          'import pkg from "../../package.json"; export const v = pkg.version;',
+        );
+        writeFileSync(join(root, "unmapped/helper.ts"), "export const h = 1;");
+
+        const localDb = new SeptumDatabase(":memory:");
+        try {
+          const localRepo = new SeptumRepository(localDb.raw);
+          localRepo.setMeta("workspace_root", root);
+          localRepo.upsertDomain("cli", { root: "src/cli" }, root);
+
+          const strictConfig: ValidatedSeptumConfig = {
+            version: "1.0",
+            settings: {
+              enforcement: "strict",
+              db_path: ":memory:",
+              ignore_patterns: [],
+            },
+            domains: {
+              cli: {
+                root: "src/cli",
+                description: "CLI domain",
+                allowed_dependencies: [],
+                forbidden_dependencies: [],
+                archetypes: {},
+              },
+            },
+          };
+
+          const strictEvaluator = new BoundaryEvaluator(
+            localRepo,
+            new ModuleResolver(root, localRepo),
+          );
+
+          const manifestViolations = strictEvaluator.checkProposedChanges(
+            "src/cli/index.ts",
+            ["../../package.json", "../../tsconfig.json"],
+            strictConfig,
+          );
+          expect(manifestViolations).toEqual([]);
+
+          const unmappedCodeViolations = strictEvaluator.checkProposedChanges(
+            "src/cli/index.ts",
+            ["../../unmapped/helper"],
+            strictConfig,
+          );
+          expect(unmappedCodeViolations).toHaveLength(1);
+          expect(unmappedCodeViolations[0]?.rule).toBe("unmapped_domain");
+          expect(unmappedCodeViolations[0]?.target_domain).toBe("unmapped");
+        } finally {
+          localDb.close();
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
   });
 });
