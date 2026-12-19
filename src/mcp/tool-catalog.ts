@@ -89,7 +89,17 @@ export const TOOL_CATALOG = [
           enum: ["summary", "file"],
           default: "summary",
           description:
-            "Edge granularity for action='catalog': 'summary' (default token-efficient domain/submodule edges) or 'file' (file-to-file edges with import line numbers and sample statements).",
+            "Edge granularity for action='catalog': 'summary' (default token-efficient domain/submodule edges) or 'file' (file-to-file edges with import line numbers and sample statements; capped at 50 edges by default).",
+        },
+        edge_offset: {
+          type: "number",
+          description:
+            "0-based offset for dependency edge pagination in action='catalog'.",
+        },
+        edge_limit: {
+          type: "number",
+          description:
+            "Maximum dependency edges to return in action='catalog' (1..200; defaults to 50 for dependency_granularity='file' and 100 for 'summary').",
         },
         verify_content: {
           type: "boolean",

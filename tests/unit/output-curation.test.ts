@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import type { ValidatedSeptumConfig } from "../../src/core/config/schema.ts";
+import { ConfigLoader } from "../../src/core/config/loader.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { IngestionPipeline } from "../../src/core/ingestion/pipeline.ts";
@@ -403,6 +404,79 @@ describe("v0.4.0 output curation and text-first architecture", () => {
       expect(textRes.content[0]!.text).toContain(
         "- src/core/parser -> types x16",
       );
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("caps dependency_granularity='file' at 50 edges by default and supports edge_offset/edge_limit pagination", async () => {
+    const fx = createTempRepo();
+    try {
+      fx.put(
+        "package.json",
+        JSON.stringify({ name: "edge-cap-fixture", type: "module" }),
+      );
+      fx.put("src/types/index.ts", "export const t = 1;\n");
+      for (let i = 0; i < 65; i++) {
+        const idx = String(i + 1).padStart(2, "0");
+        fx.put(
+          `src/core/file-${idx}.ts`,
+          `import { t } from "../types/index.ts";\nexport const x${idx} = t;\n`,
+        );
+      }
+
+      const config = {
+        ...ConfigLoader.getDefaultConfig(),
+        domains: {
+          core: {
+            root: "src/core",
+            allowed_dependencies: ["types"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          types: {
+            root: "src/types",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+        },
+      };
+      fx.repo.upsertDomain("core", config.domains.core, fx.root);
+      fx.repo.upsertDomain("types", config.domains.types, fx.root);
+      await new IngestionPipeline(fx.repo, fx.root).run(config, {
+        verifyContent: true,
+      });
+
+      const page1 = await handleMapTool(
+        fx.repo,
+        config,
+        MapToolSchema.parse({
+          domain: "core",
+          dependency_granularity: "file",
+          format: "json",
+        }),
+        fx.root,
+      );
+      const nav1 = JSON.parse(page1.content[0]!.text);
+      expect(nav1.dependencies).toHaveLength(50);
+      expect(nav1.accounting.total_dependencies).toBe(65);
+      expect(nav1.accounting.omitted_dependencies).toBe(15);
+
+      const page2 = await handleMapTool(
+        fx.repo,
+        config,
+        MapToolSchema.parse({
+          domain: "core",
+          dependency_granularity: "file",
+          edge_offset: 50,
+          edge_limit: 50,
+          format: "json",
+        }),
+        fx.root,
+      );
+      const nav2 = JSON.parse(page2.content[0]!.text);
+      expect(nav2.dependencies).toHaveLength(15);
     } finally {
       fx.cleanup();
     }

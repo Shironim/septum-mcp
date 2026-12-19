@@ -282,6 +282,8 @@ export interface NavigationQuery {
   dependency_granularity?: "summary" | "file";
   file_offset?: number;
   file_limit?: number;
+  edge_offset?: number;
+  edge_limit?: number;
   include_evidence?: boolean;
   include_capabilities?: boolean;
   include_analysis?: boolean;

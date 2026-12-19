@@ -497,7 +497,9 @@ export function buildNavigation(
         )
         .slice(0, 30);
     }
-    return filteredEdges.slice(0, fileLevel ? 200 : 100);
+    const edgeOffset = args.edge_offset ?? 0;
+    const edgeLimit = args.edge_limit ?? (fileLevel ? 50 : 100);
+    return filteredEdges.slice(edgeOffset, edgeOffset + edgeLimit);
   })();
   const entrypointLimit = args.detail_level === "full" ? 100 : 25;
   const entrypoints = entries
