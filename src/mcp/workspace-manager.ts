@@ -25,6 +25,16 @@ import { DomainRootConflictError } from "../core/config/domain-ownership.ts";
 import { WorkspaceBusyError } from "../core/errors.ts";
 import { SeptumTelemetry } from "../core/telemetry/telemetry.ts";
 
+function readDbIdentity(dbPath: string): { dev: number; ino: number } | null {
+  if (dbPath === ":memory:") return null;
+  try {
+    const stat = statSync(dbPath);
+    return { dev: stat.dev, ino: stat.ino };
+  } catch {
+    return null;
+  }
+}
+
 function isSafeWorkspaceRoot(root: string): boolean {
   try {
     return (
@@ -273,6 +283,9 @@ interface Entry {
   initializing: boolean;
   abort: AbortController;
   disposal?: Promise<void>;
+  dbPath: string;
+  dbIdentity: { dev: number; ino: number } | null;
+  acquireOptions?: { deferDiscovery?: boolean; watch?: boolean };
 }
 export interface WorkspaceLease {
   context: WorkspaceContext;
@@ -281,6 +294,7 @@ export interface WorkspaceLease {
 
 export class WorkspaceManager {
   private contexts = new Map<string, Entry>();
+  private staleDisposedContexts = new WeakSet<WorkspaceContext>();
   private budget = new WatchBudget();
   private disposals = new Set<Promise<void>>();
   private closed = false;
@@ -342,6 +356,28 @@ export class WorkspaceManager {
     );
   }
 
+  private isEntryStale(entry: Entry): boolean {
+    if (entry.dbPath === ":memory:") return false;
+    const current = readDbIdentity(entry.dbPath);
+    if (!current || !entry.dbIdentity) return true;
+    return (
+      current.dev !== entry.dbIdentity.dev ||
+      current.ino !== entry.dbIdentity.ino
+    );
+  }
+
+  /** Return true if a cached context exists for rawRoot and its SQLite file was replaced or removed. */
+  public isStale(rawRoot: string): boolean {
+    let root = rawRoot;
+    try {
+      root = realpathSync(rawRoot);
+    } catch {
+      // Keep rawRoot if path does not exist on disk yet.
+    }
+    const entry = this.contexts.get(root);
+    return entry ? this.isEntryStale(entry) : false;
+  }
+
   /** Inspect an active context synchronously without renewing or creating it. */
   peek(rawRoot: string): WorkspaceContext | undefined {
     let root = rawRoot;
@@ -370,6 +406,23 @@ export class WorkspaceManager {
   ): Promise<T> {
     signal?.throwIfAborted();
     if (this.closed) throw new Error("Septum server is shutting down");
+    const current = this.contexts.get(ctx.root);
+    if (
+      this.staleDisposedContexts.has(ctx) ||
+      (current && current.context === ctx && this.isEntryStale(current))
+    ) {
+      const freshLease = this.acquire(ctx.root, current?.acquireOptions);
+      try {
+        return await this.runInWorkspace(freshLease.context, work, {
+          signal,
+          isDomainRegistration,
+          mode,
+          onSync,
+        });
+      } finally {
+        freshLease.release();
+      }
+    }
     if (this.activeRequests >= RESOURCE_LIMITS.maxQueuePending) {
       throw new WorkspaceBusyError(
         `Server is busy: workspace request limit (${RESOURCE_LIMITS.maxQueuePending}) exceeded.`,
@@ -436,6 +489,11 @@ export class WorkspaceManager {
     if (this.closed) throw new Error("Septum server is shutting down");
     const root = realpathSync(rawRoot);
     let entry = this.contexts.get(root);
+    if (entry && this.isEntryStale(entry)) {
+      this.staleDisposedContexts.add(entry.context);
+      void this.dispose(entry);
+      entry = undefined;
+    }
     if (!entry) {
       if (this.contexts.size >= RESOURCE_LIMITS.workspaces) {
         const idle = [...this.contexts.values()]
@@ -453,9 +511,9 @@ export class WorkspaceManager {
         void this.dispose(idle);
       }
       const config = ConfigLoader.load(undefined, root);
-      const db = new SeptumDatabase(
-        resolveDatabasePath(root, config.settings.db_path),
-      );
+      const dbPath = resolveDatabasePath(root, config.settings.db_path);
+      const db = new SeptumDatabase(dbPath);
+      const dbIdentity = readDbIdentity(dbPath);
       try {
         const repo = new SeptumRepository(db.raw);
         const pipeline = new IngestionPipeline(repo, root);
@@ -515,6 +573,9 @@ export class WorkspaceManager {
           lastUsed: this.now(),
           initializing: true,
           abort,
+          dbPath,
+          dbIdentity,
+          acquireOptions: options,
         };
         this.contexts.set(root, entry);
         const initialized = entry;

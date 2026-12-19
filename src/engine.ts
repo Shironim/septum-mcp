@@ -140,9 +140,9 @@ export function createSeptumEngine(
     workspacePath: options.workspacePath,
   });
   const manager = new WorkspaceManager();
-  const initialized = isWorkspaceInitialized(workspaceRoot);
-  const lease = manager.acquire(workspaceRoot, {
-    deferDiscovery: options.deferDiscovery ?? !initialized,
+  let lease = manager.acquire(workspaceRoot, {
+    deferDiscovery:
+      options.deferDiscovery ?? !isWorkspaceInitialized(workspaceRoot),
     watch: options.watch ?? false,
   });
   let closed = false;
@@ -153,13 +153,29 @@ export function createSeptumEngine(
     }
   };
 
+  const getContext = () => {
+    if (
+      manager.peek(workspaceRoot) === lease.context &&
+      !manager.isStale(workspaceRoot)
+    ) {
+      return lease.context;
+    }
+    lease.release();
+    lease = manager.acquire(workspaceRoot, {
+      deferDiscovery:
+        options.deferDiscovery ?? !isWorkspaceInitialized(workspaceRoot),
+      watch: options.watch ?? false,
+    });
+    return lease.context;
+  };
+
   return {
     workspaceRoot,
 
     async getRevision(signal?: AbortSignal): Promise<number> {
       assertOpen();
       return manager.runInWorkspace(
-        lease.context,
+        getContext(),
         async (ctx) => ctx.repo.getWorkspaceRevision(),
         { signal, mode: "read" },
       );
@@ -176,7 +192,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleMapTool(
             ctx.repo,
@@ -202,7 +218,7 @@ export function createSeptumEngine(
       });
       const isRegistration = parsed.action === "register";
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleMapTool(
             ctx.repo,
@@ -232,7 +248,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleMapTool(
             ctx.repo,
@@ -257,7 +273,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleMapTool(
             ctx.repo,
@@ -286,7 +302,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleSymbolTool(
             ctx.repo,
@@ -311,7 +327,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleSymbolTool(
             ctx.repo,
@@ -336,7 +352,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleSymbolTool(
             ctx.repo,
@@ -361,7 +377,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleSymbolTool(
             ctx.repo,
@@ -385,7 +401,7 @@ export function createSeptumEngine(
         workspace_path: workspaceRoot,
       });
       const response = await manager.runInWorkspace(
-        lease.context,
+        getContext(),
         (ctx) =>
           handleSliceTool(ctx.repo, ctx.config, parsed, ctx.root, signal),
         { signal, mode: resolveToolAccessMode("septum_slice", parsed) },
@@ -403,7 +419,7 @@ export function createSeptumEngine(
       });
       const response = await runWorkspaceBoundary(
         manager,
-        lease.context,
+        getContext(),
         parsed,
         { signal },
       );

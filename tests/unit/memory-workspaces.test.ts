@@ -15,6 +15,9 @@ import {
   resolveServerWorkspace,
 } from "../../src/mcp/workspace-manager.ts";
 import { resolveOptionalInitialWorkspace } from "../../src/mcp/server.ts";
+import { SeptumDatabase } from "../../src/core/database/client.ts";
+import { SeptumRepository } from "../../src/core/database/repository.ts";
+import { createSeptumEngine } from "../../src/engine.ts";
 
 function fixture(count = RESOURCE_LIMITS.workspaces + 2) {
   const parent = mkdtempSync(join(tmpdir(), "septum-context-"));
@@ -187,6 +190,130 @@ it("passes a frozen per-request config snapshot in runInWorkspace without mutati
     lease.release();
   } finally {
     await manager.close();
+    rmSync(f.parent, { recursive: true, force: true });
+  }
+});
+
+it("reopens SQLite handle and invalidates stale contexts when .septum/septum.db is replaced on disk", async () => {
+  const f = fixture(1);
+  const root = f.roots[0]!;
+  mkdirSync(join(root, "src/orders"), { recursive: true });
+  mkdirSync(join(root, "src/billing"), { recursive: true });
+  writeFileSync(
+    join(root, "src/orders/order.ts"),
+    'import { inv } from "../billing/invoice"; export const o = inv;',
+  );
+  writeFileSync(join(root, "src/billing/invoice.ts"), "export const inv = 1;");
+
+  const manager = new WorkspaceManager();
+  try {
+    const firstLease = manager.acquire(root, { watch: false });
+    await firstLease.context.ready;
+    firstLease.context.repo.upsertDomain(
+      "orders",
+      { root: "src/orders", forbidden_dependencies: ["billing"] },
+      root,
+    );
+    firstLease.context.repo.upsertDomain(
+      "billing",
+      { root: "src/billing" },
+      root,
+    );
+    const oldContext = firstLease.context;
+    firstLease.release();
+
+    // Simulate external CLI `rm -f .septum/septum.db* && septum init` replacing the DB inode
+    const dbBase = join(root, ".septum", "septum.db");
+    rmSync(dbBase, { force: true });
+    rmSync(`${dbBase}-wal`, { force: true });
+    rmSync(`${dbBase}-shm`, { force: true });
+
+    const cliDb = new SeptumDatabase(dbBase);
+    try {
+      const cliRepo = new SeptumRepository(cliDb.raw);
+      cliRepo.upsertDomain("core", { root: "src" }, root);
+    } finally {
+      cliDb.close();
+    }
+
+    // Calling runInWorkspace with the old context must transparently reopen the new DB inode
+    const domainsFromOldCtx = await manager.runInWorkspace(
+      oldContext,
+      async (ctx) => Object.keys(ctx.config.domains),
+      { mode: "read" },
+    );
+    expect(domainsFromOldCtx).toEqual(["core"]);
+
+    // Subsequent acquire must also return the new DB state
+    const secondLease = manager.acquire(root, { watch: false });
+    try {
+      await secondLease.context.ready;
+      const domains = secondLease.context.repo
+        .getAllDomains()
+        .map((d) => d.name);
+      expect(domains).toEqual(["core"]);
+    } finally {
+      secondLease.release();
+    }
+  } finally {
+    await manager.close();
+    rmSync(f.parent, { recursive: true, force: true });
+  }
+});
+
+it("createSeptumEngine picks up externally recreated .septum/septum.db without restart", async () => {
+  const f = fixture(1);
+  const root = f.roots[0]!;
+  mkdirSync(join(root, "src/orders"), { recursive: true });
+  mkdirSync(join(root, "src/billing"), { recursive: true });
+  writeFileSync(
+    join(root, "src/orders/order.ts"),
+    'import { inv } from "../billing/invoice"; export const o = inv;',
+  );
+  writeFileSync(join(root, "src/billing/invoice.ts"), "export const inv = 1;");
+
+  const dbBase = join(root, ".septum", "septum.db");
+  const initDb = new SeptumDatabase(dbBase);
+  try {
+    const repo = new SeptumRepository(initDb.raw);
+    repo.upsertDomain(
+      "orders",
+      { root: "src/orders", forbidden_dependencies: ["billing"] },
+      root,
+    );
+    repo.upsertDomain("billing", { root: "src/billing" }, root);
+  } finally {
+    initDb.close();
+  }
+
+  const engine = createSeptumEngine({ workspacePath: root, watch: false });
+  try {
+    await engine.sync({ verifyContent: true });
+    const before = await engine.checkBoundary();
+    expect(before.status).toBe("rejected");
+
+    // Externally delete and re-init DB with a single unified domain
+    rmSync(dbBase, { force: true });
+    rmSync(`${dbBase}-wal`, { force: true });
+    rmSync(`${dbBase}-shm`, { force: true });
+
+    const newDb = new SeptumDatabase(dbBase);
+    try {
+      const repo = new SeptumRepository(newDb.raw);
+      repo.upsertDomain("core", { root: "src" }, root);
+    } finally {
+      newDb.close();
+    }
+
+    const catalog = await engine.map({ action: "catalog" });
+    expect(
+      (catalog.domains as Array<{ name: string }>).map((d) => d.name),
+    ).toEqual(["core"]);
+
+    const after = await engine.checkBoundary();
+    expect(after.status).toBe("approved");
+  } finally {
+    await engine.close();
     rmSync(f.parent, { recursive: true, force: true });
   }
 });
