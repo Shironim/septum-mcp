@@ -257,7 +257,7 @@ export class SeptumTelemetry {
             estimated_tokens: Math.round(bytes / 4),
             response_bytes: responseBytes,
           },
-          bloat_alert: responseBytes >= this.BLOAT_BYTE_THRESHOLD,
+          bloat_alert: bytes >= this.BLOAT_BYTE_THRESHOLD,
           output_digest: previewEnabled
             ? this.createOutputDigest(preview)
             : undefined,
