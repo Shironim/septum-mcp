@@ -13,6 +13,7 @@ export interface ModuleResolverRepository {
   getAllDomains?(): Array<Pick<DomainRecord, "id" | "name" | "root_path">>;
   getAllFiles?(): Array<Pick<FileRecord, "path" | "domain_id">>;
   getAllSymbolsWithFiles?(): Array<{ name: string; file_path: string }>;
+  getWorkspaceRevision?(): number;
   getMeta?(key: string): string | null | undefined;
   getFileWithDomain?(
     path: string,
@@ -45,7 +46,8 @@ export class ModuleResolver {
   private repo?: ModuleResolverRepository;
   private readonly batchCache: boolean;
   private readonly virtualTree?: VirtualTreeOverlay;
-  private batchImportResolver?: ImportPathResolver;
+  private cachedImportResolver?: ImportPathResolver;
+  private cachedImportResolverKey?: string;
   private validatedDomainKeys?: Set<string>;
   private sortedDomainsCache?: {
     key: string;
@@ -55,6 +57,9 @@ export class ModuleResolver {
   private tsBaseUrl: string = ".";
   private psr4Rules: Psr4Rule[] = [];
   private configsLoaded = false;
+  private cachedRepoRevision?: number;
+  private cachedConfigRevision?: number;
+  private cachedConfigStamp?: string;
   private fileDomainCache?: Map<string, string>;
   private symbolDomainCache?: Map<string, string>;
   private packageNameCache?: Map<string, string | null>;
@@ -71,28 +76,32 @@ export class ModuleResolver {
   }
 
   public resolveImport(target: string, sourceFile: string, statement?: string) {
-    if (this.batchCache) {
-      if (!this.batchImportResolver) {
-        this.batchImportResolver = new ImportResolver(
-          this.projectRoot,
-          this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [],
-          { batchCache: true, virtualTree: this.virtualTree },
-        );
-      }
-      return this.batchImportResolver.resolve(target, sourceFile, statement);
+    const domainRoots =
+      this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [];
+    const domainRootsKey = domainRoots.join("\0");
+    if (
+      !this.cachedImportResolver ||
+      this.cachedImportResolverKey !== domainRootsKey
+    ) {
+      this.cachedImportResolver = new ImportResolver(
+        this.projectRoot,
+        domainRoots,
+        { batchCache: this.batchCache, virtualTree: this.virtualTree },
+      );
+      this.cachedImportResolverKey = domainRootsKey;
     }
-    return new ImportResolver(
-      this.projectRoot,
-      this.repo?.getAllDomains?.().map((domain) => domain.root_path) ?? [],
-      { virtualTree: this.virtualTree },
-    ).resolve(target, sourceFile, statement);
+    return this.cachedImportResolver.resolve(target, sourceFile, statement);
   }
 
   public setRepository(repo: ModuleResolverRepository): void {
     this.repo = repo;
-    this.batchImportResolver = undefined;
+    this.cachedImportResolver = undefined;
+    this.cachedImportResolverKey = undefined;
     this.fileDomainCache = undefined;
     this.symbolDomainCache = undefined;
+    this.cachedRepoRevision = undefined;
+    this.cachedConfigRevision = undefined;
+    this.cachedConfigStamp = undefined;
   }
 
   private domainsConfigKey(config: ValidatedSeptumConfig): string {
@@ -120,20 +129,64 @@ export class ModuleResolver {
     return this.projectRoot;
   }
 
+  private readConfigStamp(): string {
+    return ["tsconfig.json", "composer.json"]
+      .map((name) => {
+        try {
+          const st = fs.statSync(path.join(this.projectRoot, name));
+          return `${name}:${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
+        } catch {
+          return `${name}:missing`;
+        }
+      })
+      .join("|");
+  }
+
   /**
    * Lazily loads project configuration files (tsconfig.json, composer.json)
    */
   public ensureConfigLoaded(): void {
-    if (this.configsLoaded) return;
+    if (this.configsLoaded && this.batchCache) {
+      return;
+    }
+    const rev =
+      typeof this.repo?.getWorkspaceRevision === "function"
+        ? this.repo.getWorkspaceRevision()
+        : undefined;
+    const stamp = this.readConfigStamp();
+    if (
+      this.configsLoaded &&
+      stamp === this.cachedConfigStamp &&
+      (rev === undefined || rev === this.cachedConfigRevision)
+    ) {
+      return;
+    }
+    this.tsPaths = [];
+    this.tsBaseUrl = ".";
+    this.psr4Rules = [];
     this.loadTsConfig();
     this.loadComposerJson();
     this.configsLoaded = true;
+    this.cachedConfigRevision = rev;
+    this.cachedConfigStamp = stamp;
   }
 
   private ensureRepoCachesLoaded(): void {
     if (!this.repo) return;
-    if (this.fileDomainCache && this.symbolDomainCache) return;
+    const rev =
+      typeof this.repo.getWorkspaceRevision === "function"
+        ? this.repo.getWorkspaceRevision()
+        : undefined;
+    if (
+      this.fileDomainCache &&
+      this.symbolDomainCache &&
+      (this.batchCache ||
+        (rev !== undefined && rev === this.cachedRepoRevision))
+    ) {
+      return;
+    }
 
+    this.cachedRepoRevision = rev;
     this.fileDomainCache = new Map<string, string>();
     this.symbolDomainCache = new Map<string, string>();
 

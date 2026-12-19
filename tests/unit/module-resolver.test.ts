@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ValidatedSeptumConfig } from "../../src/core/config/schema.ts";
 import { ModuleResolver } from "../../src/core/resolver/module-resolver.ts";
 
@@ -95,6 +98,67 @@ describe("ModuleResolver", () => {
     it("should return null for third-party libraries", () => {
       const target = resolver.resolveTargetDomain("zod", undefined, mockConfig);
       expect(target).toBeNull();
+    });
+
+    it("reloads tsconfig.json path aliases when tsconfig.json changes on disk without revision bump", () => {
+      const root = mkdtempSync(join(tmpdir(), "septum-modres-tsconfig-"));
+      try {
+        mkdirSync(join(root, "src/domains/billing"), { recursive: true });
+        mkdirSync(join(root, "src/domains/identity"), { recursive: true });
+        mkdirSync(join(root, "src/domains/orders"), { recursive: true });
+        writeFileSync(
+          join(root, "src/domains/billing/Invoice.ts"),
+          "export const inv = 1;",
+        );
+        writeFileSync(
+          join(root, "src/domains/identity/User.ts"),
+          "export const user = 1;",
+        );
+        writeFileSync(
+          join(root, "src/domains/orders/Order.ts"),
+          "export const ord = 1;",
+        );
+        writeFileSync(
+          join(root, "tsconfig.json"),
+          JSON.stringify({
+            compilerOptions: {
+              baseUrl: ".",
+              paths: { "@alias/*": ["src/domains/billing/*"] },
+            },
+          }),
+        );
+
+        const repoStub = { getWorkspaceRevision: () => 1 };
+        const diskResolver = new ModuleResolver(root, repoStub);
+        expect(
+          diskResolver.resolveTargetDomain(
+            "@alias/Invoice",
+            "src/domains/orders/Order.ts",
+            mockConfig,
+          ),
+        ).toBe("billing");
+
+        // Update tsconfig.json to point @alias/* to identity without bumping workspace_revision
+        writeFileSync(
+          join(root, "tsconfig.json"),
+          JSON.stringify({
+            compilerOptions: {
+              baseUrl: ".",
+              paths: { "@alias/*": ["src/domains/identity/*"] },
+            },
+          }),
+        );
+
+        expect(
+          diskResolver.resolveTargetDomain(
+            "@alias/User",
+            "src/domains/orders/Order.ts",
+            mockConfig,
+          ),
+        ).toBe("identity");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
   });
 });
