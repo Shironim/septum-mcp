@@ -21,6 +21,8 @@ interface SdpViolation {
   target_domain: string;
   target_instability: number;
   edge_count: number;
+  advisory?: boolean;
+  advisory_reason?: string;
 }
 
 interface CoarseDomainFinding {
@@ -38,6 +40,7 @@ export interface StabilityAuditSummary {
 
 const ABSTRACT_SYMBOL_KINDS = new Set([
   "interface",
+  "type",
   "type_alias",
   "trait",
   "protocol",
@@ -49,6 +52,15 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+const FRAMEWORK_HOOK_DOMAINS = new Set([
+  "logging",
+  "observers",
+  "listeners",
+  "notifications",
+  "mail",
+  "events",
+]);
+
 /**
  * Compute Robert C. Martin's package stability metrics (Ca, Ce, I, A, Main Sequence D)
  * per domain and detect Stable Dependencies Principle (SDP) violations.
@@ -58,6 +70,7 @@ export function analyzeDomainStability(
   config: ValidatedSeptumConfig,
   files: readonly NavigationFile[],
   domainEdges: ReadonlyArray<{ from: string; to: string; count: number }>,
+  options?: { isLaravel?: boolean },
 ): StabilityAuditSummary {
   const domainByFile = new Map<string, string>();
   const fileCountByDomain = new Map<string, number>();
@@ -139,12 +152,20 @@ export function analyzeDomainStability(
     const targetI = instabilityByDomain.get(edge.to) ?? 0;
     // Flag when a significantly more stable domain depends on a significantly less stable domain
     if (sourceI + 0.25 < targetI) {
+      const targetLeaf = edge.to.split("/").pop()?.toLowerCase() ?? edge.to;
+      const isFrameworkHookAdvisory =
+        Boolean(options?.isLaravel) &&
+        edge.count === 1 &&
+        FRAMEWORK_HOOK_DOMAINS.has(targetLeaf);
       sdpViolations.push({
         source_domain: edge.from,
         source_instability: sourceI,
         target_domain: edge.to,
         target_instability: targetI,
         edge_count: edge.count,
+        ...(isFrameworkHookAdvisory
+          ? { advisory: true, advisory_reason: "single_framework_hook" }
+          : {}),
       });
     }
   }

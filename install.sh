@@ -82,14 +82,16 @@ fi
 DOWNLOAD_URL="${BASE_URL}/${TARGET}"
 CHECKSUM_URL="${BASE_URL}/checksums.txt"
 
-# 4. Check downloader utility
-if command -v curl >/dev/null 2>&1; then
-  DOWNLOAD_CMD="curl -fL --progress-bar"
-elif command -v wget >/dev/null 2>&1; then
-  DOWNLOAD_CMD="wget -q --show-progress -O"
-else
-  error "Neither 'curl' nor 'wget' was found on your system. Please install one of them."
-fi
+# 4. Download helper
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$2" "$1"
+  else
+    error "Neither 'curl' nor 'wget' was found on your system. Please install one of them."
+  fi
+}
 
 # 5. Determine installation directory
 if [ -n "${SEPTUM_INSTALL_DIR}" ]; then
@@ -114,41 +116,34 @@ trap cleanup EXIT INT TERM
 
 info "Downloading ${TARGET}..."
 TMP_BIN="${TMP_DIR}/${BINARY_NAME}"
+TMP_CHECKSUMS="${TMP_DIR}/checksums.txt"
+download "${DOWNLOAD_URL}" "${TMP_BIN}" || error "Failed to download binary from: ${DOWNLOAD_URL}"
+download "${CHECKSUM_URL}" "${TMP_CHECKSUMS}" || error "Failed to download checksums from: ${CHECKSUM_URL}"
 
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL "${DOWNLOAD_URL}" -o "${TMP_BIN}" || error "Failed to download binary from: ${DOWNLOAD_URL}"
+# 6. Mandatory SHA-256 Checksum Verification (exact asset filename match)
+info "Verifying SHA-256 checksum..."
+EXPECTED_SHA=$(awk -v target="${TARGET}" '{ name=$2; sub(/^.*\//, "", name); if (name == target) print $1 }' "${TMP_CHECKSUMS}")
+case "${EXPECTED_SHA}" in
+  *[!0-9a-fA-F]*|'') error "Missing or invalid SHA-256 checksum for ${TARGET}." ;;
+esac
+[ "${#EXPECTED_SHA}" -eq 64 ] || error "Invalid SHA-256 checksum for ${TARGET}."
+
+if command -v sha256sum >/dev/null 2>&1; then
+  RESULT=$(sha256sum "${TMP_BIN}") || error "sha256sum failed."
+elif command -v shasum >/dev/null 2>&1; then
+  RESULT=$(shasum -a 256 "${TMP_BIN}") || error "shasum failed."
 else
-  wget -q -O "${TMP_BIN}" "${DOWNLOAD_URL}" || error "Failed to download binary from: ${DOWNLOAD_URL}"
+  error "Install sha256sum or shasum to verify release assets."
 fi
 
-# 6. Optional Checksum Verification
-if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then
-  TMP_CHECKSUMS="${TMP_DIR}/checksums.txt"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "${CHECKSUM_URL}" -o "${TMP_CHECKSUMS}" 2>/dev/null || true
-  else
-    wget -q -O "${TMP_CHECKSUMS}" "${CHECKSUM_URL}" 2>/dev/null || true
-  fi
-
-  if [ -s "${TMP_CHECKSUMS}" ]; then
-    info "Verifying SHA256 checksum..."
-    EXPECTED_SHA=$(grep "${TARGET}" "${TMP_CHECKSUMS}" | awk '{print $1}')
-    if [ -n "${EXPECTED_SHA}" ]; then
-      if command -v sha256sum >/dev/null 2>&1; then
-        ACTUAL_SHA=$(sha256sum "${TMP_BIN}" | awk '{print $1}')
-      else
-        ACTUAL_SHA=$(shasum -a 256 "${TMP_BIN}" | awk '{print $1}')
-      fi
-
-      if [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
-        error "Checksum verification failed! Expected: ${EXPECTED_SHA}, Actual: ${ACTUAL_SHA}"
-      fi
-      info "Checksum verified: ${ACTUAL_SHA}"
-    fi
-  fi
+ACTUAL_SHA=${RESULT%% *}
+if [ "$(printf '%s' "${EXPECTED_SHA}" | tr 'A-F' 'a-f')" != "$(printf '%s' "${ACTUAL_SHA}" | tr 'A-F' 'a-f')" ]; then
+  error "Checksum verification failed! Expected: ${EXPECTED_SHA}, Actual: ${ACTUAL_SHA}"
 fi
+info "Checksum verified: ${ACTUAL_SHA}"
 
 chmod +x "${TMP_BIN}"
+INSTALLED_VER=$("${TMP_BIN}" --version 2>&1) || error "Downloaded binary could not run on this system."
 
 # 7. Move binary into place
 TARGET_BIN="${INSTALL_DIR}/${BINARY_NAME}"
@@ -168,9 +163,6 @@ case ":${PATH}:" in
     PATH_WARNING=1
     ;;
 esac
-
-# 9. Verification
-INSTALLED_VER=$("${TARGET_BIN}" --version 2>/dev/null || true)
 
 printf "\n"
 success "Septum successfully installed at: ${TARGET_BIN}"

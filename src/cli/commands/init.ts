@@ -18,6 +18,7 @@ import { ensureGitIgnore, installGitHook } from "../scaffold/git-hooks.ts";
 export { ensureGitIgnore, installGitHook };
 
 export interface InitCommandOptions {
+  cwd?: string;
   force?: boolean;
   yes?: boolean;
   harnesses?: string[];
@@ -42,7 +43,14 @@ export async function handleInitCommand(
       );
     }
   }
-  const workspaceRoot = resolveWorkspaceRoot(process.cwd());
+  const targetCwd = path.resolve(opts.cwd ?? process.cwd());
+  if (!fs.existsSync(targetCwd)) {
+    throw new Error(`Target workspace directory does not exist: ${targetCwd}`);
+  }
+  if (!fs.statSync(targetCwd).isDirectory()) {
+    throw new Error(`Target workspace path is not a directory: ${targetCwd}`);
+  }
+  const workspaceRoot = resolveWorkspaceRoot(targetCwd);
   const septumDir = path.join(workspaceRoot, ".septum");
   if (!fs.existsSync(septumDir)) {
     fs.mkdirSync(septumDir, { recursive: true });

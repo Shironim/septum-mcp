@@ -18,6 +18,10 @@ import {
 } from "../boundary/policy.ts";
 import { isAccountedResolutionStatus } from "../resolver/import-resolver.ts";
 import { analyzeDependencyGraph } from "../resolver/graph-analysis.ts";
+import {
+  detectLaravelProject,
+  isLaravelFrameworkEntrypoint,
+} from "../architecture/framework-presets.ts";
 
 export const NAVIGATION_SCHEMA = "navigation/v1";
 
@@ -533,12 +537,16 @@ export function buildNavigation(
   );
   const workspaceRevision = repo.getWorkspaceRevision();
   const end = offset + selected.length;
+  const isLaravel = Boolean(root && detectLaravelProject(root));
   const analysis = args.include_analysis
     ? analyzeDependencyGraph({
         scopedFiles: matching,
         allFilesByPath: byPath,
         relationships: relationshipList,
         entrypointFiles: entryFiles,
+        ...(isLaravel
+          ? { isFrameworkEntrypoint: isLaravelFrameworkEntrypoint }
+          : {}),
       })
     : undefined;
 

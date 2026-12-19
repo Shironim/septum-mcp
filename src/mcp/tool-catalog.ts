@@ -80,7 +80,7 @@ export const TOOL_CATALOG = [
         },
         detail_level: {
           type: "string",
-          enum: ["compact", "full"],
+          enum: ["summary", "compact", "full"],
           default: "compact",
           description:
             "Navigation extent: compact selects up to 40 files (or submodule zoom-in for large domains >25 files), full up to 100. Neither includes signatures or source; use septum_symbol for declaration inspection.",
@@ -190,6 +190,11 @@ export const TOOL_CATALOG = [
           type: "boolean",
           description:
             "Opt in to heuristic risk signals (filesystem TOCTOU and partial contract copies) in action='audit_architecture'.",
+        },
+        include_manifest_deps: {
+          type: "boolean",
+          description:
+            "Enable or disable unused manifest dependency checks in action='audit_architecture' (default: true, scoped to indexed ecosystems).",
         },
         root: {
           type: "string",

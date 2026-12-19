@@ -332,7 +332,21 @@ export function createMcpServer(
     const startTime = performance.now();
     const deadline = AbortSignal.timeout(RESOURCE_LIMITS.requestTimeoutMs);
     const signal = AbortSignal.any([extra.signal, deadline]);
-    const traceId = randomBytes(16).toString("hex");
+    const rawArgs =
+      args && typeof args === "object" && !Array.isArray(args)
+        ? (args as Record<string, unknown>)
+        : undefined;
+    const rawTraceId =
+      typeof rawArgs?.trace_id === "string" ? rawArgs.trace_id.trim() : "";
+    const traceId = /^[A-Za-z0-9_.:-]{1,64}$/.test(rawTraceId)
+      ? rawTraceId
+      : randomBytes(16).toString("hex");
+    const toolArgs =
+      rawArgs && "trace_id" in rawArgs
+        ? Object.fromEntries(
+            Object.entries(rawArgs).filter(([k]) => k !== "trace_id"),
+          )
+        : args;
     if (pendingRootsSync) await pendingRootsSync;
     let stage: ToolCallStage = "validation";
     let root: string | undefined;
@@ -459,7 +473,7 @@ export function createMcpServer(
           signal.throwIfAborted();
           let parsed;
           try {
-            parsed = parseToolRequest(name, args);
+            parsed = parseToolRequest(name, toolArgs);
           } catch (error) {
             throw new Error(
               `[Septum Validation Error] Invalid arguments for ${name}: ${error instanceof Error ? error.message : String(error)}`,

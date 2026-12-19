@@ -163,7 +163,7 @@ export async function runSeptumDaemonServer(
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let server: ReturnType<typeof createServer>;
 
-  const shutdown = async (reason: string) => {
+  const shutdown = async (reason: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     if (idleTimer) {
@@ -195,7 +195,7 @@ export async function runSeptumDaemonServer(
       unlinkOwnedDaemonFiles(paths, draining);
       clearTimeout(deadline);
       appendSeptumDaemonLog(paths, "daemon_stopped", { reason });
-      process.exit(0);
+      process.exit(exitCode);
     }
   };
 
@@ -238,9 +238,10 @@ export async function runSeptumDaemonServer(
       message: (err instanceof Error ? err.message : String(err)).slice(0, 512),
     });
   };
-  process.on("uncaughtException", (err) =>
-    onUnhandledError("uncaughtException", err),
-  );
+  process.on("uncaughtException", (err) => {
+    onUnhandledError("uncaughtException", err);
+    void shutdown("uncaught_exception", 1);
+  });
   process.on("unhandledRejection", (err) =>
     onUnhandledError("unhandledRejection", err),
   );

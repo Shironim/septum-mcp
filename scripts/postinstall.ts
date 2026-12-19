@@ -2,6 +2,9 @@
 import { SEPTUM_VERSION } from "../src/version.ts";
 
 function printBanner(): void {
+  if (process.env.CI || process.env.npm_config_loglevel === "silent") {
+    return;
+  }
   const v = `v${SEPTUM_VERSION}`;
   console.log(`
 \x1b[36m╭─────────────────────────────────────────────────────────────╮\x1b[0m

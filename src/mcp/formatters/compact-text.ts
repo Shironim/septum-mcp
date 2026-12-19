@@ -4,6 +4,8 @@
  * while eliminating repetitive JSON punctuation and field keys.
  */
 
+import type { ScoreBreakdownItem } from "../../core/architecture/audit-architecture";
+
 export function formatMapAsText(payload: Record<string, any>): string {
   if (payload.schema === "septum.architecture_audit.v1") {
     const s = payload.summary ?? {};
@@ -15,6 +17,16 @@ export function formatMapAsText(payload: Record<string, any>): string {
       `- Cycles: domain=${s.domain_cycles ?? 0}, file=${s.file_cycles ?? 0}`,
       `- DIP Compliance (${(dip.languages_inspected ?? []).join(", ") || "none"}): ${s.interface_bindings ?? 0}/${(s.interface_bindings ?? 0) + (s.concrete_bindings ?? 0)} interface (${Math.round((s.dip_compliance_ratio ?? 1) * 100)}%)`,
     ];
+    if (Array.isArray(payload.score_breakdown)) {
+      const activePenalties = (
+        payload.score_breakdown as ScoreBreakdownItem[]
+      ).filter((b) => b.penalty > 0);
+      if (activePenalties.length > 0) {
+        lines.push(
+          `- Score Breakdown: ${activePenalties.map((b) => `${b.metric} -${b.penalty}`).join(" | ")}`,
+        );
+      }
+    }
     if (Array.isArray(s.composition_roots) && s.composition_roots.length > 0) {
       lines.push(
         `- Composition Root: ${s.composition_roots.join(", ")} [role: composition_root]`,

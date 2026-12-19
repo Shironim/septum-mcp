@@ -397,11 +397,13 @@ export class WorkspaceManager {
       isDomainRegistration = false,
       mode = "read",
       onSync,
+      retried = false,
     }: {
       signal?: AbortSignal;
       isDomainRegistration?: boolean;
       mode?: "read" | "write";
       onSync?: () => void;
+      retried?: boolean;
     } = {},
   ): Promise<T> {
     signal?.throwIfAborted();
@@ -411,6 +413,11 @@ export class WorkspaceManager {
       this.staleDisposedContexts.has(ctx) ||
       (current && current.context === ctx && this.isEntryStale(current))
     ) {
+      if (retried) {
+        throw new Error(
+          `Workspace database for '${ctx.root}' remained stale after re-acquiring context.`,
+        );
+      }
       const freshLease = this.acquire(ctx.root, current?.acquireOptions);
       try {
         return await this.runInWorkspace(freshLease.context, work, {
@@ -418,6 +425,7 @@ export class WorkspaceManager {
           isDomainRegistration,
           mode,
           onSync,
+          retried: true,
         });
       } finally {
         freshLease.release();

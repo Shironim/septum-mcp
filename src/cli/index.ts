@@ -27,6 +27,9 @@ export async function runCLI(
         force: { type: "boolean", short: "f" },
         yes: { type: "boolean", short: "y" },
         harness: { type: "string" },
+        agent: { type: "string" },
+        path: { type: "string", short: "p" },
+        root: { type: "string" },
         json: { type: "boolean" },
         strict: { type: "boolean" },
         staged: { type: "boolean" },
@@ -82,18 +85,46 @@ export async function runCLI(
   try {
     switch (command) {
       case "init": {
+        const allowedInitFlags = new Set([
+          "help",
+          "version",
+          "force",
+          "yes",
+          "harness",
+          "agent",
+          "path",
+          "root",
+        ]);
+        const unknownFlags = Object.keys(flags).filter(
+          (k) => !allowedInitFlags.has(k),
+        );
+        if (unknownFlags.length > 0 || positionals.length > 2) {
+          throw new Error(
+            `Unknown init option(s): ${unknownFlags.map((k) => `--${k}`).join(", ") || positionals.slice(2).join(" ")}. Usage: septum init [dir] [-p, --path <dir>] [-y, --yes] [-f, --force] [--harness|--agent <list>]`,
+          );
+        }
         const { handleInitCommand } = await import("./commands/init.ts");
         const force = Boolean(flags.force);
         const yes = Boolean(flags.yes);
+        const rawPath =
+          typeof flags.path === "string"
+            ? flags.path
+            : typeof flags.root === "string"
+              ? flags.root
+              : positionals[1];
         const rawHarness =
-          typeof flags.harness === "string" ? flags.harness : undefined;
+          typeof flags.harness === "string"
+            ? flags.harness
+            : typeof flags.agent === "string"
+              ? flags.agent
+              : undefined;
         const harnesses = rawHarness
           ? rawHarness
               .split(",")
               .map((h) => h.trim())
               .filter(Boolean)
           : undefined;
-        await handleInitCommand({ force, yes, harnesses });
+        await handleInitCommand({ cwd: rawPath, force, yes, harnesses });
         break;
       }
 
@@ -205,7 +236,10 @@ export async function runCLI(
         const check = Boolean(flags.check);
         const json = Boolean(flags.json);
         const version = positionals[1];
-        const result = await runSelfUpdate({ check, json, version });
+        const result = await runSelfUpdate(
+          { check, json, version },
+          { stopDaemonFn: handlers?.daemonStop },
+        );
         if (json) {
           console.log(JSON.stringify(result, null, 2));
         } else {
@@ -239,8 +273,8 @@ USAGE:
 
 COMMANDS:
   Core Lifecycle & Indexing:
-    init                  Initialize configuration, gitignore, pre-commit hook, harness skills/hooks, and catalog
-                          Flags: -y, --yes, -f, --force, --harness <list>
+    init [dir]            Initialize configuration, gitignore, pre-commit hook, harness skills/hooks, and catalog
+                          Flags: -p, --path <dir>, -y, --yes, -f, --force, --harness, --agent <list>
     sync                  Codebase AST synchronization and catalog update (git-delta / parallel parse pool / full)
                           Flags: --rebuild, --prune-empty, --json
     classify <path> <lbl> Confirm and label an unclassified non-domain folder (e.g. tooling, fixtures)

@@ -160,7 +160,7 @@ export class SymbolRepository {
   ): Array<SymbolRecord & { file_path: string }> {
     const targetLeaf = computeSymbolLeafName(queryStr);
     const clauses = [
-      "s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'method', 'function', 'constant')",
+      "s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'type_alias', 'protocol', 'method', 'function', 'constant')",
     ];
     const params: Array<string | number> = [];
     if (options?.filePath) {
@@ -180,6 +180,20 @@ export class SymbolRepository {
       clauses.push("length(s.leaf_name) BETWEEN ? AND ?");
       params.push(minLen, maxLen);
     }
+    const tokens = [
+      ...new Set(
+        targetLeaf
+          .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+          .toLowerCase()
+          .split(/[\s_\-\.\:\/\\]+/)
+          .filter((t) => t.length >= 2),
+      ),
+    ].slice(0, 6);
+    const orClauses: string[] = [];
+    for (const token of tokens) {
+      orClauses.push("instr(lower(s.leaf_name), ?) > 0");
+      params.push(token);
+    }
     if (targetLeaf.length >= 4) {
       const lower = targetLeaf.toLowerCase().replace(/[^a-z0-9]/g, "");
       const distinct: string[] = [];
@@ -189,22 +203,34 @@ export class SymbolRepository {
           if (distinct.length >= 4) break;
         }
       }
-      if (distinct.length > 0) {
-        const charClauses = distinct.map(
-          () => "instr(lower(s.leaf_name), ?) > 0",
-        );
-        clauses.push(`(${charClauses.join(" OR ")})`);
-        params.push(...distinct);
+      for (const ch of distinct) {
+        orClauses.push("instr(lower(s.leaf_name), ?) > 0");
+        params.push(ch);
       }
+    }
+    if (orClauses.length > 0) {
+      clauses.push(`(${orClauses.join(" OR ")})`);
+    }
+    const orderParts: string[] = [];
+    if (tokens.length > 0) {
+      const tokenScoreExpr = tokens
+        .map(
+          () =>
+            "(CASE WHEN instr(lower(s.leaf_name), ?) > 0 THEN 1 ELSE 0 END)",
+        )
+        .join(" + ");
+      orderParts.push(`(${tokenScoreExpr}) DESC`);
+      params.push(...tokens);
     }
     const limit = Math.max(1, options?.limit ?? 500);
     params.push(targetLeaf.length, limit);
+    orderParts.push("abs(length(s.leaf_name) - ?) ASC", "s.line_start ASC");
     const query = `
       SELECT s.*, f.path AS file_path
       FROM symbols s
       JOIN files f ON s.file_id = f.id
       WHERE ${clauses.join(" AND ")}
-      ORDER BY abs(length(s.leaf_name) - ?) ASC, s.line_start ASC
+      ORDER BY ${orderParts.join(", ")}
       LIMIT ?
     `;
     return this.db
@@ -219,7 +245,7 @@ export class SymbolRepository {
     filePath?: string;
   }): Array<SymbolRecord & { file_path: string }> {
     const clauses = [
-      "s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'method', 'function', 'constant')",
+      "s.kind IN ('class', 'interface', 'trait', 'struct', 'enum', 'type', 'type_alias', 'protocol', 'method', 'function', 'constant')",
     ];
     const params: Array<string | number> = [];
     if (filter?.filePath) {
@@ -346,16 +372,24 @@ export class SymbolRepository {
     fileId: number,
     classOwner: string,
   ): string | null {
+    const trimmedOwner = classOwner.trim();
+    if (!trimmedOwner) {
+      const ctor = this.db
+        .query<{ signature: string }, [number, string]>(
+          "SELECT signature FROM symbols WHERE file_id = ? AND name LIKE ? LIMIT 1",
+        )
+        .get(fileId, "%::__construct");
+      return ctor?.signature ?? null;
+    }
     const ctor = this.db
-      .query<{ signature: string }, [number, string, string, string, string]>(
-        "SELECT signature FROM symbols WHERE file_id = ? AND (name = ? OR name = ? OR name = ? OR name LIKE ?) LIMIT 1",
+      .query<{ signature: string }, [number, string, string, string]>(
+        "SELECT signature FROM symbols WHERE file_id = ? AND (name = ? OR name = ? OR name = ?) LIMIT 1",
       )
       .get(
         fileId,
-        `${classOwner}::__construct`,
-        `${classOwner}::constructor`,
-        `${classOwner}::__init__`,
-        `%::__construct`,
+        `${trimmedOwner}::__construct`,
+        `${trimmedOwner}::constructor`,
+        `${trimmedOwner}::__init__`,
       );
     return ctor?.signature ?? null;
   }

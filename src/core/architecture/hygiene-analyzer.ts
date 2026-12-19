@@ -1,18 +1,27 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import * as ts from "typescript";
-import type Parser from "web-tree-sitter";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { buildImportEvidence } from "../resolver/dependency-analysis.ts";
 import type { ImportEvidence } from "../resolver/import-evidence.ts";
 import { getLanguageCapability } from "../parser/language-registry.ts";
-import { parseTreeRoot, type AuditFileCache } from "./audit-cache.ts";
+import {
+  extractIdentifierSet,
+  parseTreeRoot,
+  walkTree,
+  type AuditFileCache,
+} from "./audit-cache.ts";
 import { blankCommentsAndStrings } from "../parser/boundary-tracker.ts";
 import {
   analyzeUnusedManifestDependencies,
   type UnusedManifestDependency,
 } from "./manifest-hygiene.ts";
+import {
+  detectLaravelProject,
+  hasLaravelGlobalExceptionHandler,
+  isLaravelFrameworkEntrypoint,
+} from "./framework-presets.ts";
 import type { NavigationFile } from "../../types/index.ts";
 
 interface DeadExportFinding {
@@ -41,6 +50,7 @@ interface RepeatedHeavyCallFinding {
 
 export interface HygieneAuditSummary {
   dead_exports_count: number;
+  dead_exports_truncated?: boolean;
   boundary_drift_count: number;
   unused_manifest_dependencies_count: number;
   repeated_heavy_calls_count: number;
@@ -68,20 +78,6 @@ const IGNORED_EXPORT_NAMES = new Set([
   "register",
   "bootstrap",
 ]);
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function walkTree(
-  node: Parser.SyntaxNode,
-  onNode: (node: Parser.SyntaxNode) => void,
-): void {
-  onNode(node);
-  for (const child of node.namedChildren) {
-    walkTree(child, onNode);
-  }
-}
 
 interface BoundaryFunctionInspection {
   name: string;
@@ -214,6 +210,19 @@ async function inspectTreeSitterBoundaryFunctions(
           if (/\berr\s*!=\s*nil\b/.test(cond)) {
             hasErrorHandlingOrValidation = true;
           }
+        } else if (langId === "php") {
+          if (
+            inner.type === "member_call_expression" ||
+            inner.type === "scoped_call_expression"
+          ) {
+            if (
+              /(?:->validate\s*\(|->validated\s*\(|Validator::make\s*\()/.test(
+                inner.text,
+              )
+            ) {
+              hasErrorHandlingOrValidation = true;
+            }
+          }
         }
       });
 
@@ -240,6 +249,10 @@ export async function analyzeDeadExportsAndBoundaryDrift(
   scopedFiles: readonly NavigationFile[],
   cache?: AuditFileCache,
   sharedEvidence?: ImportEvidence,
+  options?: {
+    includeManifestDeps?: boolean;
+    deadExportsLimit?: number;
+  },
 ): Promise<HygieneAuditSummary> {
   const fileInfoByPath = new Map<string, NavigationFile>();
   const filesByDir = new Map<string, string[]>();
@@ -289,6 +302,10 @@ export async function analyzeDeadExportsAndBoundaryDrift(
     }
   };
 
+  const isLaravel = detectLaravelProject(projectRoot);
+  const hasGlobalExceptionHandler =
+    isLaravel && hasLaravelGlobalExceptionHandler(projectRoot);
+
   const scopedSet = new Set(scopedFiles.map((f) => f.path));
   const deadExports: DeadExportFinding[] = [];
 
@@ -298,6 +315,7 @@ export async function analyzeDeadExportsAndBoundaryDrift(
     const fileInfo = fileInfoByPath.get(sym.file_path);
     if (!fileInfo) continue;
     if (config.domains[fileInfo.domain]?.role === "composition_root") continue;
+    if (isLaravel && isLaravelFrameworkEntrypoint(sym.file_path)) continue;
     if (
       fileInfo.domain === "types" ||
       ENTRYPOINT_ARCHETYPES.has(fileInfo.archetype)
@@ -322,11 +340,15 @@ export async function analyzeDeadExportsAndBoundaryDrift(
       }
     }
 
-    const pattern = new RegExp(`\\b${escapeRegExp(leafName)}\\b`);
     let isReferenced = false;
     for (const candidateFile of candidates) {
-      const text = readCached(candidateFile);
-      if (text && pattern.test(text)) {
+      const ids = cache
+        ? cache.getIdentifierSet(projectRoot, candidateFile)
+        : (() => {
+            const text = readCached(candidateFile);
+            return text ? extractIdentifierSet(text) : null;
+          })();
+      if (ids && ids.has(leafName)) {
         isReferenced = true;
         break;
       }
@@ -395,7 +417,11 @@ export async function analyzeDeadExportsAndBoundaryDrift(
         issue: "swallowed_error",
         reason: `empty catch/except block swallows error inside boundary entrypoint '${item.fn.name}'`,
       });
-    } else if (handledCount >= 2 && !item.fn.hasErrorHandlingOrValidation) {
+    } else if (
+      handledCount >= 2 &&
+      !item.fn.hasErrorHandlingOrValidation &&
+      !hasGlobalExceptionHandler
+    ) {
       boundaryDrift.push({
         file: item.file,
         domain: item.domain,
@@ -413,6 +439,8 @@ export async function analyzeDeadExportsAndBoundaryDrift(
   const unusedManifestDeps = analyzeUnusedManifestDependencies(
     repo,
     projectRoot,
+    allFiles,
+    { includeManifestDeps: options?.includeManifestDeps },
   );
 
   // Repeated Heavy Calls in Orchestrators
@@ -535,12 +563,20 @@ export async function analyzeDeadExportsAndBoundaryDrift(
       a.heavy_call.localeCompare(b.heavy_call),
   );
 
+  const deadExportsLimit = options?.deadExportsLimit;
+  const deadExportsTruncated =
+    deadExportsLimit !== undefined && deadExports.length > deadExportsLimit;
+  const returnedDeadExports = deadExportsTruncated
+    ? deadExports.slice(0, deadExportsLimit)
+    : deadExports;
+
   return {
     dead_exports_count: deadExports.length,
+    ...(deadExportsTruncated ? { dead_exports_truncated: true } : {}),
     boundary_drift_count: boundaryDrift.length,
     unused_manifest_dependencies_count: unusedManifestDeps.length,
     repeated_heavy_calls_count: repeatedHeavyCalls.length,
-    dead_exports: deadExports,
+    dead_exports: returnedDeadExports,
     boundary_drift: boundaryDrift,
     unused_manifest_dependencies: unusedManifestDeps,
     repeated_heavy_calls: repeatedHeavyCalls,

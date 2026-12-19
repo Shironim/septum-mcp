@@ -16,6 +16,7 @@ import {
   analyzeFileCohesion,
   type CohesionAuditSummary,
 } from "./cohesion-analyzer.ts";
+import { detectLaravelProject } from "./framework-presets.ts";
 import {
   analyzeDomainStability,
   type StabilityAuditSummary,
@@ -69,12 +70,31 @@ interface RefactoringStep {
   action: string;
 }
 
+export interface ScoreBreakdownItem {
+  metric:
+    | "domain_cycles"
+    | "file_cycles"
+    | "cross_domain_violations"
+    | "layer_violations"
+    | "concern_violations"
+    | "cohesion"
+    | "sdp_violations"
+    | "contract_encapsulation"
+    | "gravity_wells"
+    | "hygiene"
+    | "dip_coupling";
+  count: number;
+  penalty: number;
+  cap: number;
+}
+
 export interface ArchitectureAuditReport {
   schema: "septum.architecture_audit.v1";
   status: "success" | "NOT_INDEXED";
   workspace_revision: number;
   detected_pattern: string;
   score: number;
+  score_breakdown: ScoreBreakdownItem[];
   summary: {
     total_domains: number;
     composition_roots: string[];
@@ -128,7 +148,12 @@ export async function auditWorkspaceArchitecture(
   config: ValidatedSeptumConfig,
   projectRoot: string,
   domainFilter?: string,
-  options?: { includeRiskSignals?: boolean },
+  options?: {
+    includeRiskSignals?: boolean;
+    includeManifestDeps?: boolean;
+    detailLevel?: "summary" | "compact" | "full";
+    roadmapLimit?: number;
+  },
 ): Promise<ArchitectureAuditReport> {
   const rawNav = buildNavigation(
     repo,
@@ -205,11 +230,13 @@ export async function auditWorkspaceArchitecture(
       scopedFiles,
       cache,
     );
+    const isLaravel = detectLaravelProject(projectRoot);
     stabilityAudit = analyzeDomainStability(
       repo,
       config,
       allFiles,
       nav?.dependencies ?? [],
+      { isLaravel },
     );
     contractAudit = analyzeContractEncapsulation(
       repo,
@@ -217,6 +244,7 @@ export async function auditWorkspaceArchitecture(
       projectRoot,
       scopedFiles,
       sharedEvidence,
+      cache,
     );
     blastRadiusAudit = analyzeBlastRadiusAndGravity(
       repo,
@@ -227,6 +255,12 @@ export async function auditWorkspaceArchitecture(
       nav?.dependencies ?? [],
       sharedEvidence,
     );
+    const deadExportsLimit =
+      options?.detailLevel === "full"
+        ? undefined
+        : options?.detailLevel === "summary"
+          ? 10
+          : 25;
     hygieneAudit = await analyzeDeadExportsAndBoundaryDrift(
       repo,
       config,
@@ -235,6 +269,10 @@ export async function auditWorkspaceArchitecture(
       scopedFiles,
       cache,
       sharedEvidence,
+      {
+        includeManifestDeps: options?.includeManifestDeps,
+        deadExportsLimit,
+      },
     );
     if (options?.includeRiskSignals) {
       riskSignals = analyzeRiskSignals(
@@ -277,29 +315,104 @@ export async function auditWorkspaceArchitecture(
     hygieneAudit.boundary_drift_count * 2 + deadExportPenalty,
   );
 
-  let score = 100;
-  score -= Math.min(30, domainCycles.length * 10);
-  score -= Math.min(15, fileCycles.length * 3);
-  score -= Math.min(20, crossDomainViolations.length * 5);
-  score -= Math.min(
-    20,
-    (layerViolations.length + forbiddenLayerImports.length) * 5,
+  const domainCyclesPenalty = Math.min(30, domainCycles.length * 10);
+  const fileCyclesPenalty = Math.min(15, fileCycles.length * 3);
+  const crossDomainPenalty = Math.min(20, crossDomainViolations.length * 5);
+  const layerViolationCount =
+    layerViolations.length + forbiddenLayerImports.length;
+  const layerPenalty = Math.min(20, layerViolationCount * 5);
+  const concernPenalty = Math.min(15, concernAudit.total_violations * 3);
+  const actionableSdpViolations = stabilityAudit.sdp_violations.filter(
+    (sv) => !sv.advisory,
   );
-  score -= Math.min(15, concernAudit.total_violations * 3);
-  score -= cohesionDeduction;
-  score -= Math.min(10, stabilityAudit.sdp_violations.length * 3);
-  score -= Math.min(
+  const sdpPenalty = Math.min(10, actionableSdpViolations.length * 3);
+  const contractIssueCount =
+    contractAudit.leaky_signatures.length + contractAudit.deep_imports.length;
+  const contractPenalty = Math.min(10, contractIssueCount * 3);
+  const gravityPenalty = Math.min(
     10,
-    (contractAudit.leaky_signatures.length +
-      contractAudit.deep_imports.length) *
-      3,
+    blastRadiusAudit.gravity_wells.length * 3,
   );
-  score -= Math.min(10, blastRadiusAudit.gravity_wells.length * 3);
-  score -= hygieneDeduction;
-  if (dipAnalysis.concrete_bindings > 0) {
-    score -= Math.round(15 * (1 - dipAnalysis.dip_compliance_ratio));
-  }
-  score = Math.max(0, score);
+  const dipPenalty =
+    dipAnalysis.concrete_bindings > 0
+      ? Math.round(15 * (1 - dipAnalysis.dip_compliance_ratio))
+      : 0;
+
+  const scoreBreakdown: ScoreBreakdownItem[] = [
+    {
+      metric: "domain_cycles",
+      count: domainCycles.length,
+      penalty: domainCyclesPenalty,
+      cap: 30,
+    },
+    {
+      metric: "file_cycles",
+      count: fileCycles.length,
+      penalty: fileCyclesPenalty,
+      cap: 15,
+    },
+    {
+      metric: "cross_domain_violations",
+      count: crossDomainViolations.length,
+      penalty: crossDomainPenalty,
+      cap: 20,
+    },
+    {
+      metric: "layer_violations",
+      count: layerViolationCount,
+      penalty: layerPenalty,
+      cap: 20,
+    },
+    {
+      metric: "concern_violations",
+      count: concernAudit.total_violations,
+      penalty: concernPenalty,
+      cap: 15,
+    },
+    {
+      metric: "cohesion",
+      count: cohesionIssueCount,
+      penalty: cohesionDeduction,
+      cap: 10,
+    },
+    {
+      metric: "sdp_violations",
+      count: actionableSdpViolations.length,
+      penalty: sdpPenalty,
+      cap: 10,
+    },
+    {
+      metric: "contract_encapsulation",
+      count: contractIssueCount,
+      penalty: contractPenalty,
+      cap: 10,
+    },
+    {
+      metric: "gravity_wells",
+      count: blastRadiusAudit.gravity_wells.length,
+      penalty: gravityPenalty,
+      cap: 10,
+    },
+    {
+      metric: "hygiene",
+      count:
+        hygieneAudit.boundary_drift_count + hygieneAudit.dead_exports_count,
+      penalty: hygieneDeduction,
+      cap: 10,
+    },
+    {
+      metric: "dip_coupling",
+      count: dipAnalysis.concrete_bindings,
+      penalty: dipPenalty,
+      cap: 15,
+    },
+  ];
+
+  const totalPenalty = scoreBreakdown.reduce(
+    (sum, item) => sum + item.penalty,
+    0,
+  );
+  const score = Math.max(0, 100 - totalPenalty);
 
   let detectedPattern = "Layered Monolith (Concrete Coupling)";
   if (domainCycles.length > 0 || fileCycles.length > 2) {
@@ -443,7 +556,7 @@ export async function auditWorkspaceArchitecture(
     });
   }
 
-  for (const sv of stabilityAudit.sdp_violations.slice(0, 5)) {
+  for (const sv of actionableSdpViolations.slice(0, 5)) {
     roadmap.push({
       phase: 4,
       category: "sdp_violation",
@@ -546,6 +659,7 @@ export async function auditWorkspaceArchitecture(
     workspace_revision: nav?.workspace_revision ?? repo.getWorkspaceRevision(),
     detected_pattern: detectedPattern,
     score,
+    score_breakdown: scoreBreakdown,
     summary: {
       total_domains: nav?.domains.length ?? 0,
       composition_roots: compositionRoots,

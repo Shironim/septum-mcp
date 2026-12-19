@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { SeptumTelemetry } from "../telemetry/telemetry.ts";
 import type { DomainConfig } from "../../types/index.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import {
@@ -40,7 +41,12 @@ export class TopologyDetector {
     const errno = (err as NodeJS.ErrnoException | undefined)?.code;
     if (errno === "ENOENT" || errno === "ENOTDIR") return;
     const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`[Septum Topology] ${context}: ${msg}`);
+    SeptumTelemetry.recordSystemEvent({
+      level: "WARN",
+      component: "topology",
+      event: "discovery_warning",
+      fields: { context, message: msg.slice(0, 256) },
+    });
   }
 
   private static readonly IGNORED_DIRS = new Set([
@@ -682,7 +688,12 @@ export class TopologyDetector {
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`[Septum Topology] Could not parse ${pkgPath}: ${msg}`);
+        SeptumTelemetry.recordSystemEvent({
+          level: "WARN",
+          component: "topology",
+          event: "package_json_parse_warning",
+          fields: { path: pkgPath, message: msg.slice(0, 256) },
+        });
       }
     }
 
@@ -860,6 +871,7 @@ export class TopologyDetector {
           "repositories",
           "queries",
           "support",
+          "traits",
           "events",
           "jobs",
           "notifications",
@@ -877,6 +889,7 @@ export class TopologyDetector {
           "repositories",
           "queries",
           "support",
+          "traits",
           "events",
           "jobs",
           "notifications",
@@ -896,6 +909,7 @@ export class TopologyDetector {
           "queries",
           "models",
           "support",
+          "traits",
           "events",
           "jobs",
           "notifications",
@@ -917,6 +931,7 @@ export class TopologyDetector {
           "queries",
           "models",
           "support",
+          "traits",
           "events",
           "jobs",
           "notifications",

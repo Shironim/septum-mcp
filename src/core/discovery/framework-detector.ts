@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { SeptumTelemetry } from "../telemetry/telemetry.ts";
 
 export type DetectedLanguage =
   "typescript" | "javascript" | "php" | "python" | "go" | "generic";
@@ -8,7 +9,12 @@ function warnIfUnexpectedError(context: string, err: unknown): void {
   const errno = (err as NodeJS.ErrnoException | undefined)?.code;
   if (errno === "ENOENT" || errno === "ENOTDIR") return;
   const msg = err instanceof Error ? err.message : String(err);
-  console.warn(`[Septum Topology] ${context}: ${msg}`);
+  SeptumTelemetry.recordSystemEvent({
+    level: "WARN",
+    component: "topology",
+    event: "discovery_warning",
+    fields: { context, message: msg.slice(0, 256) },
+  });
 }
 
 /**

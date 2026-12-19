@@ -87,16 +87,34 @@ async function handleAuditArchitecture(
     args.domain,
     {
       includeRiskSignals: args.include_risk_signals,
+      includeManifestDeps: args.include_manifest_deps,
+      detailLevel: args.detail_level,
     },
   );
   const format = args.format ?? "text";
+  const outputPayload =
+    format === "json" && args.detail_level === "summary"
+      ? {
+          schema: report.schema,
+          status: report.status,
+          workspace_revision: report.workspace_revision,
+          detected_pattern: report.detected_pattern,
+          score: report.score,
+          score_breakdown: report.score_breakdown,
+          summary: report.summary,
+          domain_cycles: report.domain_cycles,
+          file_cycles: report.file_cycles,
+          refactoring_roadmap_total: report.refactoring_roadmap.length,
+          refactoring_roadmap: report.refactoring_roadmap.slice(0, 10),
+        }
+      : report;
   const text =
     format === "json"
-      ? JSON.stringify(report)
+      ? JSON.stringify(outputPayload)
       : formatMapAsText(report as unknown as Record<string, any>);
   return {
     content: [{ type: "text" as const, text }],
-    structuredContent: report,
+    structuredContent: outputPayload,
     metadata: {
       schema: report.schema,
       status: report.status,
@@ -213,7 +231,16 @@ function buildDomainCatalog(
     args.workspace_path ??
     repo.getMeta("workspace_root") ??
     process.cwd();
-  const navigation = buildNavigation(repo, args, root, config);
+  const navigation = buildNavigation(
+    repo,
+    {
+      ...args,
+      detail_level:
+        args.detail_level === "summary" ? "compact" : args.detail_level,
+    },
+    root,
+    config,
+  );
   if (
     args.include_evidence &&
     (!args.file_filter ||

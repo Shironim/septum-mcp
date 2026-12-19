@@ -1,7 +1,9 @@
 import * as ts from "typescript";
 import type Parser from "web-tree-sitter";
 import { COMMON_IGNORED_TYPES, type RawBinding } from "./dip-types.ts";
-import { parseTreeRoot, type AuditFileCache } from "./audit-cache.ts";
+import { parseTreeRoot, walkTree, type AuditFileCache } from "./audit-cache.ts";
+
+export { walkTree };
 
 export async function collectTreeSitterBindings(
   language: string,
@@ -15,16 +17,6 @@ export async function collectTreeSitterBindings(
     visit(rootNode, bindings);
   });
   return bindings;
-}
-
-export function walkTree(
-  node: Parser.SyntaxNode,
-  onNode: (node: Parser.SyntaxNode) => void,
-): void {
-  onNode(node);
-  for (const child of node.namedChildren) {
-    walkTree(child, onNode);
-  }
 }
 
 export function unwrapSimpleTypeText(

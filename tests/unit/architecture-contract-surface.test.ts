@@ -144,4 +144,83 @@ describe("Architecture Contract Surface & Multi-Language Leaky Patterns", () => 
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("counts only cross-domain referenced symbols when a single file exports multiple symbols", async () => {
+    const root = mkdtempSync(join(tmpdir(), "septum-contract-symbol-level-"));
+    try {
+      mkdirSync(join(root, "billing"), { recursive: true });
+      mkdirSync(join(root, "app"), { recursive: true });
+
+      writeFileSync(
+        join(root, "billing/mixed.ts"),
+        [
+          "export function usedFn() { return 1; }",
+          "export function internalA() { return 2; }",
+          "export function internalB() { return 3; }",
+          "export function internalC() { return 4; }",
+          "export function internalD() { return 5; }",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(root, "app/main.ts"),
+        [
+          'import { usedFn } from "../billing/mixed.ts";',
+          "export function main() { return usedFn(); }",
+          "",
+        ].join("\n"),
+      );
+
+      const config: ValidatedSeptumConfig = {
+        version: "1.0",
+        settings: {
+          enforcement: "warn",
+          db_path: ".septum/septum.db",
+          ignore_patterns: [],
+          folder_labels: {},
+        },
+        domains: {
+          billing: {
+            root: "billing",
+            allowed_dependencies: [],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+          app: {
+            root: "app",
+            role: "composition_root",
+            allowed_dependencies: ["billing"],
+            forbidden_dependencies: [],
+            archetypes: {},
+          },
+        },
+      };
+
+      const db = new SeptumDatabase(":memory:");
+      const repo = new SeptumRepository(db.raw);
+      await new IngestionPipeline(repo, root).run(config);
+
+      const res = await handleMapTool(
+        repo,
+        config,
+        MapToolSchema.parse({ action: "audit_architecture", format: "json" }),
+        root,
+      );
+      const audit = JSON.parse(res.content[0]!.text);
+      const billingSurface = audit.contract_audit.public_surface.find(
+        (p: { domain: string }) => p.domain === "billing",
+      );
+      expect(billingSurface).toMatchObject({
+        domain: "billing",
+        total_public_symbols: 5,
+        cross_domain_used_symbols: 1,
+        public_surface_ratio: 0.2,
+        over_exposed: true,
+      });
+
+      db.close();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

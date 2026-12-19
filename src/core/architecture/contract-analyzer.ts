@@ -1,8 +1,15 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { buildImportEvidence } from "../resolver/dependency-analysis.ts";
 import type { ImportEvidence } from "../resolver/import-evidence.ts";
 import type { NavigationFile } from "../../types/index.ts";
+import { type AuditFileCache, extractIdentifierSet } from "./audit-cache.ts";
+import {
+  detectLaravelProject,
+  isLaravelFrameworkEntrypoint,
+} from "./framework-presets.ts";
 
 interface LeakySignatureFinding {
   file: string;
@@ -72,6 +79,7 @@ export function analyzeContractEncapsulation(
   projectRoot: string,
   files: readonly NavigationFile[],
   sharedEvidence?: ImportEvidence,
+  cache?: AuditFileCache,
 ): ContractAuditSummary {
   const fileInfoByPath = new Map<string, NavigationFile>();
   for (const f of files) {
@@ -116,7 +124,7 @@ export function analyzeContractEncapsulation(
 
   const deepImports: DeepImportFinding[] = [];
   const seenDeep = new Set<string>();
-  const crossDomainTargetFiles = new Set<string>();
+  const crossDomainImportersByTargetFile = new Map<string, Set<string>>();
   const evidence =
     sharedEvidence ?? buildImportEvidence(repo.dependencies, projectRoot);
 
@@ -131,7 +139,12 @@ export function analyzeContractEncapsulation(
         if (!targetInfo) continue;
         if (sourceInfo.domain === targetInfo.domain) continue;
 
-        crossDomainTargetFiles.add(targetFile);
+        let importers = crossDomainImportersByTargetFile.get(targetFile);
+        if (!importers) {
+          importers = new Set<string>();
+          crossDomainImportersByTargetFile.set(targetFile, importers);
+        }
+        importers.add(edge.source.file);
 
         if (config.domains[sourceInfo.domain]?.role === "composition_root")
           continue;
@@ -157,6 +170,26 @@ export function analyzeContractEncapsulation(
   }
 
   // Public Surface Ratio per domain (excluding composition roots and types)
+  const localContentCache = new Map<string, string | null>();
+  const readCached = (relPath: string): string | null => {
+    if (cache) return cache.getContent(projectRoot, relPath);
+    if (localContentCache.has(relPath)) return localContentCache.get(relPath)!;
+    const absPath = resolve(projectRoot, relPath);
+    if (!existsSync(absPath)) {
+      localContentCache.set(relPath, null);
+      return null;
+    }
+    try {
+      const text = readFileSync(absPath, "utf-8");
+      localContentCache.set(relPath, text);
+      return text;
+    } catch {
+      localContentCache.set(relPath, null);
+      return null;
+    }
+  };
+
+  const isLaravel = detectLaravelProject(projectRoot);
   const publicTotals = new Map<string, number>();
   const publicUsedCrossDomain = new Map<string, number>();
 
@@ -166,12 +199,31 @@ export function analyzeContractEncapsulation(
     if (!fileInfo) continue;
     if (config.domains[fileInfo.domain]?.role === "composition_root") continue;
     if (fileInfo.domain === "types") continue;
+    if (isLaravel && isLaravelFrameworkEntrypoint(sym.file_path)) continue;
 
     publicTotals.set(
       fileInfo.domain,
       (publicTotals.get(fileInfo.domain) ?? 0) + 1,
     );
-    if (crossDomainTargetFiles.has(sym.file_path)) {
+    const importers = crossDomainImportersByTargetFile.get(sym.file_path);
+    if (!importers || importers.size === 0) continue;
+
+    const leafName = sym.name.split(/::|\./).pop()?.trim() ?? sym.name;
+    if (!leafName) continue;
+    let usedCrossDomain = false;
+    for (const importerFile of importers) {
+      const ids = cache
+        ? cache.getIdentifierSet(projectRoot, importerFile)
+        : (() => {
+            const text = readCached(importerFile);
+            return text ? extractIdentifierSet(text) : null;
+          })();
+      if (ids && ids.has(leafName)) {
+        usedCrossDomain = true;
+        break;
+      }
+    }
+    if (usedCrossDomain) {
       publicUsedCrossDomain.set(
         fileInfo.domain,
         (publicUsedCrossDomain.get(fileInfo.domain) ?? 0) + 1,

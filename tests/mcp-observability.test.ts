@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { SeptumTelemetry } from "../src/core/telemetry/telemetry.ts";
 
 import { summarizeToolCalls } from "../src/core/telemetry/summary.ts";
+import { TOOL_CATALOG } from "../src/mcp/tool-catalog.ts";
 
 describe("SeptumTelemetry Engine", () => {
   const testDir = join(import.meta.dir, "temp-telemetry-test");
@@ -355,5 +356,35 @@ describe("SeptumTelemetry Engine", () => {
     const summary = summarizeToolCalls(testDir);
     expect(summary.total_source_bytes).toBe(4000);
     expect(summary.context_savings_percent).toBe(90);
+  });
+
+  it("preserves audit_architecture action and summary detail_level in telemetry and tool catalog", () => {
+    SeptumTelemetry.recordToolResponse(
+      {
+        tool: "septum_map",
+        action: "audit_architecture",
+        duration_ms: 12,
+        input: { action: "audit_architecture", detail_level: "summary" },
+      },
+      { content: [{ type: "text", text: '{"status":"success"}' }] },
+      testDir,
+    );
+    const [entry] = readFileSync(SeptumTelemetry.getLogPath(testDir), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(entry.action).toBe("audit_architecture");
+    expect(entry.input).toEqual({
+      action: "audit_architecture",
+      detail_level: "summary",
+    });
+
+    const mapTool = TOOL_CATALOG.find((t) => t.name === "septum_map");
+    const detailLevelSchema = (
+      mapTool?.inputSchema as {
+        properties?: { detail_level?: { enum?: string[] } };
+      }
+    )?.properties?.detail_level;
+    expect(detailLevelSchema?.enum).toEqual(["summary", "compact", "full"]);
   });
 });

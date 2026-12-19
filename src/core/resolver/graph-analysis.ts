@@ -217,6 +217,7 @@ export function analyzeDependencyGraph(params: {
   allFilesByPath: ReadonlyMap<string, NavigationFile>;
   relationships: readonly ImportRelationship[];
   entrypointFiles: ReadonlySet<string>;
+  isFrameworkEntrypoint?: (filePath: string) => boolean;
   maxCycles?: number;
   maxOrphans?: number;
 }): GraphHealthAnalysis {
@@ -225,6 +226,7 @@ export function analyzeDependencyGraph(params: {
     allFilesByPath,
     relationships,
     entrypointFiles,
+    isFrameworkEntrypoint,
     maxCycles = 50,
     maxOrphans = 50,
   } = params;
@@ -356,6 +358,7 @@ export function analyzeDependencyGraph(params: {
       if ((inboundCount.get(file.path) ?? 0) > 0) return false;
       if (entrypointFiles.has(file.path)) return false;
       if (isLikelyEntrypointFile(file.path)) return false;
+      if (isFrameworkEntrypoint?.(file.path)) return false;
       return true;
     })
     .map((file) => ({

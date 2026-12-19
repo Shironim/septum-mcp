@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SeptumRepository } from "../database/repository.ts";
+import { getLanguageCapability } from "../parser/language-registry.ts";
 
 export interface UnusedManifestDependency {
   manifest: string;
@@ -292,11 +293,17 @@ function parseComposerDeps(
 /**
  * Detect runtime dependencies declared in project manifests that are never imported
  * in the indexed external dependency graph.
+ * When `indexedFiles` is provided, each ecosystem manifest is audited only if at
+ * least one file of that ecosystem is indexed.
  */
 export function analyzeUnusedManifestDependencies(
   repo: SeptumRepository,
   projectRoot: string,
+  indexedFiles?: ReadonlyArray<{ path: string }>,
+  options?: { includeManifestDeps?: boolean },
 ): UnusedManifestDependency[] {
+  if (options?.includeManifestDeps === false) return [];
+
   const externalTargets = new Set<string>();
   for (const dep of repo.getAllDependenciesWithDomains()) {
     if (dep.is_external) {
@@ -305,11 +312,29 @@ export function analyzeUnusedManifestDependencies(
   }
   if (externalTargets.size === 0) return [];
 
+  const filterByEcosystem = indexedFiles !== undefined;
+  const ecosystems = new Set<string>();
+  if (indexedFiles) {
+    for (const file of indexedFiles) {
+      const langId = getLanguageCapability(file.path)?.id;
+      if (langId) ecosystems.add(langId);
+    }
+  }
+
+  const hasJsTs =
+    !filterByEcosystem ||
+    ecosystems.has("javascript") ||
+    ecosystems.has("typescript");
+  const hasGo = !filterByEcosystem || ecosystems.has("go");
+  const hasPython = !filterByEcosystem || ecosystems.has("python");
+  const hasRust = !filterByEcosystem || ecosystems.has("rust");
+  const hasPhp = !filterByEcosystem || ecosystems.has("php");
+
   return [
-    ...parsePackageJsonDeps(projectRoot, externalTargets),
-    ...parseGoModDeps(projectRoot, externalTargets),
-    ...parsePyprojectDeps(projectRoot, externalTargets),
-    ...parseCargoDeps(projectRoot, externalTargets),
-    ...parseComposerDeps(projectRoot, externalTargets),
+    ...(hasJsTs ? parsePackageJsonDeps(projectRoot, externalTargets) : []),
+    ...(hasGo ? parseGoModDeps(projectRoot, externalTargets) : []),
+    ...(hasPython ? parsePyprojectDeps(projectRoot, externalTargets) : []),
+    ...(hasRust ? parseCargoDeps(projectRoot, externalTargets) : []),
+    ...(hasPhp ? parseComposerDeps(projectRoot, externalTargets) : []),
   ];
 }

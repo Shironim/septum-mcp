@@ -1,4 +1,5 @@
 import type { ArchetypeKind, ParsedFileAST } from "../../../types/index.ts";
+import { SeptumTelemetry } from "../../telemetry/telemetry.ts";
 
 export interface CodeExtractor {
   canHandle(filePath: string): boolean;
@@ -12,7 +13,12 @@ export function warnIfUnexpectedParserError(
   const errno = (err as NodeJS.ErrnoException | undefined)?.code;
   if (errno === "ENOENT" || errno === "ENOTDIR") return;
   const msg = err instanceof Error ? err.message : String(err);
-  console.warn(`[Septum Extractor] ${context}: ${msg}`);
+  SeptumTelemetry.recordSystemEvent({
+    level: "WARN",
+    component: "extractor",
+    event: "parser_warning",
+    fields: { context, message: msg.slice(0, 256) },
+  });
 }
 
 export function detectArchetype(

@@ -53,7 +53,17 @@ export function ensureGitIgnore(cwd: string): void {
         console.log("  ✓ .gitignore already configured for Septum.");
         return;
       }
-      const addition = `\n# Septum local database and cache\n${entriesToEnsure.join("\n")}\n`;
+      const activeRules = new Set(
+        lines.filter((l) => l.length > 0 && !l.startsWith("#")),
+      );
+      const missingRules = entriesToEnsure.filter(
+        (entry) => !activeRules.has(entry),
+      );
+      if (missingRules.length === 0) {
+        console.log("  ✓ .gitignore already contains Septum rules.");
+        return;
+      }
+      const addition = `\n# Septum local database and cache\n${missingRules.join("\n")}\n`;
       fs.appendFileSync(gitignorePath, addition, "utf-8");
       console.log(
         "  ✓ Updated .gitignore to exclude local SQLite cache (.septum/).",
@@ -181,10 +191,12 @@ export function installGitHook(
 
   const hooksDir = resolveGitHooksDir(cwd);
   const huskyDir = path.join(cwd, ".husky");
+  const resolvedHooksDir = path.resolve(hooksDir);
+  const resolvedHuskyDir = path.resolve(huskyDir);
   const isHuskyActive =
     fs.existsSync(huskyDir) &&
-    (path.resolve(hooksDir) === path.resolve(huskyDir) ||
-      hooksDir.startsWith(huskyDir));
+    (resolvedHooksDir === resolvedHuskyDir ||
+      resolvedHooksDir.startsWith(resolvedHuskyDir + path.sep));
 
   const ensureExecutable = (filePath: string): boolean => {
     try {
@@ -297,6 +309,38 @@ fi
     );
 
     if (!hasSeptumCommand && !hasSeptumMarker) {
+      const isVerityManagedHook =
+        existingContent.includes("# verity-managed: verify-gate pre-commit") ||
+        existingContent.includes("verity hook verify-gate");
+      if (isVerityManagedHook) {
+        const septumBlock = hookScript.replace(/^#![^\n]+\n/, "").trim();
+        const verityMarker = "# verity-managed: verify-gate pre-commit";
+        let chained: string;
+        if (
+          existingContent.includes("exec ") &&
+          existingContent.includes(verityMarker)
+        ) {
+          // Insert Septum before Verity so legacy `exec verity ...` hooks still run both checks.
+          chained = existingContent.replace(
+            verityMarker,
+            `${septumBlock}\n\n${verityMarker}`,
+          );
+        } else {
+          const separator = existingContent.endsWith("\n") ? "\n" : "\n\n";
+          chained = `${existingContent}${separator}${septumBlock}\n`;
+        }
+        fs.writeFileSync(preCommitHook, chained, "utf-8");
+        const execOk = ensureExecutable(preCommitHook);
+        console.log(
+          `  ✓ Chained Septum pre-commit hook with existing Verity hook at '${displayPath}'.`,
+        );
+        return {
+          status: "updated",
+          path: preCommitHook,
+          message: `Chained Septum pre-commit hook with existing Verity hook at '${displayPath}'.`,
+          isActive: execOk,
+        };
+      }
       console.warn(
         `  ⚠ Existing non-Septum pre-commit hook detected at '${displayPath}'. Preserving existing hook.`,
       );

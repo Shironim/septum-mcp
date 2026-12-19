@@ -50,6 +50,7 @@ function normalizeDomainCatalogArgs(raw: unknown): unknown {
     includeCapabilities: "include_capabilities",
     includeAnalysis: "include_analysis",
     includeRiskSignals: "include_risk_signals",
+    includeManifestDeps: "include_manifest_deps",
     ...WORKSPACE_PATH_ALIASES,
     target_path: "workspace_path",
     path: "workspace_path",
@@ -84,7 +85,10 @@ export const GetDomainCatalogSchema = z.preprocess(
     name: z.string().optional(),
     archetype_filter: z.string().optional(),
     archetype: z.string().optional(),
-    detail_level: z.enum(["compact", "full"]).optional().default("compact"),
+    detail_level: z
+      .enum(["summary", "compact", "full"])
+      .optional()
+      .default("compact"),
     dependency_granularity: z.enum(["summary", "file"]).optional(),
     format: z.enum(["json", "text"]).optional().default("text"),
     file_filter: z.string().optional(),
@@ -96,6 +100,7 @@ export const GetDomainCatalogSchema = z.preprocess(
     include_capabilities: z.boolean().optional(),
     include_analysis: z.boolean().optional(),
     include_risk_signals: z.boolean().optional(),
+    include_manifest_deps: z.boolean().optional(),
     workspace_path: z.string().optional(),
   }),
 );
@@ -209,6 +214,7 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     includeCapabilities: "include_capabilities",
     includeAnalysis: "include_analysis",
     includeRiskSignals: "include_risk_signals",
+    includeManifestDeps: "include_manifest_deps",
     edgeOffset: "edge_offset",
     edgeLimit: "edge_limit",
     folderPath: "folder_path",
@@ -281,7 +287,10 @@ export const MapToolSchema = z.preprocess(
       .default("catalog"),
     domain: z.string().optional(),
     name: z.string().optional(),
-    detail_level: z.enum(["compact", "full"]).optional().default("compact"),
+    detail_level: z
+      .enum(["summary", "compact", "full"])
+      .optional()
+      .default("compact"),
     dependency_granularity: z.enum(["summary", "file"]).optional(),
     format: z.enum(["json", "text"]).optional().default("text"),
     archetype_filter: z.string().optional(),
@@ -295,6 +304,7 @@ export const MapToolSchema = z.preprocess(
     include_capabilities: z.boolean().optional(),
     include_analysis: z.boolean().optional(),
     include_risk_signals: z.boolean().optional(),
+    include_manifest_deps: z.boolean().optional(),
     verify_content: z.boolean().optional(),
     rebuild: z.boolean().optional(),
     prune_empty: z.boolean().optional(),

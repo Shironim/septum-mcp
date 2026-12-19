@@ -1,7 +1,6 @@
 import * as ts from "typescript";
-import type Parser from "web-tree-sitter";
 import { getLanguageCapability } from "../parser/language-registry.ts";
-import { parseTreeRoot, type AuditFileCache } from "./audit-cache.ts";
+import { parseTreeRoot, walkTree, type AuditFileCache } from "./audit-cache.ts";
 
 export interface LcomFinding {
   file: string;
@@ -33,56 +32,56 @@ function computeLcomComponents(
   if (statefulMethods.length < minStatefulMethods) return [];
 
   const n = statefulMethods.length;
-  const adj: number[][] = Array.from({ length: n }, () => []);
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const rank = new Uint8Array(n);
+  const find = (x: number): number => {
+    let root = x;
+    while (parent[root] !== root) root = parent[root]!;
+    let cur = x;
+    while (parent[cur] !== root) {
+      const next = parent[cur]!;
+      parent[cur] = root;
+      cur = next;
+    }
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    if (rank[ra]! < rank[rb]!) parent[ra] = rb;
+    else if (rank[ra]! > rank[rb]!) parent[rb] = ra;
+    else {
+      parent[rb] = ra;
+      rank[ra] = rank[ra]! + 1;
+    }
+  };
+
+  // Inverted index field -> first method index that touches it: O(M * A * alpha(M))
+  const fieldOwner = new Map<string, number>();
   for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const a = statefulMethods[i]!.fields;
-      const b = statefulMethods[j]!.fields;
-      let sharesField = false;
-      for (const f of a) {
-        if (b.has(f)) {
-          sharesField = true;
-          break;
-        }
-      }
-      if (sharesField) {
-        adj[i]!.push(j);
-        adj[j]!.push(i);
+    for (const field of statefulMethods[i]!.fields) {
+      const prev = fieldOwner.get(field);
+      if (prev === undefined) {
+        fieldOwner.set(field, i);
+      } else {
+        union(prev, i);
       }
     }
   }
 
-  const visited = new Set<number>();
-  const components: string[][] = [];
+  const grouped = new Map<number, string[]>();
   for (let i = 0; i < n; i++) {
-    if (visited.has(i)) continue;
-    const comp: string[] = [];
-    const queue = [i];
-    visited.add(i);
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      comp.push(statefulMethods[cur]!.method);
-      for (const nxt of adj[cur]!) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          queue.push(nxt);
-        }
-      }
+    const root = find(i);
+    let comp = grouped.get(root);
+    if (!comp) {
+      comp = [];
+      grouped.set(root, comp);
     }
-    components.push(comp);
+    comp.push(statefulMethods[i]!.method);
   }
 
-  return components.length >= 2 ? components : [];
-}
-
-function walkTree(
-  node: Parser.SyntaxNode,
-  onNode: (node: Parser.SyntaxNode) => void,
-): void {
-  onNode(node);
-  for (const child of node.namedChildren) {
-    walkTree(child, onNode);
-  }
+  return grouped.size >= 2 ? [...grouped.values()] : [];
 }
 
 function extractTsClasses(
