@@ -1,4 +1,10 @@
 import {
+  extractModelMetadata as extractPhpModelMetadata,
+  extractValidationRulesFromBody,
+  parsePhpUseMap as parsePhpUseImports,
+  toSnakeCase as toSnakeCaseString,
+} from "./laravel-php-helpers.ts";
+import {
   probeSourcePath,
   readOptionalSourceFile,
 } from "../resources/source-files.ts";
@@ -1000,15 +1006,7 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
   }
 
   private parsePhpUseMap(fileSource: string): Map<string, string> {
-    const map = new Map<string, string>();
-    for (const m of fileSource.matchAll(
-      /^\s*use\s+([A-Za-z0-9_\\]+)(?:\s+as\s+([A-Za-z0-9_]+))?\s*;/gm,
-    )) {
-      const fqn = m[1]!.replace(/^\\/, "");
-      const alias = m[2] ?? fqn.split("\\").pop() ?? fqn;
-      map.set(alias, fqn);
-    }
-    return map;
+    return parsePhpUseImports(fileSource);
   }
 
   private detectCalledMethod(
@@ -1556,61 +1554,16 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
   }
 
   private extractValidationRules(requestCode: string): Record<string, string> {
-    const rules: Record<string, string> = {};
-    const body = this.extractActionBody(requestCode, "rules");
-    if (!body) return rules;
-
-    // Match 'status' => 'in:pending,paid' or 'status' => ['required', 'string']
-    const rulePairRegex =
-      /['"]([A-Za-z0-9_]+)['"]\s*=>\s*(?:['"]([^'"]+)['"]|\[([^\]]+)\])/g;
-    let rm;
-    while ((rm = rulePairRegex.exec(body)) !== null) {
-      const field = rm[1];
-      if (!field) continue;
-      const singleRule = rm[2];
-      const arrayRules = rm[3];
-      if (singleRule) {
-        rules[field] = singleRule;
-      } else if (arrayRules) {
-        rules[field] = arrayRules.replace(/['"\s]/g, "").replace(/,/g, "|");
-      }
-    }
-
-    return rules;
+    return extractValidationRulesFromBody(
+      this.extractActionBody(requestCode, "rules"),
+    );
   }
 
   private extractModelMetadata(modelCode: string): {
     fillable: string[];
     casts: Record<string, string>;
   } {
-    const fillable: string[] = [];
-    const casts: Record<string, string> = {};
-
-    // Match protected $fillable = [...]
-    const fillableMatch = modelCode.match(/\$fillable\s*=\s*\[([^\]]*)\]/);
-    if (fillableMatch?.[1]) {
-      const items = fillableMatch[1].matchAll(/['"]([A-Za-z0-9_]+)['"]/g);
-      for (const it of items) {
-        if (it[1]) fillable.push(it[1]);
-      }
-    }
-
-    // Match protected $casts = [...]
-    const castsMatch = modelCode.match(/\$casts\s*=\s*\[([^\]]*)\]/);
-    if (castsMatch?.[1]) {
-      const castItems = castsMatch[1].matchAll(
-        /['"]([A-Za-z0-9_]+)['"]\s*=>\s*(?:['"]([^'"]+)['"]|([A-Za-z0-9_]+)::class)/g,
-      );
-      for (const ci of castItems) {
-        const castKey = ci[1];
-        const castVal = ci[2] || ci[3];
-        if (castKey && castVal) {
-          casts[castKey] = castVal;
-        }
-      }
-    }
-
-    return { fillable, casts };
+    return extractPhpModelMetadata(modelCode);
   }
 
   private extractJobSlices(
@@ -1620,9 +1573,9 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     const jobsDir = path.join(root, "app/Jobs");
     if (!fs.existsSync(jobsDir)) return [];
 
-    const jobFiles = listSourceFiles(jobsDir, /\.php$/, this.inventory)
-      .filter((file) => path.dirname(file) === jobsDir)
-      .map((file) => path.basename(file));
+    const jobFiles = listSourceFiles(jobsDir, /\.php$/, this.inventory).map(
+      (file) => path.relative(jobsDir, file),
+    );
     const slices: Array<Omit<VerticalSliceRecord, "id" | "created_at">> = [];
 
     for (const file of jobFiles) {
@@ -1708,9 +1661,9 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     const commandsDir = path.join(root, "app/Console/Commands");
     if (!fs.existsSync(commandsDir)) return [];
 
-    const files = listSourceFiles(commandsDir, /\.php$/, this.inventory)
-      .filter((file) => path.dirname(file) === commandsDir)
-      .map((file) => path.basename(file));
+    const files = listSourceFiles(commandsDir, /\.php$/, this.inventory).map(
+      (file) => path.relative(commandsDir, file),
+    );
     const slices: Array<Omit<VerticalSliceRecord, "id" | "created_at">> = [];
 
     for (const file of files) {
@@ -1810,9 +1763,9 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
     const listenersDir = path.join(root, "app/Listeners");
     if (!fs.existsSync(listenersDir)) return [];
 
-    const files = listSourceFiles(listenersDir, /\.php$/, this.inventory)
-      .filter((file) => path.dirname(file) === listenersDir)
-      .map((file) => path.basename(file));
+    const files = listSourceFiles(listenersDir, /\.php$/, this.inventory).map(
+      (file) => path.relative(listenersDir, file),
+    );
     const slices: Array<Omit<VerticalSliceRecord, "id" | "created_at">> = [];
 
     for (const file of files) {
@@ -1897,9 +1850,6 @@ export class LaravelSemanticExtractor implements SemanticSliceExtractor {
   }
 
   private toSnakeCase(str: string): string {
-    return str
-      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
-      .toLowerCase();
+    return toSnakeCaseString(str);
   }
 }
