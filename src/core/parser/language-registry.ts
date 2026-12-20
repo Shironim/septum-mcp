@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { getLanguageAdapter } from "./language-ports.ts";
 
 export type LanguageDefinition = {
   id: string;
@@ -149,39 +150,6 @@ export const LANGUAGE_CAPABILITIES: readonly LanguageDefinition[] = [
   },
 ];
 
-const DIP_SUPPORTED_LANGUAGES = new Set([
-  "typescript",
-  "go",
-  "python",
-  "rust",
-  "java",
-  "csharp",
-  "php",
-]);
-
-const IMPORT_RESOLUTION_LANGUAGES = new Set([
-  "typescript",
-  "javascript",
-  "php",
-  "python",
-  "go",
-  "rust",
-  "java",
-  "csharp",
-  "ruby",
-  "frontend",
-]);
-
-const CONTRACT_SIGNATURE_LANGUAGES = new Set([
-  "typescript",
-  "go",
-  "python",
-  "rust",
-  "java",
-  "csharp",
-  "php",
-]);
-
 export function getLanguageCapability(
   filePath: string,
 ): LanguageDefinition | undefined {
@@ -193,33 +161,26 @@ export function getLanguageCapability(
 
 export function getOperationCapabilities(filePath: string) {
   const language = getLanguageCapability(filePath);
+  const adapter = getLanguageAdapter(filePath);
   const declarations = language?.extractor ? "partial" : "unsupported";
   const importResolution =
-    language && IMPORT_RESOLUTION_LANGUAGES.has(language.id)
-      ? "partial"
-      : "unsupported";
+    adapter?.capabilities?.importResolution ?? "unsupported";
   return {
     language: language?.id ?? "unknown",
     declarations,
     import_resolution: importResolution,
     source_context: declarations,
-    deep_context: /\.(?:ts|mts|cts|tsx)$/.test(filePath)
-      ? "bounded_references"
-      : "unsupported",
+    deep_context: adapter?.capabilities?.deepContext ?? "unsupported",
     caller_analysis: language?.extractor ? "lexical_heuristic" : "unsupported",
     runtime_dispatch: "unverified",
     architecture_audit: {
       boundary_and_layers: importResolution,
-      dip_analysis:
-        language && DIP_SUPPORTED_LANGUAGES.has(language.id)
-          ? "ast_bindings"
-          : "unsupported",
+      dip_analysis: adapter?.extractDipBindings
+        ? "ast_bindings"
+        : "unsupported",
       contract_encapsulation:
-        language && CONTRACT_SIGNATURE_LANGUAGES.has(language.id)
-          ? "partial"
-          : importResolution === "partial"
-            ? "import_only"
-            : "unsupported",
+        adapter?.capabilities?.contractEncapsulation ??
+        (importResolution === "partial" ? "import_only" : "unsupported"),
     },
     limits: language?.limits ?? "No registered language extractor.",
   };

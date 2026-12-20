@@ -49,6 +49,6 @@ export function getParserCapabilities(full: boolean) {
           LANGUAGE_CAPABILITIES.map((l) => [l.id, l.method]),
         ),
         detail_hint:
-          "Use detail_level='full' for extensions, grammar assets and per-language limits.",
+          "Use verbosity='full' for extensions, grammar assets and per-language limits.",
       };
 }
