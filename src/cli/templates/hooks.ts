@@ -1,6 +1,7 @@
 // Antigravity runs hook commands with cwd = directory containing hooks.json (.agents/), hence the relative path.
 export const SEPTUM_HOOKS_CONFIG = {
   "septum-boundary-guard": {
+    enabled: true,
     PreToolUse: [
       {
         matcher:

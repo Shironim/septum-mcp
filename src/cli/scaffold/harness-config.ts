@@ -32,7 +32,7 @@ export const SUPPORTED_HARNESSES: HarnessOption[] = [
   {
     id: "claude",
     name: "Claude Code",
-    targetFile: ".claude/ (skills, hooks, mcp.json, settings.json) & .mcp.json",
+    targetFile: ".claude/ (skills, hooks, settings.json) & .mcp.json",
     description: "Skills, hooks, and MCP config for Claude Code",
     selectedByDefault: true,
   },
@@ -166,46 +166,33 @@ export function configureHarness(
       ensureHarnessHookScripts(".claude", cwd, true);
       migrateLegacyClaudeHooksJson(cwd, outErrors);
 
-      // 2. MCP config in .claude/mcp.json and .mcp.json (project root)
-      const claudeDir = path.join(cwd, ".claude");
-      if (!fs.existsSync(claudeDir)) {
-        fs.mkdirSync(claudeDir, { recursive: true });
-      }
-      const claudeMcpPath = path.join(claudeDir, "mcp.json");
+      // 2. MCP config in .mcp.json (project root — canonical Claude Code project MCP config)
       const rootMcpPath = path.join(cwd, ".mcp.json");
-
-      for (const configPath of [claudeMcpPath, rootMcpPath]) {
-        const mcpResult = readJsonConfigFile(configPath);
-        if (mcpResult.status === "malformed") {
-          const relPath = path.relative(cwd, configPath);
-          console.error(
-            `  ✕ Error: Malformed JSON in '${relPath}': ${mcpResult.error}. Preserving existing file without modification.`,
-          );
-          if (outErrors)
-            outErrors.push(
-              `Malformed JSON in '${relPath}': ${mcpResult.error}`,
-            );
-        } else {
-          const existing = mcpResult.status === "valid" ? mcpResult.data : {};
-          const servers =
-            typeof existing.mcpServers === "object" &&
-            existing.mcpServers !== null &&
-            !Array.isArray(existing.mcpServers)
-              ? existing.mcpServers
-              : {};
-          servers.septum = {
-            command: "septum",
-            args: ["serve"],
-          };
-          existing.mcpServers = servers;
-          writeJsonFile(configPath, existing);
-          const relPath = path.relative(cwd, configPath);
-          configured.push(relPath);
-        }
+      const mcpResult = readJsonConfigFile(rootMcpPath);
+      if (mcpResult.status === "malformed") {
+        const relPath = path.relative(cwd, rootMcpPath);
+        console.error(
+          `  ✕ Error: Malformed JSON in '${relPath}': ${mcpResult.error}. Preserving existing file without modification.`,
+        );
+        if (outErrors)
+          outErrors.push(`Malformed JSON in '${relPath}': ${mcpResult.error}`);
+      } else {
+        const existing = mcpResult.status === "valid" ? mcpResult.data : {};
+        const servers =
+          typeof existing.mcpServers === "object" &&
+          existing.mcpServers !== null &&
+          !Array.isArray(existing.mcpServers)
+            ? existing.mcpServers
+            : {};
+        servers.septum = {
+          command: "septum",
+          args: ["serve"],
+        };
+        existing.mcpServers = servers;
+        writeJsonFile(rootMcpPath, existing);
+        configured.push(path.relative(cwd, rootMcpPath));
       }
-      console.log(
-        "  ✓ Configured Claude Code MCP server in '.claude/mcp.json' & '.mcp.json'.",
-      );
+      console.log("  ✓ Configured Claude Code MCP server in '.mcp.json'.");
 
       // 3. Lifecycle hooks in .claude/settings.json
       const claudeSettingsPath = path.join(cwd, ".claude", "settings.json");
@@ -548,6 +535,7 @@ export function configureHarness(
         mcp.septum = {
           type: "local",
           command: ["septum", "serve"],
+          enabled: true,
         };
         existing.mcp = mcp;
         writeJsonFile(configPath, existing);
@@ -681,9 +669,12 @@ function deployHarnessHooksJson(
       continue;
     }
 
-    for (const [eventName, templateEntries] of Object.entries(
-      events as Record<string, HookMatcherEntry[]>,
-    )) {
+    for (const [eventName, templateEntries] of Object.entries(events)) {
+      if (eventName === "enabled") {
+        targetNs.enabled = templateEntries;
+        continue;
+      }
+      if (!Array.isArray(templateEntries)) continue;
       const existingEntries: HookMatcherEntry[] = Array.isArray(
         targetNs[eventName],
       )

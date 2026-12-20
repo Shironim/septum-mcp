@@ -300,15 +300,10 @@ describe("F2-06: Config & Template Preservation on Init", () => {
           fs.existsSync(path.join(tmpDir, ".claude", "settings.json")),
         ).toBe(true);
 
-        // MCP server must be configured in both .claude/mcp.json and root .mcp.json
+        // MCP server must be configured in canonical root .mcp.json only (no duplicate .claude/mcp.json)
         expect(fs.existsSync(path.join(tmpDir, ".claude", "mcp.json"))).toBe(
-          true,
+          false,
         );
-        const claudeMcp = JSON.parse(
-          fs.readFileSync(path.join(tmpDir, ".claude", "mcp.json"), "utf-8"),
-        );
-        expect(claudeMcp.mcpServers.septum).toBeDefined();
-
         expect(fs.existsSync(path.join(tmpDir, ".mcp.json"))).toBe(true);
         const rootMcp = JSON.parse(
           fs.readFileSync(path.join(tmpDir, ".mcp.json"), "utf-8"),
