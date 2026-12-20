@@ -29,6 +29,7 @@ const methodDecorators = new Map([
   ["Patch", "PATCH"],
   ["Delete", "DELETE"],
   ["All", "ANY"],
+  ["Sse", "GET"],
   ["Head", "HEAD"],
   ["Options", "OPTIONS"],
   ["Search", "SEARCH"],
@@ -356,6 +357,7 @@ export class NestJsSemanticExtractor implements SemanticSliceExtractor {
         const classGuards = declared.filter(
           (item) => item.name === "UseGuards",
         );
+        const classVersion = declared.find((item) => item.name === "Version");
         const injections = parameterProperties(node);
 
         for (const member of node.members) {
@@ -399,7 +401,9 @@ export class NestJsSemanticExtractor implements SemanticSliceExtractor {
           }
           for (const param of member.parameters) {
             if (
-              !decorators(param, bindings).some((item) => item.name === "Body")
+              !decorators(param, bindings).some(
+                (item) => item.name === "Body" || item.name === "Query",
+              )
             )
               continue;
             const type = param.type;
@@ -426,15 +430,36 @@ export class NestJsSemanticExtractor implements SemanticSliceExtractor {
             ...serviceHints(member, injections, bindings, fileOf),
           );
 
+          const versionDec =
+            declared.find((item) => item.name === "Version") ?? classVersion;
+          const versionArg = versionDec
+            ? bindings.value(versionDec.args[0])
+            : undefined;
+          const versionSegments = versionArg
+            ? (ts.isArrayLiteralExpression(versionArg)
+                ? versionArg.elements.map(literal)
+                : [literal(versionArg)]
+              )
+                .filter(
+                  (v): v is string =>
+                    typeof v === "string" && v.trim().length > 0,
+                )
+                .map((v) => `v${v.trim().replace(/^v/i, "")}`)
+            : [];
+          const effectiveVersionPrefixes =
+            versionSegments.length > 0 ? versionSegments : [""];
+
           const routes = new Set(
-            prefixes.flatMap((prefix) =>
-              route.paths!.map(
-                (subpath) =>
-                  "/" +
-                  [prefix, subpath]
-                    .map((value) => value.replace(/^\/+|\/+$/g, ""))
-                    .filter(Boolean)
-                    .join("/"),
+            effectiveVersionPrefixes.flatMap((ver) =>
+              prefixes.flatMap((prefix) =>
+                route.paths!.map(
+                  (subpath) =>
+                    "/" +
+                    [ver, prefix, subpath]
+                      .map((value) => value.replace(/^\/+|\/+$/g, ""))
+                      .filter(Boolean)
+                      .join("/"),
+                ),
               ),
             ),
           );

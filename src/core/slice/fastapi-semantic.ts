@@ -61,6 +61,7 @@ type Node = Parser.SyntaxNode;
 const verbs = /^(get|post|put|patch|delete|options|head|trace)$/;
 
 function routeMethods(call: Node, method: string): string[] {
+  if (method === "websocket") return ["WS"];
   if (verbs.test(method)) return [method.toUpperCase()];
   const methods = pythonCallArgument(call, "methods");
   if (!methods || methods.type === "none") return ["GET"];
@@ -81,9 +82,9 @@ function normalizeRouteUri(prefix: string, rawPath: string): string {
 
 function extractSchemaType(rawType: string): string | undefined {
   const clean = rawType
-    .replace(/^(?:typing\.)?(?:Optional|List|Union)\[(.*)\]$/, "$1")
+    .replace(/^(?:typing\.)?(?:Annotated|Optional|List|Union)\[(.*)\]$/, "$1")
     .trim();
-  const name = (clean.split(/[\[,|]/)[0] ?? "").trim().replace(/^.*?\./, "");
+  const name = (clean.split(/[[,|]/)[0] ?? "").trim().replace(/^.*?\./, "");
   if (!name || !/^[A-Z]/.test(name)) return undefined;
   const builtins = new Set([
     "Str",
@@ -124,7 +125,7 @@ function extractDependsFromNode(
   const walk = (n: Parser.SyntaxNode) => {
     if (
       n.type === "call" &&
-      /Depends$/.test(n.childForFieldName("function")?.text ?? "")
+      /(?:Depends|Security)$/.test(n.childForFieldName("function")?.text ?? "")
     ) {
       const arg = n
         .childForFieldName("arguments")
@@ -257,32 +258,28 @@ export class FastApiSemanticExtractor implements SemanticSliceExtractor {
             const inboundDeps: string[] = [];
             if (paramsNode) {
               for (const param of paramsNode.namedChildren) {
-                let valNode: Parser.SyntaxNode | null = null;
+                const depCandidates: Array<{
+                  symbol: string;
+                  isGuard: boolean;
+                }> = [];
                 if (
                   param.type === "typed_default_parameter" ||
                   param.type === "default_parameter"
                 ) {
-                  valNode = param.childForFieldName("value");
+                  extractDependsFromNode(
+                    param.childForFieldName("value"),
+                    depCandidates,
+                  );
                 }
-                if (
-                  valNode?.type === "call" &&
-                  /Depends$/.test(
-                    valNode.childForFieldName("function")?.text ?? "",
-                  )
-                ) {
-                  const depArg =
-                    valNode.childForFieldName("arguments")?.namedChildren[0];
-                  const sym = depArg?.text?.trim();
-                  if (sym) {
-                    if (
-                      /auth|user|token|permission|guard|role|credential/i.test(
-                        sym,
-                      )
-                    ) {
-                      guardSymbol = sym;
-                    } else {
-                      inboundDeps.push(sym);
-                    }
+                const typeNode = param.childForFieldName("type");
+                if (typeNode) {
+                  extractDependsFromNode(typeNode, depCandidates);
+                }
+                for (const dep of depCandidates) {
+                  if (dep.isGuard) {
+                    guardSymbol = dep.symbol;
+                  } else {
+                    inboundDeps.push(dep.symbol);
                   }
                 }
               }
@@ -440,7 +437,11 @@ export class FastApiSemanticExtractor implements SemanticSliceExtractor {
                 }
               },
               decorator({ call, key, receiver, method, line }, handler) {
-                if (method === "api_route" || verbs.test(method))
+                if (
+                  method === "api_route" ||
+                  method === "websocket" ||
+                  verbs.test(method)
+                )
                   readRoute(call, method, receiver, key, handler, line);
               },
             },

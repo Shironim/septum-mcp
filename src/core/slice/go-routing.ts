@@ -469,7 +469,12 @@ export class GoRouting {
               }
             }
           }
-          if (router && router.framework === "echo" && call.name === "Add") {
+          if (
+            router &&
+            ((router.framework === "echo" && call.name === "Add") ||
+              (router.framework === "fiber" && call.name === "Add") ||
+              (router.framework === "gin" && call.name === "Handle"))
+          ) {
             const addMethod = literal(args[0])?.trim().toUpperCase();
             const addPath = literal(args[1]);
             const handlerNode = args[2];

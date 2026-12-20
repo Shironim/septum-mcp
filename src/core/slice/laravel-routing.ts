@@ -310,7 +310,16 @@ export function readLaravelRoutes(
               : [],
           ),
         );
-      const [uriNode, targetNode] = first.args;
+      const isMatch = first.name === "match";
+      const matchMethods = isMatch
+        ? (first.args[0] ? (phpStringArray(first.args[0]) ?? []) : [])
+            .filter((m): m is string => typeof m === "string")
+            .map((m) => m.trim().toUpperCase())
+            .filter(Boolean)
+        : undefined;
+      const [uriNode, targetNode] = isMatch
+        ? [first.args[1], first.args[2]]
+        : first.args;
       const uri = literal(uriNode);
       if (uri === undefined) return;
       if (first.name === "resource" || first.name === "apiresource") {
@@ -390,7 +399,8 @@ export function readLaravelRoutes(
         );
         return;
       }
-      if (!methods.has(first.name) || !targetNode) return;
+      if ((!isMatch && !methods.has(first.name)) || !targetNode) return;
+      if (isMatch && (!matchMethods || matchMethods.length === 0)) return;
       const array =
         targetNode.type === "array_creation_expression"
           ? children(targetNode)
@@ -424,17 +434,23 @@ export function readLaravelRoutes(
         action = "__invoke";
       }
       if (target && action && /^[a-z_]\w*$/i.test(action)) {
-        emit(
-          first,
-          group,
-          uri,
-          first.name.toUpperCase(),
-          target,
-          action,
-          name,
-          handlerLine,
-          routeMiddleware,
-        );
+        const emitMethods =
+          isMatch && matchMethods && matchMethods.length > 0
+            ? matchMethods
+            : [first.name.toUpperCase()];
+        for (const httpMethod of emitMethods) {
+          emit(
+            first,
+            group,
+            uri,
+            httpMethod,
+            target,
+            action,
+            name,
+            handlerLine,
+            routeMiddleware,
+          );
+        }
       }
     };
     for (const statement of statements)

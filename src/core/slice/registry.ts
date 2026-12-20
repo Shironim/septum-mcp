@@ -15,6 +15,7 @@ import { FastifySemanticExtractor } from "./fastify-semantic.ts";
 import { HonoSemanticExtractor } from "./hono-semantic.ts";
 import { ElysiaSemanticExtractor } from "./elysia-semantic.ts";
 import { NextJsSemanticExtractor } from "./nextjs-semantic.ts";
+import { NitroSemanticExtractor } from "./nitro-semantic.ts";
 import {
   scanSourceFiles,
   type SourceInventory,
@@ -42,6 +43,7 @@ export class SemanticSliceExtractorRegistry {
     new HonoSemanticExtractor(),
     new ElysiaSemanticExtractor(),
     new NextJsSemanticExtractor(),
+    new NitroSemanticExtractor(),
     new FastApiSemanticExtractor(),
     new DjangoSemanticExtractor(),
     new FlaskSemanticExtractor(),
