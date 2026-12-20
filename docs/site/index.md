@@ -1,7 +1,7 @@
 ---
 title: Introduction
 description: Local codebase map, symbol index, and module boundary checker for AI coding agents.
-badge: v0.7.3
+badge: v0.8.0
 ---
 
 **Septum** (`@dimassetoid/septum-mcp`) is a local MCP server and CLI that helps AI coding agents navigate multi-language repositories and respect module dependency rules.
@@ -24,7 +24,7 @@ Septum also exposes five read-only `septum://` / `ui://` resources, one resource
 
 - **Declarations & Imports**: TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`), JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`), Go, PHP (including Blade), Python, Rust, Java, C#, Ruby, and embedded scripts in Vue, Astro, and Svelte.
 - **TypeScript Fallback**: `.ts` and `.tsx` files automatically fall back to the official TypeScript compiler parser when Tree-Sitter hits syntax recovery on newer syntax.
-- **Entrypoint Detection**: Selected patterns in Go, Laravel, Symfony, NestJS, Express, Fastify, Hono, Elysia, Next.js App Router, FastAPI, Django, Flask, and MCP/CLI apps.
+- **Entrypoint Detection**: Selected patterns in Go, Laravel (including `Route::match`), Symfony, NestJS (including `@Sse()` and `@Version()`), Express, Fastify, Hono, Elysia, Nitro, Next.js App Router, FastAPI (including `@router.websocket`), Django, Flask, and MCP/CLI apps.
 
 ## Static Analysis Limits (Important)
 

@@ -2,7 +2,7 @@
 
 > **Local codebase intelligence and architecture boundary guard for AI coding agents.**
 
-[![Version: 0.7.3](https://img.shields.io/badge/Version-0.7.3-blue)](package.json)
+[![Version: 0.8.0](https://img.shields.io/badge/Version-0.8.0-blue)](package.json)
 [![Runtime: Bun](https://img.shields.io/badge/Runtime-Bun-black?logo=bun)](https://bun.sh)
 [![Protocol: Model Context Protocol](https://img.shields.io/badge/Protocol-MCP-green)](https://modelcontextprotocol.io/)
 [![Database: SQLite WAL](<https://img.shields.io/badge/Database-SQLite%20(bun:sqlite)-003B57?logo=sqlite>)](https://sqlite.org/)
@@ -23,7 +23,8 @@ Septum is a local static-analysis MCP server and CLI that keeps AI coding agents
 ### Language Support & Analysis Scope
 
 - **AST & Declarations (`web-tree-sitter` + TypeScript compiler fallback):** Partial declaration extraction for TypeScript, JavaScript, PHP, Python, Go, Rust, Java, C#, Ruby, Blade, and embedded scripts in Vue, Astro, and Svelte. TypeScript and TSX files automatically fall back to the TypeScript compiler parser when `tree-sitter-wasms` hits syntax recovery on newer syntax. Deep context (`context_mode: "deep"`) targets `.ts`, `.tsx`, `.mts`, and `.cts` files.
-- **Entrypoint Adapters:** Selected patterns in Laravel, Symfony, MCP/CLI, NestJS, Express, Fastify, Hono, Elysia, Next.js App Router, FastAPI, Django, Flask, and Go.
+- **Entrypoint Adapters:** Selected patterns in Laravel (including `Route::match(['get', 'post'], ...)` emitting one route per verb), Symfony, MCP/CLI, NestJS (including `@Sse()` and `@Version(...)`), Express, Fastify, Hono, Elysia, Nitro (`nitro-semantic.ts`), Next.js App Router, FastAPI (including `@router.websocket(...)` as `WS`), Django, Flask, and Go.
+- **Language Adapter Registry:** Language capability descriptors are isolated under `src/languages/` backed by `src/core/parser/language-ports.ts`, with pure PHP extraction helpers split into `src/core/slice/laravel-php-helpers.ts`.
 - **Import Resolution:** Supported patterns across JS/TS, PHP, Python manifests/lockfiles, Go workspaces/replacements, Rust Cargo/modules, Ruby literal requires/gems, Java source projects, and C# namespaces/project references.
 
 > **Static Analysis Scope:** Septum evaluates source files and dependency policies statically—it does not execute the target application or establish complete runtime call graphs. Application behavior still requires application tests. See [tools overview](docs/site/tools/index.md) and [import resolution](docs/site/architecture/import-resolution.md) for full tool contracts and known limits.
