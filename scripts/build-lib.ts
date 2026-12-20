@@ -35,53 +35,26 @@ for (const entry of readdirSync(distDir)) {
 // 1. Rebuild embedded MCP App HTML so runtime UI reflects current version
 runOrThrow(["bun", "run", "scripts/build-mcp-app.ts"], "build:ui");
 
-// 2. Bundle library entrypoint (dist/index.js)
-const libBuild = await Bun.build({
-  entrypoints: [resolve(root, "src/index.ts")],
+// 2. Bundle library (dist/index.js), parse worker (dist/parse-worker.js), and CLI (dist/septum.js)
+// in one shared graph with splitting enabled so heavy deps (TypeScript, Zod, MCP SDK) are not duplicated 3x.
+const bundleBuild = await Bun.build({
+  entrypoints: [
+    resolve(root, "src/index.ts"),
+    resolve(root, "src/core/ingestion/parse-worker.ts"),
+    resolve(root, "bin/septum.ts"),
+  ],
   outdir: distDir,
   target: "bun",
   format: "esm",
+  splitting: true,
   naming: {
-    entry: "index.[ext]",
+    entry: "[name].[ext]",
     chunk: "chunk-[hash].[ext]",
     asset: "[name]-[hash].[ext]",
   },
 });
-if (!libBuild.success) {
-  for (const log of libBuild.logs) console.error(log);
-  process.exit(1);
-}
-
-// 3. Bundle CLI entrypoint (dist/septum.js) and parse worker (dist/parse-worker.js)
-const workerBuild = await Bun.build({
-  entrypoints: [resolve(root, "src/core/ingestion/parse-worker.ts")],
-  outdir: distDir,
-  target: "bun",
-  format: "esm",
-  naming: {
-    entry: "parse-worker.[ext]",
-    chunk: "chunk-[hash].[ext]",
-    asset: "[name]-[hash].[ext]",
-  },
-});
-if (!workerBuild.success) {
-  for (const log of workerBuild.logs) console.error(log);
-  process.exit(1);
-}
-
-const cliBuild = await Bun.build({
-  entrypoints: [resolve(root, "bin/septum.ts")],
-  outdir: distDir,
-  target: "bun",
-  format: "esm",
-  naming: {
-    entry: "septum.[ext]",
-    chunk: "chunk-[hash].[ext]",
-    asset: "[name]-[hash].[ext]",
-  },
-});
-if (!cliBuild.success) {
-  for (const log of cliBuild.logs) console.error(log);
+if (!bundleBuild.success) {
+  for (const log of bundleBuild.logs) console.error(log);
   process.exit(1);
 }
 

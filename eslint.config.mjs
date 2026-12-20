@@ -51,9 +51,45 @@ export default tseslint.config(
           argsIgnorePattern: "^_",
         },
       ],
-      // Layer 2: Import hygiene & cycle prevention
+      // Layer 2: Import hygiene, cycle prevention & strict layer boundaries
       ...(isFast ? {} : { "import-x/no-cycle": "error" }),
       "import-x/no-duplicates": "error",
+      "import-x/no-restricted-paths": [
+        "error",
+        {
+          zones: [
+            {
+              target: "./src/types",
+              from: [
+                "./src/utils",
+                "./src/core",
+                "./src/languages",
+                "./src/mcp",
+                "./src/cli",
+              ],
+              message:
+                "Layer violation: src/types must not depend on higher layers.",
+            },
+            {
+              target: "./src/utils",
+              from: ["./src/core", "./src/languages", "./src/mcp", "./src/cli"],
+              message:
+                "Layer violation: src/utils must not depend on core/languages/mcp/cli.",
+            },
+            {
+              target: "./src/core",
+              from: ["./src/mcp", "./src/cli"],
+              message: "Layer violation: src/core must not depend on mcp/cli.",
+            },
+            {
+              target: "./src/languages",
+              from: ["./src/mcp", "./src/cli"],
+              message:
+                "Layer violation: src/languages must not depend on mcp/cli.",
+            },
+          ],
+        },
+      ],
       // Layer 3: Async traps & complexity caps
       ...(isFast
         ? {}
@@ -122,15 +158,15 @@ export default tseslint.config(
       "max-lines-per-function": "off",
       "max-params": "off",
       "no-nested-ternary": "off",
-      "no-else-return": "off",
+      "no-else-return": "error",
       "no-console": "off",
-      "no-empty": "off",
-      "no-useless-escape": "off",
+      "no-empty": "error",
+      "no-useless-escape": "error",
       "no-useless-assignment": "off",
       "preserve-caught-error": "off",
-      "prefer-const": "off",
-      eqeqeq: "off",
-      "import-x/no-duplicates": "off",
+      "prefer-const": ["error", { ignoreReadBeforeAssign: true }],
+      eqeqeq: "error",
+      "import-x/no-duplicates": "error",
       "unused-imports/no-unused-vars": "off",
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
@@ -158,7 +194,7 @@ export default tseslint.config(
       "@typescript-eslint/unbound-method": "off",
       "@typescript-eslint/use-unknown-in-catch-callback-variable": "off",
       "@typescript-eslint/no-invalid-void-type": "off",
-      "@typescript-eslint/no-require-imports": "off",
+      "@typescript-eslint/no-require-imports": "error",
       "@typescript-eslint/no-extraneous-class": "off",
       "@typescript-eslint/prefer-promise-reject-errors": "off",
     },

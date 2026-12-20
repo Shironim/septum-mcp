@@ -1,6 +1,6 @@
 {
   "name": "@dimassetoid/septum-mcp",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "Deterministic Bounded-Context, Structural File Catalog & Anti-Poisoning Partition for AI Agents",
   "publishConfig": {
     "access": "public"
@@ -31,6 +31,8 @@
     "test": "bun run build:ui && bun test",
     "test:unit": "bun test tests/unit tests/*.test.ts",
     "test:e2e": "bun test tests/e2e",
+    "test:ci": "bun run build:ui && bun test tests/unit tests/e2e tests/*.test.ts",
+    "test:local": "bun run test:integration",
     "build:ui": "bun run scripts/build-mcp-app.ts",
     "build:lib": "bun run scripts/build-lib.ts",
     "build": "bun run build:ui && bun build ./bin/septum.ts --compile --outfile dist/septum",
