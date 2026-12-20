@@ -2,7 +2,6 @@ import { statSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import type { FileRecord } from "../../types/index.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { SEMANTIC_FINGERPRINT } from "../parser/semantic-revision.ts";
@@ -29,6 +28,8 @@ import {
 } from "./publish.ts";
 import type {
   IngestionMetrics,
+  IngestionParserEngine,
+  IngestionRepository,
   IngestionRunOptions,
   IngestionWorkState,
   VerifiedFileEntry,

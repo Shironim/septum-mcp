@@ -8,8 +8,9 @@ import type {
   Visibility,
 } from "../../../types/index.ts";
 import {
-  findBraceBlockEnd,
+  blankCommentsAndStrings,
   calculateControlFlowNesting,
+  findBraceBlockEnd,
 } from "../boundary-tracker.ts";
 import type { CodeExtractor } from "./base.ts";
 import { warnIfUnexpectedParserError } from "./base.ts";
@@ -17,7 +18,6 @@ import { warnIfUnexpectedParserError } from "./base.ts";
 import { GO_STDLIB as GO_STDLIB_PREFIXES } from "../stdlib-sets.ts";
 
 import type Parser from "web-tree-sitter";
-import { blankCommentsAndStrings } from "../boundary-tracker.ts";
 import {
   calculateAstControlFlowNesting,
   getNodeHeader,

@@ -39,7 +39,7 @@ const PLAYBOOKS = [
       );
       const mapArgs = JSON.stringify({
         action: "catalog",
-        detail_level: "compact",
+        verbosity: "compact",
         ...(workspacePath ? { workspace_path: workspacePath } : {}),
       });
       const appsUri = workspacePath
@@ -84,7 +84,7 @@ const PLAYBOOKS = [
       };
       const mapArgs = JSON.stringify({
         action: "catalog",
-        detail_level: "compact",
+        verbosity: "compact",
         ...target,
       });
       const boundaryArgs = JSON.stringify({
@@ -164,7 +164,7 @@ const PLAYBOOKS = [
         : `1. Identify the target symbol or file from conversation context (ask the user if unclear), then call \`septum_symbol\` with \`{ action: "impact", query: "<target>"${wsPart} }\`.${workspaceHint}`;
       const mapArgs = JSON.stringify({
         action: "catalog",
-        detail_level: "compact",
+        verbosity: "compact",
         ...(workspacePath ? { workspace_path: workspacePath } : {}),
       });
       return userTextMessage("Blast-radius and domain-safe refactor plan.", [
@@ -201,7 +201,7 @@ const PLAYBOOKS = [
         : null;
       const mapArgs = JSON.stringify({
         action: "catalog",
-        detail_level: "compact",
+        verbosity: "compact",
         ...wsArgs,
       });
       const workspaceHint = workspacePath

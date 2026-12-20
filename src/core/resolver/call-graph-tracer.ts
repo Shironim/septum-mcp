@@ -178,7 +178,18 @@ export class CallGraphTracer {
           `${s.controller_file}\0${s.action_name.toLowerCase()}`,
         );
     }
-    // 2. Trace controllers if routes were not explicitly bound or found
+    // 2. Trace controllers if routes were not explicitly bound or found.
+    // Skip speculative filename-based HTTP route synthesis on generic/non-MVC repositories
+    // (e.g. HTTP framework libraries like Fastify that have internal *controller.js helpers).
+    const detectedFramework = (this.repo.getMeta?.("framework") || "")
+      .trim()
+      .toLowerCase();
+    const isNonMvcFramework =
+      detectedFramework === "generic" ||
+      detectedFramework.startsWith("generic-") ||
+      detectedFramework === "cli" ||
+      detectedFramework === "mcp-server" ||
+      detectedFramework === "library";
     for (const [normPath, file] of this.fileMapByNormPath.entries()) {
       // Python web frameworks manage routing declaratively via URLconf (Django) or decorators (FastAPI/Flask).
       // Do not synthesize speculative HTTP endpoints on Python view/handler files by convention.
@@ -193,9 +204,10 @@ export class CallGraphTracer {
       const isController =
         !isFrontendUiOrComposable &&
         (file.archetype === "controller" ||
-          /controller/i.test(normPath) ||
-          normPath.endsWith("Controller.ts") ||
-          normPath.endsWith("Controller.js"));
+          (!isNonMvcFramework &&
+            (/controller/i.test(normPath) ||
+              normPath.endsWith("Controller.ts") ||
+              normPath.endsWith("Controller.js"))));
 
       if (!isController || coveredFiles?.has(file.path)) continue;
 

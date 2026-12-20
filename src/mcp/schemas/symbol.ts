@@ -216,7 +216,7 @@ function normalizeSymbolToolArgs(raw: unknown): unknown {
 
   if (!obj.action) {
     if (
-      obj.budget_bytes !== undefined ||
+      obj.max_bytes !== undefined ||
       obj.continuation !== undefined ||
       obj.context_mode !== undefined ||
       obj.max_depth !== undefined
@@ -272,7 +272,7 @@ export const SymbolToolSchema = z.preprocess(
       expected_content_hash: z.string().min(1).optional(),
       semantic_depth: z.number().int().min(1).max(2).optional(),
       context_mode: z.enum(["deep", "source"]).optional(),
-      budget_bytes: z
+      max_bytes: z
         .number()
         .int()
         .min(2048)
@@ -299,7 +299,7 @@ export const SymbolToolSchema = z.preprocess(
       }
       if (
         args.action !== "context" &&
-        (args.budget_bytes !== undefined ||
+        (args.max_bytes !== undefined ||
           args.continuation !== undefined ||
           args.max_depth !== undefined ||
           args.target_mode !== undefined)
@@ -308,7 +308,7 @@ export const SymbolToolSchema = z.preprocess(
           code: z.ZodIssueCode.custom,
           path: ["action"],
           message:
-            "budget_bytes, max_depth, target_mode, and continuation are supported only for context.",
+            "max_bytes, max_depth, target_mode, and continuation are supported only for context.",
         });
       }
       if (args.context_mode !== undefined && args.action !== "context") {

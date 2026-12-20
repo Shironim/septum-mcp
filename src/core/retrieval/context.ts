@@ -7,6 +7,7 @@ import {
   type SourceItem,
 } from "./context-page.ts";
 import { retrieveUniversalContext } from "./universal-context.ts";
+import { getLanguageAdapter } from "../parser/language-ports.ts";
 import ts from "typescript";
 import {
   bindContextFile,
@@ -46,7 +47,7 @@ export interface ContextQuery {
   symbol_ref?: SymbolReference;
   file_path?: string;
   domain?: string;
-  budget_bytes?: number;
+  max_bytes?: number;
   max_depth?: number;
   target_mode?: "full" | "summary";
   continuation?: string;
@@ -645,7 +646,7 @@ export async function retrieveContext(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  const budget = query.budget_bytes ?? 16 * 1024;
+  const budget = query.max_bytes ?? 16 * 1024;
   if (
     !Number.isInteger(budget) ||
     budget < MIN_CONTEXT_BUDGET ||
@@ -653,8 +654,8 @@ export async function retrieveContext(
   ) {
     return response({
       status: "invalid_budget",
-      minimum_budget_bytes: MIN_CONTEXT_BUDGET,
-      maximum_budget_bytes: MAX_CONTEXT_BUDGET,
+      minimum_max_bytes: MIN_CONTEXT_BUDGET,
+      maximum_max_bytes: MAX_CONTEXT_BUDGET,
     });
   }
   const maxDepth = query.max_depth ?? DEFAULT_CONTEXT_DEPTH;
@@ -729,7 +730,7 @@ export async function retrieveContext(
     );
   }
   const target = candidates[0]!;
-  if (!/\.(?:ts|mts|cts|tsx)$/.test(target.file_path)) {
+  if (getLanguageAdapter(target.file_path)?.id !== "typescript") {
     return retrieveUniversalContext(repo, config, query, target, root, signal);
   }
   const queryId = digest({

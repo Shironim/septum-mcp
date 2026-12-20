@@ -83,7 +83,7 @@ export class ImportCandidateResolver {
         const file = this.findFile(matching[0].file_path);
         if (file) return [file];
       }
-      const shortName = importTarget.split(/[\/\\]/).pop();
+      const shortName = importTarget.split(/[/\\]/).pop();
       if (shortName && shortName !== importTarget) {
         const shortMatches = this.repo.findSymbolsByName(shortName);
         if (shortMatches.length === 1 && shortMatches[0]) {

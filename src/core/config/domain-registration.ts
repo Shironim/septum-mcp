@@ -17,6 +17,7 @@ import type { DomainConfig } from "../../types/index.ts";
 export interface DomainRegistrationInput {
   domain?: string;
   name?: string;
+  domain_root?: string;
   root?: string;
   role?: DomainConfig["role"];
   description?: string;
@@ -45,33 +46,34 @@ export async function registerDomainPolicy(
 ): Promise<DomainRegistrationResult> {
   signal?.throwIfAborted();
   const domainName = (args.domain || args.name || "").trim();
-  if (!domainName || !args.root) {
+  const domainRoot = args.domain_root ?? args.root;
+  if (!domainName || !domainRoot) {
     throw new Error(
-      "Missing required arguments: 'domain' (or 'name') and 'root' are required.",
+      "Missing required arguments: 'domain' (or 'name') and 'domain_root' are required.",
     );
   }
 
   // SV-02: Enforce workspace containment (reject traversal/absolute/symlink escape)
-  assertPathContained(args.root, workspaceRoot, "Domain root");
-  const absDomainRoot = resolve(workspaceRoot, args.root);
+  assertPathContained(domainRoot, workspaceRoot, "Domain root");
+  const absDomainRoot = resolve(workspaceRoot, domainRoot);
   try {
     const rootStat = statSync(absDomainRoot);
     if (!rootStat.isDirectory()) {
-      throw new Error(`Domain root '${args.root}' is not a directory.`);
+      throw new Error(`Domain root '${domainRoot}' is not a directory.`);
     }
   } catch (err: any) {
     if (err?.code !== "ENOENT") {
       if (err instanceof Error && err.message.endsWith("is not a directory."))
         throw err;
       throw new Error(
-        `Failed to access domain root '${args.root}' for domain '${domainName}': ${err?.message || err}`,
+        `Failed to access domain root '${domainRoot}' for domain '${domainName}': ${err?.message || err}`,
       );
     }
   }
   signal?.throwIfAborted();
 
   const domainConfig: DomainConfig = {
-    root: args.root,
+    root: domainRoot,
     role: args.role,
     description: args.description || `Domain: ${domainName}`,
     allowed_dependencies: args.allowed_dependencies,
@@ -80,7 +82,7 @@ export async function registerDomainPolicy(
     layer_policy: args.layer_policy,
   };
 
-  const proposed = domainRootIdentity(args.root, workspaceRoot);
+  const proposed = domainRootIdentity(domainRoot, workspaceRoot);
   const memoryClaims = Object.fromEntries(
     Object.entries(config.domains).filter(
       ([name, claim]) =>

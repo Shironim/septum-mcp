@@ -84,7 +84,7 @@ export class BladeExtractor implements CodeExtractor {
       }
 
       // Blade Components: <x-store.search-bar or <x-alert
-      const componentRegex = /<x-([a-zA-Z0-9_.\-]+)/g;
+      const componentRegex = /<x-([a-zA-Z0-9_.-]+)/g;
       let compMatch: RegExpExecArray | null;
       while ((compMatch = componentRegex.exec(trimmed)) !== null) {
         const compTag = compMatch[1];
@@ -134,7 +134,7 @@ export class BladeExtractor implements CodeExtractor {
       }
 
       // DOM ID attribute: id="laptop-slider" or id='laptop-slider'
-      const idMatch = /\bid=["']([a-zA-Z0-9_\-]+)["']/.exec(trimmed);
+      const idMatch = /\bid=["']([a-zA-Z0-9_-]+)["']/.exec(trimmed);
       if (idMatch) {
         const elementId = idMatch[1];
         symbols.push({

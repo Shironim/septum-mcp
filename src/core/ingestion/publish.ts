@@ -7,7 +7,6 @@ import type {
 } from "../../types/index.ts";
 import { DomainRootConflictError } from "../config/domain-ownership.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
 import { PARSER_FINGERPRINT } from "../parser/language-capabilities.ts";
 import { SEMANTIC_FINGERPRINT } from "../parser/semantic-revision.ts";
@@ -33,6 +32,8 @@ import {
 } from "./parse-pool.ts";
 import type {
   IngestionMetrics,
+  IngestionParserEngine,
+  IngestionRepository,
   IngestionRunOptions,
   VerifiedFileEntry,
 } from "./types.ts";
@@ -111,9 +112,14 @@ export function recordSyncFailure(
 export function ensureParserFingerprint(
   repo: IngestionRepository,
   rebuild = false,
-): void {
+  preserveOnMismatch = false,
+): boolean {
   const revision = PARSER_FINGERPRINT;
-  if (!rebuild && repo.getMeta("parser_revision") === revision) return;
+  const previousRevision = repo.getMeta("parser_revision");
+  if (!rebuild && previousRevision === revision) return false;
+  if (!rebuild && preserveOnMismatch && previousRevision) {
+    return true;
+  }
   repo.runInTransaction(() => {
     for (const file of repo.getAllFiles()) {
       repo.upsertFile(
@@ -130,6 +136,7 @@ export function ensureParserFingerprint(
     repo.setMeta("slices_dirty", "1");
     repo.setMeta("parser_revision", revision);
   });
+  return false;
 }
 
 function resolveSingleTargetFile(

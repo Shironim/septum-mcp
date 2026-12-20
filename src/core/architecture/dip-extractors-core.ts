@@ -92,27 +92,73 @@ export function extractTsBindings(
     return null;
   };
 
+  const getJsDocTypeNode = (
+    node: ts.Node,
+    paramName?: string,
+  ): ts.TypeNode | undefined => {
+    if (!paramName) {
+      return ts.getJSDocType(node);
+    }
+    const tags = ts.getJSDocTags(node);
+    for (const tag of tags) {
+      if (
+        ts.isJSDocParameterTag(tag) &&
+        tag.name.getText(sf) === paramName &&
+        tag.typeExpression?.type
+      ) {
+        return tag.typeExpression.type;
+      }
+    }
+    return undefined;
+  };
+
   const visit = (node: ts.Node) => {
     if (ts.isClassDeclaration(node)) {
       const owner = node.name?.text ?? "AnonymousClass";
       for (const member of node.members) {
         if (ts.isConstructorDeclaration(member)) {
           for (const param of member.parameters) {
-            const resolved = unwrapTypeName(param.type);
+            const memberName = param.name.getText(sf);
+            const resolved = unwrapTypeName(
+              param.type ?? getJsDocTypeNode(member, memberName),
+            );
             if (!resolved) continue;
             const line =
               sf.getLineAndCharacterOfPosition(param.getStart(sf)).line + 1;
             bindings.push({
               owner,
-              member: param.name.getText(sf),
+              member: memberName,
               targetType: resolved.name,
               rawType: resolved.raw,
               isPointer: false,
               line,
             });
           }
-        } else if (ts.isPropertyDeclaration(member) && member.type) {
-          const resolved = unwrapTypeName(member.type);
+        } else if (ts.isPropertyDeclaration(member)) {
+          let resolved = unwrapTypeName(
+            member.type ?? getJsDocTypeNode(member),
+          );
+          if (!resolved) {
+            const ranges = ts.getLeadingCommentRanges(
+              content,
+              member.getFullStart(),
+            );
+            for (const range of ranges ?? []) {
+              const comment = content.slice(range.pos, range.end);
+              if (!comment.startsWith("/**")) continue;
+              const match = /@type\s*\{\s*([^}\s]+)\s*\}/.exec(comment);
+              const raw = match?.[1]?.trim();
+              if (!raw) continue;
+              const unwrapped = unwrapSimpleTypeText(raw);
+              if (unwrapped) {
+                resolved = {
+                  name: unwrapped.targetType,
+                  raw: unwrapped.rawType,
+                };
+                break;
+              }
+            }
+          }
           if (!resolved) continue;
           const line =
             sf.getLineAndCharacterOfPosition(member.getStart(sf)).line + 1;

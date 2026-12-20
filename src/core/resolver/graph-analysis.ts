@@ -209,7 +209,21 @@ function isLikelyEntrypointFile(filePath: string): boolean {
 
 export function isTypeOnlyImport(statement?: string): boolean {
   if (!statement) return false;
-  return /^\s*(?:import|export)\s+type\b/.test(statement.trim());
+  const trimmed = statement.trim();
+  if (/^(?:import|export)\s+type\b/.test(trimmed)) return true;
+  // Match inline type-only specifiers: `import { type A, type B as C } from '...'`
+  // or `export { type A } from '...'` (must NOT have a default import or any non-type specifier).
+  const inlineMatch = trimmed.match(
+    /^(?:import|export)\s*\{([^}]*)\}\s*from\b/,
+  );
+  if (!inlineMatch) return false;
+  const inner = inlineMatch[1]!.trim();
+  if (!inner) return false;
+  const specifiers = inner
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return specifiers.length > 0 && specifiers.every((s) => /^type\s+\S/.test(s));
 }
 
 export function analyzeDependencyGraph(params: {

@@ -165,7 +165,7 @@ export function traversePolyglotMethodDependencies(
     const importedNames = ctx.extractImportedSymbolNames(dep.statement);
     const baseTarget =
       dep.target
-        .split(/[\/\\]/)
+        .split(/[/\\]/)
         .pop()
         ?.replace(/\.[^.]+$/, "") || "";
 

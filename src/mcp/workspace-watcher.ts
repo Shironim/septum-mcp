@@ -25,7 +25,11 @@ export interface WatcherRepository extends SliceCatalogRepository {
 export interface WatcherPipeline {
   run(
     config: ValidatedSeptumConfig,
-    options?: { verifyContent?: boolean; signal?: AbortSignal },
+    options?: {
+      verifyContent?: boolean;
+      preserveOnFingerprintMismatch?: boolean;
+      signal?: AbortSignal;
+    },
   ): Promise<unknown>;
   ingestFile(filePath: string, config: ValidatedSeptumConfig): Promise<boolean>;
   removeFile(filePath: string): unknown;
@@ -383,6 +387,7 @@ export class WorkspaceWatcher {
           this.pending.clear();
           await this.pipeline.run(config, {
             verifyContent: verify,
+            preserveOnFingerprintMismatch: !forceVerify,
             signal: this.abort.signal,
           });
           if (verify) this.lastVerify = Date.now();

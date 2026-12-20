@@ -60,6 +60,7 @@ export class FrontendExtractor implements CodeExtractor {
         startLine,
         symbols,
         dependencies,
+        isSetup,
       );
 
       if (isSetup) {
@@ -142,6 +143,7 @@ export class FrontendExtractor implements CodeExtractor {
     startLine: number,
     symbols: ExtractedSymbol[],
     dependencies: ExtractedDependency[],
+    forcePrivate = false,
   ): Promise<void> {
     const parsed = await this.tsExtractor.extract(
       "component-script.ts",
@@ -163,6 +165,7 @@ export class FrontendExtractor implements CodeExtractor {
       const shiftedEnd = Math.max(shiftedStart, sym.line_end + delta);
       symbols.push({
         ...sym,
+        ...(forcePrivate ? { visibility: "private" as const } : {}),
         line_start: shiftedStart,
         line_end: shiftedEnd,
         line_count: Math.max(1, shiftedEnd - shiftedStart + 1),

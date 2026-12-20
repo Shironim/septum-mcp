@@ -16,7 +16,7 @@ function normalizeDomainCatalogArgs(raw: unknown): unknown {
     "archetype",
     "archetypeFilter",
     "type",
-    "detail_level",
+    "verbosity",
     "detailLevel",
     "mode",
     "dependency_granularity",
@@ -38,8 +38,8 @@ function normalizeDomainCatalogArgs(raw: unknown): unknown {
     archetype: "archetype_filter",
     archetypeFilter: "archetype_filter",
     type: "archetype_filter",
-    detailLevel: "detail_level",
-    mode: "detail_level",
+    detailLevel: "verbosity",
+    mode: "verbosity",
     dependencyGranularity: "dependency_granularity",
     output_format: "format",
     outputFormat: "format",
@@ -68,11 +68,11 @@ function normalizeDomainCatalogArgs(raw: unknown): unknown {
   ) {
     obj.archetype_filter = obj.archetype;
   }
-  if (obj.full === true && obj.detail_level === undefined) {
-    obj.detail_level = "full";
+  if (obj.full === true && obj.verbosity === undefined) {
+    obj.verbosity = "full";
   }
   if (obj.format === "compact" || obj.format === "full") {
-    if (obj.detail_level === undefined) obj.detail_level = obj.format;
+    if (obj.verbosity === undefined) obj.verbosity = obj.format;
     delete obj.format;
   }
   return obj;
@@ -85,7 +85,7 @@ export const GetDomainCatalogSchema = z.preprocess(
     name: z.string().optional(),
     archetype_filter: z.string().optional(),
     archetype: z.string().optional(),
-    detail_level: z
+    verbosity: z
       .enum(["summary", "compact", "full"])
       .optional()
       .default("compact"),
@@ -108,6 +108,7 @@ export type GetDomainCatalogArgs = z.infer<typeof GetDomainCatalogSchema>;
 
 export function normalizeRegisterDomainArgs(raw: unknown): unknown {
   const coerced = extractSingleStringFallback(raw, "domain", [
+    "domain_root",
     "root",
     "root_path",
     "rootPath",
@@ -121,9 +122,11 @@ export function normalizeRegisterDomainArgs(raw: unknown): unknown {
     name: "domain",
     domain_name: "domain",
     domainName: "domain",
-    root_path: "root",
-    rootPath: "root",
-    path: "root",
+    domain_root: "domain_root",
+    root: "domain_root",
+    root_path: "domain_root",
+    rootPath: "domain_root",
+    path: "domain_root",
     allowedDependencies: "allowed_dependencies",
     allowed: "allowed_dependencies",
     forbiddenDependencies: "forbidden_dependencies",
@@ -145,7 +148,7 @@ export const RegisterDomainSchema = z.preprocess(
   z.object({
     domain: z.string().min(1, "Domain name/identifier is required"),
     name: z.string().optional(),
-    root: z.string().min(1, "Domain root path is required"),
+    domain_root: z.string().min(1, "Domain root path is required"),
     role: DomainRoleSchema.optional(),
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),
@@ -164,7 +167,7 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     "target_path",
     "path",
     "action",
-    "detail_level",
+    "verbosity",
     "detailLevel",
     "mode",
     "dependency_granularity",
@@ -185,6 +188,7 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     "label",
     "note",
     "description",
+    "domain_root",
     "root",
     "root_path",
     "rootPath",
@@ -195,6 +199,7 @@ function normalizeMapToolArgs(raw: unknown): unknown {
   const isClassifyIntent =
     rawObj.action === "classify" ||
     (rawObj.label !== undefined &&
+      rawObj.domain_root === undefined &&
       rawObj.root === undefined &&
       rawObj.domain === undefined &&
       rawObj.name === undefined);
@@ -205,8 +210,8 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     archetype: "archetype_filter",
     archetypeFilter: "archetype_filter",
     type: "archetype_filter",
-    detailLevel: "detail_level",
-    mode: "detail_level",
+    detailLevel: "verbosity",
+    mode: "verbosity",
     dependencyGranularity: "dependency_granularity",
     verifyContent: "verify_content",
     pruneEmpty: "prune_empty",
@@ -218,7 +223,7 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     edgeOffset: "edge_offset",
     edgeLimit: "edge_limit",
     folderPath: "folder_path",
-    ...(isClassifyIntent ? { path: "folder_path" } : { path: "root" }),
+    ...(isClassifyIntent ? { path: "folder_path" } : { path: "domain_root" }),
     output_format: "format",
     outputFormat: "format",
     fileFilter: "file_filter",
@@ -250,18 +255,18 @@ function normalizeMapToolArgs(raw: unknown): unknown {
     obj.archetype_filter = obj.archetype;
   }
 
-  if (obj.full === true && obj.detail_level === undefined) {
-    obj.detail_level = "full";
+  if (obj.full === true && obj.verbosity === undefined) {
+    obj.verbosity = "full";
   }
   if (obj.format === "compact" || obj.format === "full") {
-    if (obj.detail_level === undefined) obj.detail_level = obj.format;
+    if (obj.verbosity === undefined) obj.verbosity = obj.format;
     delete obj.format;
   }
 
   if (!obj.action) {
     if (obj.folder_path !== undefined || obj.label !== undefined) {
       obj.action = "classify";
-    } else if (obj.root !== undefined || obj.ingest_now !== undefined) {
+    } else if (obj.domain_root !== undefined || obj.ingest_now !== undefined) {
       obj.action = "register";
     } else {
       obj.action = "catalog";
@@ -287,7 +292,7 @@ export const MapToolSchema = z.preprocess(
       .default("catalog"),
     domain: z.string().optional(),
     name: z.string().optional(),
-    detail_level: z
+    verbosity: z
       .enum(["summary", "compact", "full"])
       .optional()
       .default("compact"),
@@ -312,7 +317,7 @@ export const MapToolSchema = z.preprocess(
     label: z.string().optional(),
     note: z.string().optional(),
     remove: z.boolean().optional(),
-    root: z.string().optional(),
+    domain_root: z.string().optional(),
     role: DomainRoleSchema.optional(),
     description: z.string().optional(),
     allowed_dependencies: z.array(z.string()).optional(),

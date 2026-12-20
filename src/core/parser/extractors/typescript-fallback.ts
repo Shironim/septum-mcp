@@ -79,7 +79,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
           name: classMatch[2],
           kind: classMatch[1] as "class" | "interface",
           signature: rawTrimmed.replace(/\{$/, "").trim(),
-          visibility: "public",
+          visibility: /^export\s+/.test(cleanTrimmed) ? "public" : "private",
           line_start: lineNum,
           line_end: endLine,
           line_count: Math.max(1, endLine - lineNum + 1),
@@ -97,7 +97,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
             name: typeMatch[1],
             kind: "type",
             signature: rawTrimmed.replace(/;$/, "").trim(),
-            visibility: "public",
+            visibility: /^export\s+/.test(cleanTrimmed) ? "public" : "private",
             line_start: lineNum,
             line_end: endLine,
             line_count: Math.max(1, endLine - lineNum + 1),
@@ -114,7 +114,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
             name: enumMatch[1],
             kind: "enum",
             signature: rawTrimmed.replace(/\{$/, "").trim(),
-            visibility: "public",
+            visibility: /^export\s+/.test(cleanTrimmed) ? "public" : "private",
             line_start: lineNum,
             line_end: endLine,
             line_count: Math.max(1, endLine - lineNum + 1),
@@ -139,7 +139,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
             name,
             kind: "function",
             signature: `${name}(${params})${retType}`,
-            visibility: "public",
+            visibility: /^export\s+/.test(cleanTrimmed) ? "public" : "private",
             line_start: lineNum,
             line_end: endLine,
             line_count: Math.max(1, endLine - lineNum + 1),
@@ -220,7 +220,7 @@ export function extractTypeScriptFallback(content: string): ParsedFileAST {
         });
       } else {
         const propMatch =
-          /^(?:(public|protected|private)\s+)?(?:static\s+)?(?:readonly\s+)?\b([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\?|\!)?\s*(?::\s*([^;={]+))?(?:\s*=[^;]+)?;\s*$/.exec(
+          /^(?:(public|protected|private)\s+)?(?:static\s+)?(?:readonly\s+)?\b([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\?|!)?\s*(?::\s*([^;={]+))?(?:\s*=[^;]+)?;\s*$/.exec(
             cleanTrimmed,
           );
         if (

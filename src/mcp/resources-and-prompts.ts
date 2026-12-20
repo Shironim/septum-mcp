@@ -401,7 +401,7 @@ export async function readSeptumResource(
               handleGetDomainCatalog(
                 ctx.repo,
                 ctx.config,
-                { detail_level: "compact", domain, format: "json" },
+                { verbosity: "compact", domain, format: "json" },
                 ctx.root,
               ),
             { signal: requestSignal },

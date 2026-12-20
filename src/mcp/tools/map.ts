@@ -88,12 +88,12 @@ async function handleAuditArchitecture(
     {
       includeRiskSignals: args.include_risk_signals,
       includeManifestDeps: args.include_manifest_deps,
-      detailLevel: args.detail_level,
+      detailLevel: args.verbosity,
     },
   );
   const format = args.format ?? "text";
   const outputPayload =
-    format === "json" && args.detail_level === "summary"
+    format === "json" && args.verbosity === "summary"
       ? {
           schema: report.schema,
           status: report.status,
@@ -235,8 +235,7 @@ function buildDomainCatalog(
     repo,
     {
       ...args,
-      detail_level:
-        args.detail_level === "summary" ? "compact" : args.detail_level,
+      verbosity: args.verbosity === "summary" ? "compact" : args.verbosity,
     },
     root,
     config,
@@ -266,7 +265,7 @@ function buildDomainCatalog(
     ...(args.include_capabilities
       ? {
           parser_capabilities: {
-            ...getParserCapabilities(args.detail_level === "full"),
+            ...getParserCapabilities(args.verbosity === "full"),
             semantic_adapters: SemanticSliceExtractorRegistry.getCapabilities(),
           },
         }
@@ -317,7 +316,7 @@ export function buildUnindexedCatalog(
     status: "NOT_INDEXED",
     total_domains: 0,
     runtime_version: runtimeVersion,
-    message: `Workspace '${root}' is not initialized. Call septum_map({ action: 'register', domain: '<name>', root: '<path>' }) or run 'septum init'.`,
+    message: `Workspace '${root}' is not initialized. Call septum_map({ action: 'register', domain: '<name>', domain_root: '<path>' }) or run 'septum init'.`,
     suggested_action: {
       tool: "septum_map",
       params: {
@@ -333,7 +332,7 @@ export function buildUnindexedCatalog(
         args: {
           action: "register",
           domain: "core",
-          root: "src",
+          domain_root: "src",
           ingest_now: true,
         },
       },

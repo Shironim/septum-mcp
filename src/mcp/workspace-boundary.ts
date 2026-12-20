@@ -29,9 +29,20 @@ export async function runWorkspaceBoundary(
       context,
       async (ctx) => {
         auditProgress?.();
+        const effectiveConfig =
+          args.enforcement &&
+          args.enforcement !== ctx.config.settings.enforcement
+            ? {
+                ...ctx.config,
+                settings: {
+                  ...ctx.config.settings,
+                  enforcement: args.enforcement,
+                },
+              }
+            : ctx.config;
         return evaluateBoundary(
           ctx.evaluator,
-          ctx.config,
+          effectiveConfig,
           args,
           ctx.repo,
           ctx.root,

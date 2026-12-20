@@ -95,6 +95,8 @@ export interface ArchitectureAuditReport {
   detected_pattern: string;
   score: number;
   score_breakdown: ScoreBreakdownItem[];
+  coverage: string;
+  unclassified_folders: number;
   summary: {
     total_domains: number;
     composition_roots: string[];
@@ -173,11 +175,15 @@ export async function auditWorkspaceArchitecture(
       )
     : allFiles;
 
+  const sharedEvidence = buildImportEvidence(repo.dependencies, projectRoot);
   const evaluator = new BoundaryEvaluator(
     repo,
     new ModuleResolver(projectRoot, repo),
   );
-  const auditResult = evaluator.auditCodebaseWithWarnings(config);
+  const auditResult = evaluator.auditCodebaseWithWarnings(
+    config,
+    sharedEvidence,
+  );
   const violations = domainFilter
     ? auditResult.violations.filter(
         (v) =>
@@ -200,7 +206,6 @@ export async function auditWorkspaceArchitecture(
   );
 
   const cache = new AuditFileCache();
-  const sharedEvidence = buildImportEvidence(repo.dependencies, projectRoot);
   let dipAnalysis: DipAuditSummary;
   let concernAudit: ConcernAuditSummary;
   let cohesionAudit: CohesionAuditSummary;
@@ -414,17 +419,28 @@ export async function auditWorkspaceArchitecture(
   );
   const score = Math.max(0, 100 - totalPenalty);
 
+  const registeredDomainCount = Object.keys(config.domains).length;
   let detectedPattern = "Layered Monolith (Concrete Coupling)";
   if (domainCycles.length > 0 || fileCycles.length > 2) {
     detectedPattern = "Tangled / Cyclic Architecture";
+  } else if (registeredDomainCount <= 1 && dipAnalysis.total_bindings === 0) {
+    detectedPattern =
+      "Single-Domain / Monolith (insufficient cross-domain signal)";
   } else if (
     crossDomainViolations.length === 0 &&
     layerViolations.length === 0 &&
     forbiddenLayerImports.length === 0 &&
-    (dipAnalysis.total_bindings === 0 ||
-      dipAnalysis.dip_compliance_ratio >= 0.85)
+    dipAnalysis.total_bindings > 0 &&
+    dipAnalysis.dip_compliance_ratio >= 0.85
   ) {
     detectedPattern = "Clean Layered / Hexagonal (DIP)";
+  } else if (
+    crossDomainViolations.length === 0 &&
+    layerViolations.length === 0 &&
+    forbiddenLayerImports.length === 0 &&
+    dipAnalysis.total_bindings === 0
+  ) {
+    detectedPattern = "Clean Bounded Monolith (no DI class bindings)";
   } else if (
     layerViolations.length > 0 ||
     forbiddenLayerImports.length > 0 ||
@@ -445,29 +461,36 @@ export async function auditWorkspaceArchitecture(
   const roadmap: RefactoringStep[] = [];
   let priority = 1;
 
+  const formatCycleTarget = (nodes: string[], max = 8): string => {
+    if (nodes.length <= max) return nodes.join(" <-> ");
+    return `${nodes.slice(0, max).join(" <-> ")} <-> ... (+${nodes.length - max} more, SCC of ${nodes.length} nodes)`;
+  };
+
   for (const cycle of domainCycles) {
     const cut = cycle.cheapest_cut;
+    const target = formatCycleTarget(cycle.nodes);
     roadmap.push({
       phase: 1,
       category: "cycle",
       priority: priority++,
-      target: cycle.nodes.join(" <-> "),
+      target,
       action: cut
         ? `Break domain cycle via cheapest cut '${cut.from} -> ${cut.to}' (${cut.ref_count} ref(s)) by extracting a consumer interface or shared contract.`
-        : `Break domain cycle (${cycle.nodes.join(" <-> ")}) by inverting one dependency edge.`,
+        : `Break domain cycle (${target}) by inverting one dependency edge.`,
     });
   }
 
   for (const cycle of fileCycles.slice(0, 5)) {
     const cut = cycle.cheapest_cut;
+    const target = formatCycleTarget(cycle.nodes);
     roadmap.push({
       phase: 1,
       category: "cycle",
       priority: priority++,
-      target: cycle.nodes.join(" <-> "),
+      target,
       action: cut
         ? `Break file cycle via cheapest cut '${cut.from} -> ${cut.to}' (${cut.ref_count} ref(s)).`
-        : `Break file cycle (${cycle.nodes.join(" <-> ")}).`,
+        : `Break file cycle (${target}).`,
     });
   }
 
@@ -653,6 +676,9 @@ export async function auditWorkspaceArchitecture(
     .map(([name]) => name)
     .sort();
 
+  const unclassifiedFolderCount =
+    nav?.health?.unclassified_folders?.length ?? 0;
+  const coverage = nav?.health?.coverage ?? "complete";
   return {
     schema: "septum.architecture_audit.v1",
     status: nav && nav.domains.length > 0 ? "success" : "NOT_INDEXED",
@@ -660,6 +686,8 @@ export async function auditWorkspaceArchitecture(
     detected_pattern: detectedPattern,
     score,
     score_breakdown: scoreBreakdown,
+    coverage,
+    unclassified_folders: unclassifiedFolderCount,
     summary: {
       total_domains: nav?.domains.length ?? 0,
       composition_roots: compositionRoots,

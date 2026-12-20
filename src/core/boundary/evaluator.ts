@@ -53,6 +53,12 @@ function isAllowedRootManifestFile(filePath: string): boolean {
   );
 }
 
+const FILE_IMPORT_ATTRIBUTE_RE = /\bwith\s*\{\s*type\s*:\s*["']file["']\s*\}/;
+
+function isAssetEmbedImport(statement?: string): boolean {
+  return Boolean(statement && FILE_IMPORT_ATTRIBUTE_RE.test(statement));
+}
+
 const cycleCanonicalByViolation = new WeakMap<BoundaryViolation, string>();
 
 export function getCanonicalCycleKey(
@@ -235,9 +241,44 @@ export class BoundaryEvaluator {
           const canonicalKey = (v: BoundaryViolation): string =>
             cycleCanonicalByViolation.get(v) ?? v.message;
           const baselineCanonicals = new Set(baselineCycles.map(canonicalKey));
+          const existingFileTargets = new Set(
+            allDeps
+              .filter((d) => d.source_file === filePath)
+              .flatMap((d) => [d.target, d.statement]),
+          );
+          const newProposedTargets = new Set<string>();
+          for (const dep of proposedDeps) {
+            if (existingFileTargets.has(dep.statement)) continue;
+            const resolved = this.resolver.resolveImport(
+              dep.target,
+              filePath,
+              dep.statement,
+            );
+            if (resolved.status === "resolved") {
+              for (const t of resolved.targets) {
+                for (const targetFile of t.files) {
+                  if (targetFile) {
+                    newProposedTargets.add(
+                      targetFile.replace(/\\/g, "/").replace(/^\.\//, ""),
+                    );
+                  }
+                }
+              }
+            }
+            newProposedTargets.add(dep.statement.replace(/\\/g, "/"));
+          }
 
           for (const cycle of detectedCycles) {
-            if (baselineCanonicals.has(canonicalKey(cycle))) {
+            const key = canonicalKey(cycle);
+            const addsNewEdgeToCycle =
+              newProposedTargets.size > 0 &&
+              [...newProposedTargets].some(
+                (target) =>
+                  target !== filePath &&
+                  (cycle.message.includes(`${filePath} -> ${target}`) ||
+                    key.includes(target)),
+              );
+            if (baselineCanonicals.has(key) && !addsNewEdgeToCycle) {
               cycle.pre_existing = true;
             }
             violations.push(cycle);
@@ -293,6 +334,14 @@ export class BoundaryEvaluator {
           ]),
       );
 
+    const archetypeCache = new Map<string, string | undefined>();
+    const getIndexedArchetype = (filePath: string): string | undefined => {
+      if (archetypeCache.has(filePath)) return archetypeCache.get(filePath);
+      const value = this.repo?.files?.getFileByPath?.(filePath)?.archetype;
+      archetypeCache.set(filePath, value);
+      return value;
+    };
+
     for (const dep of allDependencies) {
       const resolution = resolutions?.get(indexedDependencyKey(dep));
       if (
@@ -309,9 +358,7 @@ export class BoundaryEvaluator {
             target: dep.target,
             rules: layerRules,
             domainArchetypes: config.domains[dep.source_domain]?.archetypes,
-            indexedSourceArchetype: this.repo?.files?.getFileByPath?.(
-              dep.source_file,
-            )?.archetype,
+            indexedSourceArchetype: getIndexedArchetype(dep.source_file),
           });
           if (forbiddenLayerImport) violations.push(forbiddenLayerImport);
         }
@@ -756,6 +803,7 @@ export class BoundaryEvaluator {
           resolution.status === "resolved" &&
           resolution.coverage !== "conditional" &&
           fileTargets.length > 0 &&
+          !isAssetEmbedImport(statement) &&
           !fileTargets.every(isAllowedRootManifestFile)
         ) {
           return {

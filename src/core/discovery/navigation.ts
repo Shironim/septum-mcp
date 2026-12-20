@@ -341,11 +341,7 @@ export function buildNavigation(
   );
 
   const compactDomainOnly = Boolean(
-    domain &&
-    !filter &&
-    !archetype &&
-    args.detail_level !== "full" &&
-    !fileLevel,
+    domain && !filter && !archetype && args.verbosity !== "full" && !fileLevel,
   );
   const useSubmoduleZoom = Boolean(
     compactDomainOnly &&
@@ -407,7 +403,7 @@ export function buildNavigation(
   const offset = args.file_offset ?? 0;
   const limit =
     args.file_limit ??
-    (useSubmoduleZoom ? 15 : args.detail_level === "full" ? 100 : 40);
+    (useSubmoduleZoom ? 15 : args.verbosity === "full" ? 100 : 40);
   const selected = workspace ? [] : matching.slice(offset, offset + limit);
   const selectedPaths = new Set(selected.map((file) => file.path));
 
@@ -505,7 +501,7 @@ export function buildNavigation(
     const edgeLimit = args.edge_limit ?? (fileLevel ? 50 : 100);
     return filteredEdges.slice(edgeOffset, edgeOffset + edgeLimit);
   })();
-  const entrypointLimit = args.detail_level === "full" ? 100 : 25;
+  const entrypointLimit = args.verbosity === "full" ? 100 : 25;
   const entrypoints = entries
     .filter(
       (entry) =>

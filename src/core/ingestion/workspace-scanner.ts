@@ -8,7 +8,6 @@ import {
   resolve,
 } from "node:path";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { IngestionRepository } from "./types.ts";
 import { SyncConflictError } from "../errors.ts";
 import {
   isPathContained,
@@ -26,7 +25,7 @@ import {
   type SourceInventory,
 } from "../resources/source-inventory.ts";
 import { computeContentHash } from "./hasher.ts";
-import type { IngestionProgressEvent } from "./types.ts";
+import type { IngestionProgressEvent, IngestionRepository } from "./types.ts";
 
 export function countLines(content: string): number {
   let count = 1;

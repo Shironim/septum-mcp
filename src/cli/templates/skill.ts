@@ -14,7 +14,7 @@ Analysis tools default to \`format: "text"\`; pass \`format: "json"\` when struc
 
 | Need | Tool & action | Key signals |
 | --- | --- | --- |
-| Navigate workspace/domains/files | \`septum_map\` (\`catalog\`, \`detail_level: "compact"\`) | \`submodules\` (>25 files), \`dependencies\`, \`entrypoints\`, \`health\`, \`next\` |
+| Navigate workspace/domains/files | \`septum_map\` (\`catalog\`, \`verbosity: "compact"\`) | \`submodules\` (>25 files), \`dependencies\`, \`entrypoints\`, \`health\`, \`next\` |
 | Audit architecture & roadmap | \`septum_map\` (\`audit_architecture\`, \`include_risk_signals?\`) | Pattern score, \`layer_policy\`, DIP compliance, cohesion/stability, refactoring phases |
 | Register domain, sync, or label folder | \`septum_map\` (\`register\` / \`sync\` / \`classify\`) | Recorded policy, \`policy_owner\`, folder label, sync result |
 | Locate a declaration | \`septum_symbol\` (\`locate\`) | Coordinates, \`symbol_ref\`, ranked suggestions, freshness |
@@ -29,7 +29,7 @@ Analysis tools default to \`format: "text"\`; pass \`format: "json"\` when struc
 
 Deep context supports indexed \`.ts\`, \`.tsx\`, \`.mts\`, and \`.cts\` declarations up to \`max_depth\` (default \`2\`, max \`4\`), ranked hop-first. It does not guarantee a complete dependency closure.
 
-- Use \`budget_bytes\` and \`max_depth\` only for deep context—never combine them with \`include_source\`, \`source_start_line\`, or \`source_line_limit\` (those select bounded source mode). \`inspect\` aliases \`context\`.
+- Use \`max_bytes\` and \`max_depth\` only for deep context—never combine them with \`include_source\`, \`source_start_line\`, or \`source_line_limit\` (those select bounded source mode). \`inspect\` aliases \`context\`.
 - Source mode includes target source by default; pass \`include_source: false\` for signatures/dependencies and follow \`next_start_line\` when truncated. One-hop delegation expansion is heuristic—inspect the target before treating it as a callee.
 - For deep-context pagination, pass \`continuation\` with unchanged target, workspace, \`max_depth\`, and budget; restart on invalid/stale continuation. Capacity omissions differ from pagination.
 

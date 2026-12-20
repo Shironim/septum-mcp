@@ -541,7 +541,7 @@ async function inspectDomain(domainName: string) {
       arguments: {
         action: "catalog",
         domain: domainName,
-        detail_level: "compact",
+        verbosity: "compact",
         format: "json",
         ...(activeWorkspace ? { workspace_path: activeWorkspace } : {}),
       },

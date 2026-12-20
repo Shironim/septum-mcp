@@ -124,7 +124,7 @@ export function selectSliceTarget(
 
   // 3b. Omni-Trigger Match: "JOB ProcessOrderJob", "CLI command:check", "MCP tool:septum_symbol", "EVENT OrderPlacedListener"
   const omniTriggerMatch = trimmed.match(
-    /^(JOB|CLI|EVENT|MCP|RPC|QUEUE|CRON|WS)\s+([A-Za-z0-9_:\-\./]+)$/i,
+    /^(JOB|CLI|EVENT|MCP|RPC|QUEUE|CRON|WS)\s+([A-Za-z0-9_:\-./]+)$/i,
   );
   if (
     omniTriggerMatch &&

@@ -12,7 +12,6 @@ import {
 } from "../config/domain-ownership.ts";
 import { ConfigLoader } from "../config/loader.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
-import type { IngestionParserEngine, IngestionRepository } from "./types.ts";
 import { TopologyDetector } from "../discovery/topology-detector.ts";
 import { SyncConflictError } from "../errors.ts";
 import { detectArchetype } from "../parser/extractors/base.ts";
@@ -45,6 +44,8 @@ import {
 } from "./publish.ts";
 import type {
   IngestionMetrics,
+  IngestionParserEngine,
+  IngestionRepository,
   IngestionRunOptions,
   IngestionWorkState,
   VerifiedFileEntry,
@@ -203,7 +204,23 @@ export class IngestionPipeline {
         this.repo.setMeta("slices_dirty", "1");
       }
     }
-    ensureParserFingerprint(this.repo, options.rebuild);
+    const fingerprintMismatchPreserved = ensureParserFingerprint(
+      this.repo,
+      options.rebuild,
+      options.preserveOnFingerprintMismatch,
+    );
+    if (fingerprintMismatchPreserved) {
+      SeptumTelemetry.recordSystemEvent({
+        level: "WARN",
+        component: "ingestion",
+        event: "parser_fingerprint_mismatch_preserved",
+        fields: {
+          previous_revision: this.repo.getMeta("parser_revision") ?? "",
+          current_revision: "preserved",
+        },
+        workspaceRoot: projectRoot,
+      });
+    }
     const configDigest = computeContentHash(JSON.stringify(config));
     const deltaMetrics = await tryRunDeltaSync(
       {

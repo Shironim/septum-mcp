@@ -1,12 +1,13 @@
 import { buildSymbolDetails } from "./symbol-details.ts";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { computeContentHash } from "../ingestion/hasher.ts";
 import {
   assertPathContained,
   isPathContained,
+  isSensitiveSourcePath,
 } from "../resolver/path-resolver.ts";
 import { SymbolLocator } from "../resolver/symbol-locator.ts";
 import { indexLineOffsets, sliceSourceLines } from "./source-slice-io.ts";
@@ -32,7 +33,7 @@ export function selectSymbolContextMode(
     source_start_line?: number;
     source_line_limit?: number;
     continuation?: string;
-    budget_bytes?: number;
+    max_bytes?: number;
     max_depth?: number;
   },
 ): SymbolContextModeSelection {
@@ -65,8 +66,7 @@ export function selectSymbolContextMode(
   }
   if (
     args.continuation !== undefined ||
-    ((args.budget_bytes !== undefined || args.max_depth !== undefined) &&
-      bounded)
+    ((args.max_bytes !== undefined || args.max_depth !== undefined) && bounded)
   ) {
     return { mode: "invalid_options", symbol };
   }
@@ -119,6 +119,29 @@ export function readSourceSlice(
       workspace_revision: repo.getWorkspaceRevision(),
       message: `Path '${filePath}' resolves outside workspace root.`,
     };
+  }
+  if (isSensitiveSourcePath(filePath)) {
+    return {
+      status: "out_of_scope",
+      file_path: filePath,
+      workspace_revision: repo.getWorkspaceRevision(),
+      message: `Path '${filePath}' is blocked because it targets sensitive VCS/environment configuration.`,
+    };
+  }
+  try {
+    const resolvedFull = realpathSync(fullPath);
+    const resolvedRoot = realpathSync(root);
+    const resolvedRel = relative(resolvedRoot, resolvedFull);
+    if (resolvedRel && isSensitiveSourcePath(resolvedRel)) {
+      return {
+        status: "out_of_scope",
+        file_path: filePath,
+        workspace_revision: repo.getWorkspaceRevision(),
+        message: `Path '${filePath}' resolves to sensitive VCS/environment configuration.`,
+      };
+    }
+  } catch {
+    // File may not exist yet; subsequent read handles ENOENT.
   }
 
   const fileRecord = repo.getFileByPath(filePath);
@@ -254,6 +277,27 @@ export function inspectSourceContext(
     throw new Error(
       "Missing required argument: 'symbol' (e.g. 'OrderController::cancelOrder', 'OrderService', or 'cancelOrder')",
     );
+  }
+
+  if (args.file_path) {
+    const root = resolve(workspaceRoot || args.workspace_path || process.cwd());
+    const candidatePath = resolve(root, args.file_path);
+    if (!isPathContained(candidatePath, root)) {
+      return {
+        symbol,
+        status: "out_of_scope",
+        found: false,
+        message: `Path '${args.file_path}' is outside the workspace boundary.`,
+        ...(args.include_source
+          ? {
+              source_slice: {
+                status: "out_of_scope",
+                file_path: args.file_path,
+              },
+            }
+          : {}),
+      };
+    }
   }
 
   if (args.symbol_ref) {
@@ -403,12 +447,12 @@ export function inspectSourceContext(
                 lineEnds[endLine - 1],
               );
               if (
-                args.budget_bytes !== undefined &&
-                Buffer.byteLength(sliceText, "utf8") > args.budget_bytes
+                args.max_bytes !== undefined &&
+                Buffer.byteLength(sliceText, "utf8") > args.max_bytes
               ) {
                 while (
                   endLine > startLine &&
-                  Buffer.byteLength(sliceText, "utf8") > args.budget_bytes
+                  Buffer.byteLength(sliceText, "utf8") > args.max_bytes
                 ) {
                   endLine--;
                   sliceText = source.slice(
@@ -416,9 +460,9 @@ export function inspectSourceContext(
                     lineEnds[endLine - 1],
                   );
                 }
-                if (Buffer.byteLength(sliceText, "utf8") > args.budget_bytes) {
+                if (Buffer.byteLength(sliceText, "utf8") > args.max_bytes) {
                   sliceText = Buffer.from(sliceText, "utf8")
-                    .subarray(0, args.budget_bytes)
+                    .subarray(0, args.max_bytes)
                     .toString("utf8");
                 }
                 truncated = true;
@@ -577,7 +621,7 @@ function resolveDelegatorImplementation(
     const propName = phpPropMatch[1] ?? "";
     targetMethodName = phpPropMatch[2];
     const ctorPropRegex = new RegExp(
-      `(?:protected|private|public)\\s+(?:readonly\\s+)?(?:\\\\?[A-Za-z0-9_\\\\]+\\\\)?([A-Z][A-Za-z0-9_]*)\\s+\\\$${propName}\\b`,
+      `(?:protected|private|public)\\s+(?:readonly\\s+)?(?:\\\\?[A-Za-z0-9_\\\\]+\\\\)?([A-Z][A-Za-z0-9_]*)\\s+\\$${propName}\\b`,
       "i",
     );
     const ctorMatch = ctorPropRegex.exec(sourceCode);

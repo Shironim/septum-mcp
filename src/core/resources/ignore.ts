@@ -85,8 +85,8 @@ export const DEFAULT_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   ".copilot",
   ".chat",
 
-  // Framework storage & uploads
-  "storage",
+  // Framework storage & uploads (subpaths checked in shouldIgnoreSourcePath
+  // so domain packages named 'storage/' in Go/Rust/Python/TS remain indexable).
   "public/storage",
 
   // Cache & Temp
@@ -95,6 +95,14 @@ export const DEFAULT_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   "temp",
   ".sass-cache",
 ]);
+
+export const DEFAULT_IGNORED_SUBPATHS: readonly string[] = [
+  "public/storage",
+  "storage/app",
+  "storage/debugbar",
+  "storage/framework",
+  "storage/logs",
+];
 
 export function isIgnoredDirectory(dirName: string): boolean {
   if (!dirName || dirName === "." || dirName === "..") return false;
@@ -110,6 +118,18 @@ export function shouldIgnoreSourcePath(
 
   // Fast check: if any segment is a standard ignored directory or hidden directory/file
   if (segments.some((segment) => isIgnoredDirectory(segment))) {
+    return true;
+  }
+
+  if (
+    DEFAULT_IGNORED_SUBPATHS.some(
+      (sub) =>
+        normPath === sub ||
+        normPath.startsWith(sub + "/") ||
+        normPath.includes("/" + sub + "/") ||
+        normPath.endsWith("/" + sub),
+    )
+  ) {
     return true;
   }
 

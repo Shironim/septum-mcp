@@ -162,8 +162,8 @@ export const SEPTUM_SERVER_INSTRUCTIONS = `# Septum MCP — Static Architecture,
 Static AST, import-graph, domain-boundary, and entrypoint analysis across TypeScript/JS, Go, PHP, Python, Rust, Ruby, Java, and C# (5 tools: septum_map, septum_symbol, septum_slice, septum_boundary, septum_app). Read-only on source files.
 
 ## Recommended Workflow (Map -> Symbol -> Slice -> Boundary)
-1. **Map (\`septum_map\`)**: Start with \`action: "catalog"\` (\`detail_level: "compact"\`, \`dependency_granularity: "summary"|"file"\`, \`include_analysis: true\` for SCC cycles/hubs) to inspect domain topology, edges, entrypoints, and health. Use \`action: "audit_architecture"\` (optional \`include_risk_signals: true\`) for cross-module boundaries, intra-domain \`layer_policy\`, Go/TS DIP compliance, cohesion/stability/blast-radius, and a phased refactoring roadmap. Use \`register\`, \`sync\`, or \`classify\` for domain/index lifecycle.
-2. **Symbol (\`septum_symbol\`)**: Use \`action: "locate"\` to find coordinates/\`symbol_ref\`, \`action: "context"\` (\`context_mode: "deep"\` for TS references within \`budget_bytes\`, \`target_mode: "summary"\` to fit hop=1 callees on page 1, \`continuation\` to paginate; or \`context_mode: "source"\` for bounded source), \`action: "read_slice"\` for hash-verified slices (\`STALE_SOURCE\` guard), and \`action: "impact"\` before changing public contracts.
+1. **Map (\`septum_map\`)**: Start with \`action: "catalog"\` (\`verbosity: "compact"\`, \`dependency_granularity: "summary"|"file"\`, \`include_analysis: true\` for SCC cycles/hubs) to inspect domain topology, edges, entrypoints, and health. Use \`action: "audit_architecture"\` (optional \`include_risk_signals: true\`) for cross-module boundaries, intra-domain \`layer_policy\`, Go/TS DIP compliance, cohesion/stability/blast-radius, and a phased refactoring roadmap. Use \`register\`, \`sync\`, or \`classify\` for domain/index lifecycle.
+2. **Symbol (\`septum_symbol\`)**: Use \`action: "locate"\` to find coordinates/\`symbol_ref\`, \`action: "context"\` (\`context_mode: "deep"\` for TS references within \`max_bytes\`, \`target_mode: "summary"\` to fit hop=1 callees on page 1, \`continuation\` to paginate; or \`context_mode: "source"\` for bounded source), \`action: "read_slice"\` for hash-verified slices (\`STALE_SOURCE\` guard), and \`action: "impact"\` before changing public contracts.
 3. **Slice & UI (\`septum_slice\`, \`septum_app\`)**: Call \`septum_slice(query: "<route|handler>")\` for cataloged execution chains (updates the Slice UI view); call \`septum_app\` to open \`ui://septum/app.html\`.
 4. **Boundary (\`septum_boundary\`)**: Call \`scope: "file"\` with \`proposed_imports\` before writing imports, or \`scope: "staged" | "working_tree" | "domain" | "all"\` (\`snapshot: "save"|"diff"|"clear"\`, optional \`enforcement: "strict"|"warn"\`).
 
@@ -561,7 +561,7 @@ export function createMcpServer(
                 content: [
                   {
                     type: "text",
-                    text: `[Septum MCP Error] Workspace '${root}' is not initialized. Run 'septum init' in the workspace terminal or call septum_map({ action: 'register', domain: '<name>', root: '<path>' }) to register a domain.`,
+                    text: `[Septum MCP Error] Workspace '${root}' is not initialized. Run 'septum init' in the workspace terminal or call septum_map({ action: 'register', domain: '<name>', domain_root: '<path>' }) to register a domain.`,
                   },
                 ],
               });

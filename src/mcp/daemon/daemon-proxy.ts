@@ -670,10 +670,14 @@ export function stopSeptumDaemon(
     if (typeof meta.pid !== "number" || !isPidAlive(meta.pid)) {
       try {
         unlinkSync(paths.pidPath);
-      } catch {}
+      } catch {
+        // Stale pid file already removed.
+      }
       try {
         if (existsSync(paths.sockPath)) unlinkSync(paths.sockPath);
-      } catch {}
+      } catch {
+        // Stale socket already removed.
+      }
       return { stopped: false };
     }
     process.kill(meta.pid, "SIGTERM");

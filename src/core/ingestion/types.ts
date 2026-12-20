@@ -48,6 +48,7 @@ export interface IngestionRunOptions {
   verifyContent?: boolean;
   rebuild?: boolean;
   pruneEmpty?: boolean;
+  preserveOnFingerprintMismatch?: boolean;
   signal?: AbortSignal;
   onProgress?: (info: IngestionProgressEvent) => void;
 }

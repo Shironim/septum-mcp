@@ -1,3 +1,4 @@
+import "./languages/registry.ts";
 import type { IngestionMetrics } from "./core/ingestion/pipeline.ts";
 import type { SymbolReference } from "./types/index.ts";
 import {

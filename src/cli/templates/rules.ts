@@ -6,7 +6,7 @@ Use Septum to inspect indexed declarations, imports, domains and supported entry
 
 | Task | Tool | Result |
 | --- | --- | --- |
-| Find domains and files | \`septum_map({action: "catalog", detail_level: "compact"})\` | Domain/file navigation, directed import relationships, static entrypoints and index health (also supports \`audit_architecture\`, \`register\`, \`sync\`, \`classify\`) |
+| Find domains and files | \`septum_map({action: "catalog", verbosity: "compact"})\` | Domain/file navigation, directed import relationships, static entrypoints and index health (also supports \`audit_architecture\`, \`register\`, \`sync\`, \`classify\`) |
 | Audit architecture patterns | \`septum_map({action: "audit_architecture"})\` | Cross-module boundaries, intra-domain \`layer_policy\`, Go/TS DIP compliance, cohesion/stability, and phased refactoring roadmap |
 | Inspect a declaration | \`septum_symbol({action: "locate", query: "<name>"})\` | Indexed coordinates, declaration reference, candidates or suggestions |
 | Read implementation or bounded slice | \`septum_symbol({action: "context" \\| "read_slice", query: "<name>", file_path: "<path>"})\` | Deep TypeScript context (\`target_mode: "full" \\| "summary"\`), bounded source inspection, or hash-verified \`read_slice\` (\`STALE_SOURCE\` guard) |
@@ -21,7 +21,7 @@ Use Septum to inspect indexed declarations, imports, domains and supported entry
 - Start with map when the relevant domain/file is unknown. Follow \`dependencies\`, \`entrypoints\`, \`health\` and \`next\`. Full detail expands navigation selection; use symbol for declaration bodies.
 - Narrow ambiguous declarations with \`file_path\` or a returned \`symbol_ref\`. A found indexed declaration can still have stale or unavailable source.
 - Choose \`context_mode: "deep"\` for supported TypeScript reference context. Choose \`context_mode: "source"\` for bounded source inspection. On the source path, \`include_source: false\` requests signature/dependency details.
-- Deep-context \`budget_bytes\` controls response serialization. Source-mode line limits are a different contract. A setting is not a guarantee of task completeness.
+- Deep-context \`max_bytes\` controls response serialization. Source-mode line limits are a different contract. A setting is not a guarantee of task completeness.
 - Continue deep context with the returned \`continuation\` and unchanged selection/options. Inspect omission accounting and diagnostics.
 - Before changing a public contract, inspect impact and the relevant consumers. Read \`inbound_callers_complete\` and the limits of \`inbound_callers\`; static caller evidence requires application checks.
 - Proposal approval does not audit existing imports. Use all/domain/staged scopes for their corresponding audits.

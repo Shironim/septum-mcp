@@ -248,7 +248,7 @@ export class TopologyDetector {
 
       for (const c of candidates) {
         const lower = c.sub.toLowerCase();
-        let domainName =
+        const domainName =
           (nameCounts.get(lower) || 0) > 1 ? `${c.parent}-${lower}` : lower;
 
         let uniqueName = domainName;

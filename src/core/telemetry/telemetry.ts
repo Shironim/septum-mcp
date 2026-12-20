@@ -324,16 +324,14 @@ export class SeptumTelemetry {
               "include_dependencies",
               "limit",
               "max_depth",
-              "budget_bytes",
+              "max_bytes",
               "source_line_limit",
               "semantic_depth",
               "ingest_now",
               "staged",
             ].includes(key) &&
               (typeof value === "number" || typeof value === "boolean")) ||
-            (["action", "scope", "detail_level", "context_mode"].includes(
-              key,
-            ) &&
+            (["action", "scope", "verbosity", "context_mode"].includes(key) &&
               typeof value === "string" &&
               SAFE_ACTIONS.has(value)),
         ),

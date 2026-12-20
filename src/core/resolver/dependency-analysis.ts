@@ -114,7 +114,10 @@ export function buildScopedImportRelationships(
       dependencies = allDeps.filter((dep) => {
         if (sourceOrTargetPaths.has(dep.source_file)) return true;
         if (dep.is_external) return false;
-        if (dep.resolved_target_file != null) {
+        if (
+          dep.resolved_target_file !== null &&
+          dep.resolved_target_file !== undefined
+        ) {
           return sourceOrTargetPaths.has(dep.resolved_target_file);
         }
         if (tokenList.length === 0) return false;
@@ -491,7 +494,7 @@ export function buildSymbolImpact(
       const escaped = escapeRegExp(parts.slice(i).join("/"));
       suffixRes.push(
         new RegExp(
-          `(?:^|[\\\\/\"\x27.@:])(?:${escaped})(?:$|[\\\\/\"\x27;:.()\\s]|\\.[^\\\\/]+)`,
+          `(?:^|[\\\\/"\x27.@:])(?:${escaped})(?:$|[\\\\/"\x27;:.()\\s]|\\.[^\\\\/]+)`,
           "i",
         ),
       );

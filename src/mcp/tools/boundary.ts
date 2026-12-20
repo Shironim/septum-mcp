@@ -109,6 +109,10 @@ export function renderBoundaryAudit(
 
   const errPayload = {
     status: "unknown",
+    scope:
+      typeof (payload as Record<string, unknown>).scope === "string"
+        ? ((payload as Record<string, unknown>).scope as string)
+        : "file",
     code: "BUDGET_RESPONSE_TOO_LARGE",
     required_bytes: requiredBytes,
     max_bytes: maxBytes,

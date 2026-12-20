@@ -384,31 +384,30 @@ fi
           message: `Septum pre-commit hook is already installed in mixed hook at '${displayPath}'.`,
           isActive: execOk,
         };
-      } else {
-        let updated = existingContent;
-        if (septumBlockRegex.test(existingContent)) {
-          updated = existingContent.replace(
-            septumBlockRegex,
-            hookScript.replace(/^#![^\n]+\n/, "").trim(),
-          );
-        } else {
-          updated = existingContent.replace(
-            /^.*septum\s+check\s+--staged.*$/m,
-            hookScript.replace(/^#![^\n]+\n/, "").trim(),
-          );
-        }
-        fs.writeFileSync(preCommitHook, updated, "utf-8");
-        const execOk = ensureExecutable(preCommitHook);
-        console.log(
-          `  ✓ Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}' (--force).`,
-        );
-        return {
-          status: "updated",
-          path: preCommitHook,
-          message: `Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}'.`,
-          isActive: execOk,
-        };
       }
+      let updated = existingContent;
+      if (septumBlockRegex.test(existingContent)) {
+        updated = existingContent.replace(
+          septumBlockRegex,
+          hookScript.replace(/^#![^\n]+\n/, "").trim(),
+        );
+      } else {
+        updated = existingContent.replace(
+          /^.*septum\s+check\s+--staged.*$/m,
+          hookScript.replace(/^#![^\n]+\n/, "").trim(),
+        );
+      }
+      fs.writeFileSync(preCommitHook, updated, "utf-8");
+      const execOk = ensureExecutable(preCommitHook);
+      console.log(
+        `  ✓ Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}' (--force).`,
+      );
+      return {
+        status: "updated",
+        path: preCommitHook,
+        message: `Force-regenerated Septum block in mixed pre-commit hook at '${displayPath}'.`,
+        isActive: execOk,
+      };
     }
 
     if (existingContent.trim() === hookScript.trim() && !force) {

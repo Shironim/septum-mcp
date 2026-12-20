@@ -543,6 +543,8 @@ export class WorkspaceManager {
           try {
             await pipeline.run(config, {
               verifyContent: true,
+              preserveOnFingerprintMismatch:
+                repo.getMeta("sync_state") === "complete",
               signal: abort.signal,
             });
           } catch (error) {

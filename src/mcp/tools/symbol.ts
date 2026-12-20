@@ -127,7 +127,7 @@ export async function handleSymbolTool(
         const err = {
           status: "invalid_context_options",
           message:
-            "budget_bytes and continuation apply to deep TypeScript context. For bounded source use source_start_line and source_line_limit.",
+            "max_bytes and continuation apply to deep TypeScript context. For bounded source use source_start_line and source_line_limit.",
         };
         return {
           content: [
@@ -156,7 +156,7 @@ export async function handleSymbolTool(
           include_source: args.include_source ?? true,
           source_start_line: args.source_start_line,
           source_line_limit: args.source_line_limit,
-          budget_bytes: args.budget_bytes,
+          max_bytes: args.max_bytes,
           semantic_depth: args.semantic_depth,
           format,
           workspace_path: args.workspace_path,
@@ -176,6 +176,7 @@ export async function handleSymbolTool(
           domain: args.domain,
           file_path: args.file_path,
           symbol_ref: args.symbol_ref,
+          limit: args.limit,
           format,
           workspace_path: args.workspace_path,
         },
@@ -461,7 +462,15 @@ function inspectImpact(
     if (isTypeOnlyStmt(edge.source.statement)) typeOnlyImports.push(entry);
     else runtimeImports.push(entry);
   }
-  const compactImportDependents = importDependents.map((edge) => ({
+  const itemLimit =
+    typeof args.limit === "number" &&
+    Number.isFinite(args.limit) &&
+    args.limit > 0
+      ? Math.floor(args.limit)
+      : undefined;
+  const compactImportDependents = (
+    itemLimit ? importDependents.slice(0, itemLimit) : importDependents
+  ).map((edge) => ({
     source: {
       file: edge.source.file,
       line: edge.source.line,
@@ -469,18 +478,36 @@ function inspectImpact(
     },
     target_domains: edge.target_domains,
     is_type_only: isTypeOnlyStmt(edge.source.statement),
-    resolution: {
-      status: edge.resolution.status,
-      reason: edge.resolution.reason,
-      targets: edge.resolution.targets,
-    },
+    resolution: itemLimit
+      ? {
+          status: edge.resolution.status,
+          reason: edge.resolution.reason,
+        }
+      : {
+          status: edge.resolution.status,
+          reason: edge.resolution.reason,
+          targets: edge.resolution.targets,
+        },
   }));
+
+  const cappedInbound = itemLimit
+    ? impact.inbound_callers.slice(0, itemLimit)
+    : impact.inbound_callers;
+  const cappedCallSites = itemLimit ? callSites.slice(0, itemLimit) : callSites;
+  const cappedRuntimeImports = itemLimit
+    ? runtimeImports.slice(0, itemLimit)
+    : runtimeImports;
+  const cappedTypeOnlyImports = itemLimit
+    ? typeOnlyImports.slice(0, itemLimit)
+    : typeOnlyImports;
+  const warningCap = itemLimit ? Math.min(25, itemLimit) : 25;
 
   const effectiveRoot = workspaceRoot || args.workspace_path;
   onTarget?.({ effectiveRoot, resolvedSymbol, targetFiles });
 
   const payload = {
     ...impact,
+    inbound_callers: cappedInbound,
     impact_summary: {
       ...impact.impact_summary,
       call_sites_count: callSites.length,
@@ -491,9 +518,15 @@ function inspectImpact(
     ...(suggestions ? { suggestions } : {}),
     coverage: "partial",
     inbound_callers_complete: false,
-    call_sites: callSites,
-    runtime_imports: runtimeImports,
-    type_only_imports: typeOnlyImports,
+    call_sites: cappedCallSites,
+    runtime_imports: cappedRuntimeImports,
+    type_only_imports: cappedTypeOnlyImports,
+    ...(itemLimit &&
+    (callSites.length > itemLimit ||
+      impact.inbound_callers.length > itemLimit ||
+      importDependents.length > itemLimit)
+      ? { impact_truncated: true, impact_limit: itemLimit }
+      : {}),
     risk_scope: "advisory; incomplete static consumer evidence",
     relationship_limits:
       "Imports do not prove executed calls; runtime dispatch and unindexed callers are omitted.",
@@ -506,9 +539,9 @@ function inspectImpact(
         }
       : {}),
     import_dependents: compactImportDependents,
-    resolution_warnings: warnings.relevant.slice(0, 25),
-    ...(warnings.relevant.length > 25
-      ? { resolution_warnings_omitted: warnings.relevant.length - 25 }
+    resolution_warnings: warnings.relevant.slice(0, warningCap),
+    ...(warnings.relevant.length > warningCap
+      ? { resolution_warnings_omitted: warnings.relevant.length - warningCap }
       : {}),
     workspace_resolution_diagnostics: {
       count: warnings.workspace.length,
@@ -619,12 +652,12 @@ export async function handleLocateSymbol(
           params: {
             action: "register",
             name: "core",
-            root: "src",
+            domain_root: "src",
             ingest_now: true,
           },
         },
         agent_guidance:
-          'Call \'septum_map(action: "register", name: "core", root: "src", ingest_now: true)\' to register and index this codebase, or run \'septum init\' in the workspace terminal.',
+          'Call \'septum_map(action: "register", name: "core", domain_root: "src", ingest_now: true)\' to register and index this codebase, or run \'septum init\' in the workspace terminal.',
       };
 
       const res = withSymbolEvidence(

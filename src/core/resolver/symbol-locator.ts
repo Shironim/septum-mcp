@@ -93,7 +93,7 @@ export class SymbolLocator {
 
     // 1. Error string matching: "Method X::y() does not exist" or "Call to undefined method X::y()"
     const methodNotExistMatch = trimmed.match(
-      /(?:Method|method)\s+([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)\s*\(\)?/i,
+      /(?:Method|method)\s+([A-Za-z0-9_\\/.]+)::([A-Za-z0-9_]+)\s*\(\)?/i,
     );
     if (methodNotExistMatch) {
       return {
@@ -118,7 +118,7 @@ export class SymbolLocator {
 
     // 3. Class::member or Class->member or Class.member
     const staticCallMatch = trimmed.match(
-      /^([A-Za-z0-9_\\\/\.]+)::([A-Za-z0-9_]+)(?:\(\))?$/,
+      /^([A-Za-z0-9_\\/.]+)::([A-Za-z0-9_]+)(?:\(\))?$/,
     );
     if (staticCallMatch) {
       return {
@@ -130,7 +130,7 @@ export class SymbolLocator {
     }
 
     const arrowCallMatch = trimmed.match(
-      /^([A-Za-z0-9_\\\/\.]+)->([A-Za-z0-9_]+)(?:\(\))?$/,
+      /^([A-Za-z0-9_\\/.]+)->([A-Za-z0-9_]+)(?:\(\))?$/,
     );
     if (arrowCallMatch) {
       return {
@@ -428,7 +428,7 @@ export function calculateSimilarity(source: string, target: string): number {
     str
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .toLowerCase()
-      .split(/[\s_\-\.\:\/\\]+/)
+      .split(/[\s_\-.:/\\]+/)
       .filter((t) => t.length > 1);
 
   const t1 = tokenize(source);

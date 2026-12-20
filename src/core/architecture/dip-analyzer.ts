@@ -6,6 +6,7 @@ import {
   getEffectiveLayerRules,
   resolveFileLayer,
 } from "../boundary/layer-policy.ts";
+import { getLanguageAdapter } from "../parser/language-ports.ts";
 import { getLanguageCapability } from "../parser/language-registry.ts";
 import type { NavigationFile } from "../../types/index.ts";
 import {
@@ -13,7 +14,6 @@ import {
   type DipAuditSummary,
   type DipBindingFinding,
 } from "./dip-types.ts";
-import { DIP_EXTRACTORS } from "./dip-extractors-oop.ts";
 import type { AuditFileCache } from "./audit-cache.ts";
 
 export type { DipAuditSummary, DipBindingFinding };
@@ -39,20 +39,17 @@ export async function analyzeDipCompliance(
   }
 
   for (const sym of repo.symbols.getAllSymbolsWithFiles()) {
-    const isPythonProtocol =
-      sym.kind === "class" &&
-      Boolean(
-        sym.signature &&
-        /\(\s*(?:[\w.]+\.)?(?:Protocol|ABC)\s*(?:,|\))/.test(sym.signature),
-      );
-    const effectiveKind = isPythonProtocol ? "interface" : sym.kind;
+    const filePath = sym.file_path ?? "";
+    const adapter = getLanguageAdapter(filePath);
+    const effectiveKind = adapter?.isInterfaceSymbol?.(sym.kind, sym.signature)
+      ? "interface"
+      : sym.kind;
     if (
       effectiveKind !== "interface" &&
       effectiveKind !== "struct" &&
       effectiveKind !== "class"
     )
       continue;
-    const filePath = sym.file_path ?? "";
     const domain = domainByFile.get(filePath) ?? "root";
     const list = symbolIndex.get(sym.name) ?? [];
     list.push({ name: sym.name, kind: effectiveKind, file: filePath, domain });
@@ -72,10 +69,18 @@ export async function analyzeDipCompliance(
     layerStats.set(layer, stat);
   };
 
+  const GENERIC_TEST_DIR_PATTERN = /(?:^|\/)(?:tests?|__tests__|spec|e2e)\//i;
+
   for (const file of files) {
     if (file.path.endsWith(".d.ts")) continue;
-    const langId = getLanguageCapability(file.path)?.id;
-    const extractor = langId ? DIP_EXTRACTORS[langId] : undefined;
+    const adapter = getLanguageAdapter(file.path);
+    if (
+      GENERIC_TEST_DIR_PATTERN.test(file.path) ||
+      adapter?.isTestFile?.(file.path)
+    )
+      continue;
+    const langId = adapter?.id ?? getLanguageCapability(file.path)?.id;
+    const extractor = adapter?.extractDipBindings;
     if (!langId || !extractor) continue;
 
     let content: string | null = null;

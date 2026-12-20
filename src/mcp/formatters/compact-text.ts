@@ -10,12 +10,22 @@ export function formatMapAsText(payload: Record<string, any>): string {
   if (payload.schema === "septum.architecture_audit.v1") {
     const s = payload.summary ?? {};
     const dip = payload.dip_analysis ?? {};
+    const totalBindings =
+      (s.interface_bindings ?? 0) + (s.concrete_bindings ?? 0);
+    const dipLabel =
+      totalBindings === 0
+        ? "0/0 interface (N/A — no class DI bindings detected)"
+        : `${s.interface_bindings ?? 0}/${totalBindings} interface (${Math.round((s.dip_compliance_ratio ?? 0) * 100)}%)`;
+    const coverageSuffix =
+      payload.coverage === "partial"
+        ? ` | Coverage: partial (unclassified_folders=${payload.unclassified_folders ?? 0})`
+        : "";
     const lines: string[] = [
       `# Septum Architecture Audit [${payload.status}]`,
-      `Detected Pattern: ${payload.detected_pattern} | Score: ${payload.score}/100 | Revision: ${payload.workspace_revision ?? 0}`,
+      `Detected Pattern: ${payload.detected_pattern} | Score: ${payload.score}/100${coverageSuffix} | Revision: ${payload.workspace_revision ?? 0}`,
       `- Cross-Module Violations: ${s.cross_domain_violations ?? 0} | Layer Violations: ${s.layer_violations ?? 0} | Infra/Layer Import Leaks: ${s.forbidden_layer_imports ?? 0}`,
       `- Cycles: domain=${s.domain_cycles ?? 0}, file=${s.file_cycles ?? 0}`,
-      `- DIP Compliance (${(dip.languages_inspected ?? []).join(", ") || "none"}): ${s.interface_bindings ?? 0}/${(s.interface_bindings ?? 0) + (s.concrete_bindings ?? 0)} interface (${Math.round((s.dip_compliance_ratio ?? 1) * 100)}%)`,
+      `- DIP Compliance (${(dip.languages_inspected ?? []).join(", ") || "none"}): ${dipLabel}`,
     ];
     if (Array.isArray(payload.score_breakdown)) {
       const activePenalties = (
@@ -332,17 +342,21 @@ export function formatMapAsText(payload: Record<string, any>): string {
     lines.push(
       `Domain cycles: ${accA.total_domain_cycles ?? 0} | File cycles: ${accA.total_file_cycles ?? 0} | Orphan files: ${accA.total_orphan_files ?? 0}`,
     );
+    const formatCycleNodes = (nodes: string[], max = 8): string => {
+      if (nodes.length <= max) return nodes.join(" <-> ");
+      return `${nodes.slice(0, max).join(" <-> ")} <-> ... (+${nodes.length - max} more, SCC of ${nodes.length} files)`;
+    };
     for (const cycle of a.domain_cycles ?? []) {
       const cut = cycle.cheapest_cut
         ? ` (cheapest cut: ${cycle.cheapest_cut.from} -> ${cycle.cheapest_cut.to}, ${cycle.cheapest_cut.ref_count} refs)`
         : "";
-      lines.push(`- [domain-cycle] ${cycle.nodes.join(" <-> ")}${cut}`);
+      lines.push(`- [domain-cycle] ${formatCycleNodes(cycle.nodes)}${cut}`);
     }
     for (const cycle of (a.file_cycles ?? []).slice(0, 10)) {
       const cut = cycle.cheapest_cut
         ? ` (cheapest cut: ${cycle.cheapest_cut.from} -> ${cycle.cheapest_cut.to}, ${cycle.cheapest_cut.ref_count} refs)`
         : "";
-      lines.push(`- [file-cycle] ${cycle.nodes.join(" <-> ")}${cut}`);
+      lines.push(`- [file-cycle] ${formatCycleNodes(cycle.nodes)}${cut}`);
     }
     for (const orphan of (a.orphan_files ?? []).slice(0, 10)) {
       lines.push(`- [orphan] ${orphan.path} (${orphan.domain})`);
@@ -540,8 +554,26 @@ export function formatLocateAsText(payload: Record<string, any>): string {
 export function formatSourceContextAsText(
   payload: Record<string, any>,
 ): string {
-  if (!payload.symbol && payload.status) {
-    return `# Septum Symbol Context [${payload.status}]\n${payload.message ?? "Unable to inspect symbol."}`;
+  if (
+    payload.found === false ||
+    (!payload.file_path && payload.status) ||
+    (!payload.symbol && payload.status)
+  ) {
+    const label = payload.symbol ? `${payload.symbol} ` : "";
+    const out: string[] = [
+      `# Septum Symbol Context: ${label}[${payload.status ?? "not_found"}]`,
+      payload.message ?? "Unable to inspect symbol.",
+    ];
+    if (Array.isArray(payload.suggestions) && payload.suggestions.length > 0) {
+      out.push("", "## Suggestions");
+      for (const s of payload.suggestions.slice(0, 5)) {
+        const range = s.exact_range ?? {};
+        out.push(
+          `- ${s.name} @ ${s.file_path}:${range.start_line ?? "?"}-${range.end_line ?? "?"}`,
+        );
+      }
+    }
+    return out.join("\n");
   }
   const range = payload.exact_range ?? {};
   const freshness = payload.retrieval?.freshness ?? "unknown";
@@ -667,7 +699,7 @@ export function formatDeepContextAsText(payload: Record<string, any>): string {
   const acc = payload.accounting ?? {};
   const lines: string[] = [
     `# Septum Deep Context: ${targetName} @ ${targetFile}${targetRange} [${payload.status}]`,
-    `Freshness: ${payload.freshness ?? "unknown"} | Depth: ${payload.dependency_depth ?? "?"} | Items: ${acc.returned ?? payload.items.length}/${acc.total ?? payload.items.length} (+${acc.omitted_after ?? 0} after) | Bytes: ${payload.output_bytes ?? "?"}/${payload.budget_bytes ?? "?"}`,
+    `Freshness: ${payload.freshness ?? "unknown"} | Depth: ${payload.dependency_depth ?? "?"} | Items: ${acc.returned ?? payload.items.length}/${acc.total ?? payload.items.length} (+${acc.omitted_after ?? 0} after) | Bytes: ${payload.output_bytes ?? "?"}/${payload.max_bytes ?? "?"}`,
   ];
 
   const diagnostics: string[] = [];

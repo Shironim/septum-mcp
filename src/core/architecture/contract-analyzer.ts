@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { getLanguageAdapter } from "../parser/language-ports.ts";
 import type { ValidatedSeptumConfig } from "../config/schema.ts";
 import type { SeptumRepository } from "../database/repository.ts";
 import { buildImportEvidence } from "../resolver/dependency-analysis.ts";
@@ -109,7 +110,12 @@ export function analyzeContractEncapsulation(
     }
 
     const transportMatch = sym.signature.match(TRANSPORT_SIGNATURE_PATTERN);
-    if (transportMatch) {
+    const isExemptTransport =
+      getLanguageAdapter(sym.file_path)?.isExemptTransportLeak?.(
+        sym.name,
+        sym.file_path,
+      ) ?? false;
+    if (transportMatch && !isExemptTransport) {
       leakySignatures.push({
         file: sym.file_path,
         domain: fileInfo.domain,

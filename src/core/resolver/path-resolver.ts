@@ -238,6 +238,23 @@ export function assertPathContained(
   }
 }
 
+const SAFE_ENV_TEMPLATES = new Set([
+  ".env.example",
+  ".env.sample",
+  ".env.template",
+]);
+
+/** Returns true for VCS internals (`.git/**`) and credential-bearing `.env*` files. */
+export function isSensitiveSourcePath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  const segments = normalized.toLowerCase().split("/");
+  if (segments.includes(".git")) return true;
+  const base = segments[segments.length - 1] ?? "";
+  if (base === ".env") return true;
+  if (base.startsWith(".env.") && !SAFE_ENV_TEMPLATES.has(base)) return true;
+  return false;
+}
+
 export function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

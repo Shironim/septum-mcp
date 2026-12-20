@@ -78,7 +78,7 @@ export const TOOL_CATALOG = [
           description:
             "Target domain name (e.g. 'orders', 'core'). If omitted in catalog action, returns project-wide Macro Semantic Map.",
         },
-        detail_level: {
+        verbosity: {
           type: "string",
           enum: ["summary", "compact", "full"],
           default: "compact",
@@ -196,7 +196,7 @@ export const TOOL_CATALOG = [
           description:
             "Enable or disable unused manifest dependency checks in action='audit_architecture' (default: true, scoped to indexed ecosystems).",
         },
-        root: {
+        domain_root: {
           type: "string",
           description:
             "Root directory path for domain registration (action='register').",
@@ -261,7 +261,7 @@ export const TOOL_CATALOG = [
         signal,
       ),
     description:
-      "Locate symbols, read context or bounded hash-verified slices, or inspect refactor impact. Actions: 'locate' (default search), 'context'/'inspect' (declaration + TypeScript references within budget_bytes or bounded polyglot source), 'read_slice' (by symbol_ref or file_path+start_line/end_line with STALE_SOURCE guard), 'impact' (static dependents/callers). Example: {action:'context',query:'handleOrder',file_path:'src/orders.ts'}.",
+      "Locate symbols, read context or bounded hash-verified slices, or inspect refactor impact. Actions: 'locate' (default search), 'context'/'inspect' (declaration + TypeScript references within max_bytes or bounded polyglot source), 'read_slice' (by symbol_ref or file_path+start_line/end_line with STALE_SOURCE guard), 'impact' (static dependents/callers). Example: {action:'context',query:'handleOrder',file_path:'src/orders.ts'}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -270,7 +270,7 @@ export const TOOL_CATALOG = [
           enum: ["locate", "context", "inspect", "impact", "read_slice"],
           default: "locate",
           description:
-            "'locate' finds declarations; 'context' (or 'inspect') retrieves declaration source along with local/import-bound supporting declarations for TypeScript within budget_bytes, or bounded source for polyglot files; 'impact' reports static caller hints; 'read_slice' reads bounded source by symbol_ref or file_path+lines with hash validation (STALE_SOURCE). Example: {action:'context',query:'submit',file_path:'src/submit.ts'}.",
+            "'locate' finds declarations; 'context' (or 'inspect') retrieves declaration source along with local/import-bound supporting declarations for TypeScript within max_bytes, or bounded source for polyglot files; 'impact' reports static caller hints; 'read_slice' reads bounded source by symbol_ref or file_path+lines with hash validation (STALE_SOURCE). Example: {action:'context',query:'submit',file_path:'src/submit.ts'}.",
         },
         query: {
           type: "string",
@@ -373,7 +373,7 @@ export const TOOL_CATALOG = [
           description:
             "Whether to include injected dependencies and outbound calls.",
         },
-        budget_bytes: {
+        max_bytes: {
           type: "integer",
           minimum: 2048,
           maximum: 2097152,
@@ -573,7 +573,7 @@ export const TOOL_CATALOG = [
         ctx.config,
         {
           action: "catalog",
-          detail_level: "compact",
+          verbosity: "compact",
           format: "json",
           ingest_now: false,
         },

@@ -405,19 +405,25 @@ export class ModuleResolver {
     resolution: ImportResolution,
     config: ValidatedSeptumConfig,
   ): string | null {
-    if (
-      resolution.status !== "resolved" ||
-      resolution.coverage === "conditional"
-    )
-      return null;
-    const domains = new Set(
-      resolution.targets
-        .flatMap((target) =>
-          target.files.map((file) => this.matchDomainByPath(file, config)),
-        )
-        .filter((domain): domain is string => domain !== null),
+    if (resolution.status !== "resolved") return null;
+    const allFiles = resolution.targets.flatMap((target) => target.files);
+    if (allFiles.length === 0) return null;
+    const matched = allFiles.map((file) =>
+      this.matchDomainByPath(file, config),
     );
-    return domains.size === 1 ? [...domains][0]! : null;
+    const domains = new Set(
+      matched.filter((domain): domain is string => domain !== null),
+    );
+    if (domains.size !== 1) return null;
+    // For conditional package sets (e.g., Go packages with //go:build files),
+    // still enforce domain policy when every resolved file lies inside one domain.
+    if (
+      resolution.coverage === "conditional" &&
+      matched.some((domain) => domain === null)
+    ) {
+      return null;
+    }
+    return [...domains][0]!;
   }
 
   private matchDomainByPath(

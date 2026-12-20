@@ -14,6 +14,7 @@ export * from "./mcp/workspace-manager.ts";
 export * from "./cli/index.ts";
 export * from "./engine.ts";
 
+import "./languages/registry.ts";
 import { runCLI, type CliHandlers } from "./cli/index.ts";
 
 export function createCliHandlers(): CliHandlers {

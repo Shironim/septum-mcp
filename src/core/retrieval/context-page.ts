@@ -7,7 +7,10 @@ export type SourceItem = {
   kind: "source";
   name: string;
   reason:
-    "target_implementation" | "direct_import_declaration" | "local_dependency";
+    | "target_implementation"
+    | "direct_import_declaration"
+    | "local_dependency"
+    | "interface_implementation";
   source: {
     file_path: string;
     indexed_content_hash: string;
@@ -76,7 +79,7 @@ export function budgetedResponse(
       if (measured > budget)
         return response({
           status: "budget_too_small",
-          minimum_budget_bytes: measured,
+          minimum_max_bytes: measured,
           message:
             "Required response metadata exceeds this budget; retry with a larger budget.",
         });
@@ -177,7 +180,10 @@ export function pageContext(options: PageOptions) {
         returned: items.length,
         offset: start,
         omitted_before: start,
-        omitted_after: all.length - end,
+        omitted_after: Math.max(
+          0,
+          all.length - (nextSourceOffset > 0 ? end + 1 : end),
+        ),
         source_offset: sourceOffset,
         next_source_offset: nextSourceOffset,
         ...accounting,
@@ -197,7 +203,7 @@ export function pageContext(options: PageOptions) {
           }
         : {}),
       ...(nextHint ? { next: nextHint } : {}),
-      budget_bytes: budget,
+      max_bytes: budget,
     };
   };
   let end = start;
@@ -313,7 +319,7 @@ export function pageContext(options: PageOptions) {
         status: "budget_too_small",
         completeness: "partial",
         message:
-          "Response metadata and the next item fragment do not fit. Increase budget_bytes; no source was silently omitted.",
+          "Response metadata and the next item fragment do not fit. Increase max_bytes; no source was silently omitted.",
       },
       budget,
     );

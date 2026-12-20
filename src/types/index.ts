@@ -278,7 +278,7 @@ export interface NavigationQuery {
   file_filter?: string;
   archetype_filter?: string;
   archetype?: string;
-  detail_level?: "compact" | "full";
+  verbosity?: "compact" | "full";
   dependency_granularity?: "summary" | "file";
   file_offset?: number;
   file_limit?: number;
@@ -421,7 +421,7 @@ export interface GetSymbolArgs {
   include_source?: boolean;
   source_start_line?: number;
   source_line_limit?: number;
-  budget_bytes?: number;
+  max_bytes?: number;
   semantic_depth?: number;
   format?: "json" | "text";
   workspace_path?: string;
@@ -474,6 +474,7 @@ export interface GetSymbolImpactArgs {
   query?: string;
   file_path?: string;
   symbol_ref?: SymbolReference;
+  limit?: number;
   format?: "json" | "text";
   workspace_path?: string;
 }

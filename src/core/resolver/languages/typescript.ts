@@ -5,6 +5,44 @@ import {
   probeSourcePath,
   readSourceDirectory,
 } from "../../resources/source-files.ts";
+
+function parsePnpmWorkspacePatterns(io: ResolutionIO): string[] {
+  const cacheKey = `pnpm_ws_patterns:${io.root}`;
+  const cached = io.cache?.get(cacheKey);
+  if (Array.isArray(cached)) return cached as string[];
+
+  const wsPath = path.resolve(io.root, "pnpm-workspace.yaml");
+  io.check(wsPath);
+  const raw = io.read(wsPath);
+  if (!raw) {
+    io.cache?.set(cacheKey, []);
+    return [];
+  }
+  const patterns: string[] = [];
+  let inPackages = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.replace(/\s+#.*$/, "").trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (/^packages\s*:/.test(trimmed)) {
+      inPackages = true;
+      continue;
+    }
+    if (inPackages) {
+      if (!/^\s*-\s+/.test(line)) {
+        if (/^[A-Za-z0-9_-]+\s*:/.test(trimmed)) break;
+        continue;
+      }
+      const value = line
+        .replace(/^\s*-\s+/, "")
+        .replace(/\s+#.*$/, "")
+        .trim()
+        .replace(/^['"]|['"]$/g, "");
+      if (value && !value.startsWith("!")) patterns.push(value);
+    }
+  }
+  io.cache?.set(cacheKey, patterns);
+  return patterns;
+}
 import {
   fileResult,
   filesAt,
@@ -450,9 +488,13 @@ export function resolveTypeScript(
         return fileResult(io, nuxtRootFiles, "nuxt_root_alias_fallback");
     }
   }
-  const workspacePatterns = Array.isArray(pkg.workspaces)
+  const pkgWorkspacePatterns = Array.isArray(pkg.workspaces)
     ? pkg.workspaces
     : (pkg.workspaces?.packages ?? []);
+  const workspacePatterns =
+    pkgWorkspacePatterns.length > 0
+      ? pkgWorkspacePatterns
+      : parsePnpmWorkspacePatterns(io);
   const roots = [...packageRoots];
 
   for (const pattern of workspacePatterns) {
@@ -531,9 +573,33 @@ export function resolveTypeScript(
       resolvedEntry || subpath || workspace.module || workspace.main || "index";
     if (typeof entry !== "string")
       return io.finish("unsupported", "package_entry_not_literal");
-    workspaceFiles.push(
-      ...filesAt(io, path.resolve(io.root, directory, entry), TS_EXTENSIONS),
+    let matchedFiles = filesAt(
+      io,
+      path.resolve(io.root, directory, entry),
+      TS_EXTENSIONS,
     );
+    if (matchedFiles.length === 0) {
+      // Fall back to unbuilt TypeScript/JS source entrypoints when package exports point to dist/ or build/.
+      const srcMapped = entry
+        .replace(/^\.\/(?:dist|build)\//, "./src/")
+        .replace(/^(?:dist|build)\//, "src/")
+        .replace(/\.(?:[cm]?js|d\.ts)$/, "");
+      const candidates = [
+        srcMapped,
+        subpath
+          ? `src/${subpath.replace(/\.(?:[cm]?js|d\.ts)$/, "")}`
+          : "src/index",
+      ];
+      for (const candidate of [...new Set(candidates)]) {
+        matchedFiles = filesAt(
+          io,
+          path.resolve(io.root, directory, candidate),
+          TS_EXTENSIONS,
+        );
+        if (matchedFiles.length > 0) break;
+      }
+    }
+    workspaceFiles.push(...matchedFiles);
   }
 
   if (workspaceFiles.length)

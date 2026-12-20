@@ -115,10 +115,26 @@ export function handleTraceVerticalSlice(
         Boolean(result.entrypoint?.action) &&
         syntheticActionNames.has(result.entrypoint!.action.toLowerCase());
       const entryLine = result.entrypoint?.line ?? 1;
+      const entryActionExistsInIndex = (() => {
+        if (
+          !result.found ||
+          !result.entrypoint?.action ||
+          !result.entrypoint?.file ||
+          isSyntheticAction
+        ) {
+          return false;
+        }
+        const entryFile = repo.getFileByPath(result.entrypoint.file);
+        if (!entryFile) return false;
+        const targetAction = result.entrypoint.action.toLowerCase();
+        return repo
+          .getSymbolsByFileId(entryFile.id)
+          .some((sym) => sym.name.toLowerCase() === targetAction);
+      })();
       const nextHints = result.next ?? [
         result.found && result.entrypoint?.action && result.entrypoint?.file
-          ? isSyntheticAction
-            ? `Use septum_symbol(action='read_slice', file_path='${result.entrypoint.file}', start_line=${entryLine}, end_line=${entryLine + 40}) to inspect the anonymous/closure handler source.`
+          ? isSyntheticAction || !entryActionExistsInIndex
+            ? `Use septum_symbol(action='read_slice', file_path='${result.entrypoint.file}', start_line=${entryLine}, end_line=${entryLine + 40}) to inspect the handler source.`
             : `Use septum_symbol(action='context', query='${result.entrypoint.action}', file_path='${result.entrypoint.file}') to inspect handler source/contracts; read the selected mode, freshness and omissions.`
           : result.found
             ? "Inspect the selected implementation and unresolved relationships before planning edits."

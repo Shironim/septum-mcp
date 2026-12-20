@@ -69,11 +69,11 @@ export async function handleInitCommand(
   const db = new SeptumDatabase(dbPath);
   try {
     const repo = new SeptumRepository(db.raw);
-    const domains = TopologyDetector.discoverAndPersist(
-      repo,
-      workspaceRoot,
-      true,
-    );
+    const existingDomains = repo.getAllDomains();
+    const domains =
+      existingDomains.length > 0 && !force
+        ? ConfigLoader.loadFromRepository(repo).domains
+        : TopologyDetector.discoverAndPersist(repo, workspaceRoot, force);
     const domainNames = Object.keys(domains);
     console.log(
       `\x1b[36m│\x1b[0m  \x1b[32m✓\x1b[0m Discovered and registered ${domainNames.length} domain(s) in SQLite SSOT:`,

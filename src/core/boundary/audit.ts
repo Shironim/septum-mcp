@@ -3,6 +3,10 @@ import {
   buildImportEvidence,
 } from "../resolver/dependency-analysis.ts";
 import type { ImportEvidence } from "../resolver/import-evidence.ts";
+import {
+  isPathContained,
+  isSensitiveSourcePath,
+} from "../resolver/path-resolver.ts";
 import { relative, resolve } from "node:path";
 import {
   auditStagedFiles,
@@ -40,7 +44,7 @@ export interface BoundaryAuditRequest {
 }
 
 interface BoundaryAuditPayload {
-  status: "approved" | "rejected" | "unknown";
+  status: "approved" | "rejected" | "unknown" | "out_of_scope";
   message: string;
   violations?: BoundaryViolation[];
   unsupported_files?: string[];
@@ -349,14 +353,40 @@ export async function evaluateBoundary(
     ],
   };
 
-  const requested = [
+  const rawRequestedFiles = [
     ...(Array.isArray(args.file_path)
       ? args.file_path
       : args.file_path
         ? [args.file_path]
         : []),
     ...(args.file_paths || []),
-  ].map((file) => relative(root, resolve(root, file)).replace(/\\/g, "/"));
+  ];
+  const resolvedRoot = resolve(root);
+  for (const rawFile of rawRequestedFiles) {
+    if (typeof rawFile !== "string" || !rawFile.trim()) continue;
+    const trimmed = rawFile.trim();
+    const fullPath = resolve(resolvedRoot, trimmed);
+    if (!isPathContained(fullPath, resolvedRoot)) {
+      return evaluated({
+        status: "out_of_scope",
+        scope: "file",
+        enforcement_mode: config?.settings?.enforcement ?? "strict",
+        message: `[out_of_scope] Path '${trimmed}' escapes workspace root.`,
+      });
+    }
+    const relPath = relative(resolvedRoot, fullPath).replace(/\\/g, "/");
+    if (isSensitiveSourcePath(relPath)) {
+      return evaluated({
+        status: "out_of_scope",
+        scope: "file",
+        enforcement_mode: config?.settings?.enforcement ?? "strict",
+        message: `[out_of_scope] Path '${trimmed}' is blocked because it targets sensitive VCS/environment configuration.`,
+      });
+    }
+  }
+  const requested = rawRequestedFiles.map((file) =>
+    relative(resolvedRoot, resolve(resolvedRoot, file)).replace(/\\/g, "/"),
+  );
   const effectiveScope =
     requested.length > 0
       ? "file"
@@ -715,6 +745,7 @@ export async function evaluateBoundary(
       return incompleteEvidence({
         status: known.length ? "rejected" : "unknown",
         scope: effectiveScope,
+        enforcement_mode: config?.settings?.enforcement ?? "warn",
         ...(args.domain ? { domain: args.domain } : {}),
         ...(snapshotAction === "save"
           ? { snapshot_action: "save", snapshot_saved: false }
@@ -1164,6 +1195,8 @@ export async function evaluateBoundary(
         config,
         evidence,
       );
+      const newViolations = violations.filter((v) => !v.pre_existing);
+      const preExistingViolations = violations.filter((v) => v.pre_existing);
       const impact = repo
         ? buildFileInboundImpact(
             repo.dependencies,
@@ -1174,9 +1207,15 @@ export async function evaluateBoundary(
       return {
         file: filePath,
         evaluated_scope: evaluatedScope,
-        status: violations.length > 0 ? "rejected" : "approved",
-        total_violations: violations.length,
-        violations,
+        status: newViolations.length > 0 ? "rejected" : "approved",
+        total_violations: newViolations.length,
+        violations: newViolations,
+        ...(preExistingViolations.length > 0
+          ? {
+              pre_existing_violations: preExistingViolations,
+              pre_existing_violations_count: preExistingViolations.length,
+            }
+          : {}),
         impact_summary: impact
           ? {
               direct_dependents: impact.direct_dependents_count,
@@ -1195,6 +1234,9 @@ export async function evaluateBoundary(
     const hasViolations = totalViolations > 0;
 
     const allBatchViolations = results.flatMap((r) => r.violations);
+    const allPreExisting = results.flatMap(
+      (r) => r.pre_existing_violations ?? [],
+    );
     const resolutionHints = hasViolations
       ? buildBoundaryResolutionHints(allBatchViolations, "proposed")
       : [];
@@ -1205,6 +1247,12 @@ export async function evaluateBoundary(
       total_checked: filesToCheck.length,
       total_violations: totalViolations,
       violations: allBatchViolations,
+      ...(allPreExisting.length > 0
+        ? {
+            pre_existing_violations: allPreExisting,
+            pre_existing_violations_count: allPreExisting.length,
+          }
+        : {}),
       ...(resolutionHints.length > 0
         ? { resolution_hints: resolutionHints }
         : {}),
@@ -1272,7 +1320,9 @@ export async function evaluateBoundary(
         Object.keys(config?.domains || {}).length === 0
           ? "Boundary integrity check failed: Domain catalog is currently unindexed. Run septum_map({action:'register', domain:'<name>', root:'<path>'}) to initialize bounded contexts."
           : newViolations.some((v) => v.rule === "unmapped_domain")
-            ? "Boundary integrity check failed: File does not belong to any declared bounded context."
+            ? newViolations.some((v) => v.source_domain === "unmapped")
+              ? "Boundary integrity check failed: File does not belong to any declared bounded context."
+              : "Boundary integrity check failed: Proposed import targets a file outside any declared bounded context."
             : "Boundary violation detected. Proposed imports violate bounded context architecture.",
     });
   }

@@ -296,6 +296,20 @@ function parseComposerDeps(
  * When `indexedFiles` is provided, each ecosystem manifest is audited only if at
  * least one file of that ecosystem is indexed.
  */
+function hasPartialWorkspaceCoverage(repo: SeptumRepository): boolean {
+  for (const key of ["uncovered_files", "unsupported_files", "skipped_files"]) {
+    const raw = repo.getMeta(key);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed) && parsed.length > 0) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function analyzeUnusedManifestDependencies(
   repo: SeptumRepository,
   projectRoot: string,
@@ -303,6 +317,7 @@ export function analyzeUnusedManifestDependencies(
   options?: { includeManifestDeps?: boolean },
 ): UnusedManifestDependency[] {
   if (options?.includeManifestDeps === false) return [];
+  if (hasPartialWorkspaceCoverage(repo)) return [];
 
   const externalTargets = new Set<string>();
   for (const dep of repo.getAllDependenciesWithDomains()) {

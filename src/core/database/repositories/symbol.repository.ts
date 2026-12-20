@@ -185,7 +185,7 @@ export class SymbolRepository {
         targetLeaf
           .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
           .toLowerCase()
-          .split(/[\s_\-\.\:\/\\]+/)
+          .split(/[\s_\-.:/\\]+/)
           .filter((t) => t.length >= 2),
       ),
     ].slice(0, 6);
