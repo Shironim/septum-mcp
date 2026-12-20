@@ -209,6 +209,8 @@ export function resolveServerWorkspace(
       ) {
         root = cwd;
       } else if (
+        existsSync(cwd) &&
+        isSafeWorkspaceRoot(cwd) &&
         !PROJECT_ROOT_MARKERS.some((marker) => existsSync(join(cwd, marker)))
       ) {
         throw new Error(
