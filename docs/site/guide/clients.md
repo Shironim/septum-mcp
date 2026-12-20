@@ -11,7 +11,7 @@ Septum speaks the **Model Context Protocol (MCP)** over standard input and outpu
 During `septum init` (or non-interactively via `--harness`), Septum can scaffold skills, rules, MCP configurations, and pre-write boundary guards for supported agent environments:
 
 - **Antigravity**: Project skills & rules in `.agents/` (`.agents/skills/use-septum/SKILL.md`, `.agents/rules/septum-boundary.md`) plus hook templates in `.agents/hooks.json` and `.agents/hooks/`. Because Antigravity loads MCP servers and hooks globally, copy the hook entries/scripts to `~/.gemini/antigravity/` (IDE) or `~/.gemini/antigravity-cli/` (CLI) and register `septum serve` in `~/.gemini/antigravity/mcp_config.json` or `~/.gemini/antigravity-cli/mcp_config.json`.
-- **Claude Code**: Skills and hook scripts in `.claude/`, MCP configs in `.claude/mcp.json` and `.mcp.json`, and `PreToolUse` hook wiring in `.claude/settings.json` (invoking `septum-pre-write.sh --claude`).
+- **Claude Code**: Skills and hook scripts in `.claude/`, MCP config in root `.mcp.json`, and `PreToolUse` hook wiring in `.claude/settings.json` (invoking `septum-pre-write.sh --claude`).
 - **OpenAI Codex**: Skills and hook scripts in `.codex/`, `PreToolUse` hooks in `.codex/hooks.json` (invoking `septum-pre-write.sh --codex`), and MCP config in `.codex/config.toml`.
 - **OpenCode**: Skills in `.opencode/skills/use-septum/SKILL.md`, an OpenCode v2 plugin boundary guard in `.opencode/plugins/septum.ts` (`execute.before` hook), and MCP config in `opencode.json`.
 
