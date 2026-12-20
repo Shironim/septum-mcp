@@ -308,7 +308,7 @@ describe("Cognitive Architecture Redesign", () => {
 
       const nav: any = buildNavigation(
         repo,
-        { domain: "core", detail_level: "compact" },
+        { domain: "core", verbosity: "compact" },
         root,
       );
       expect(nav.status).toBe("success");
@@ -337,7 +337,7 @@ describe("Cognitive Architecture Redesign", () => {
       domain: "core",
       format: "compact",
     });
-    expect(legacyParsed.detail_level).toBe("compact");
+    expect(legacyParsed.verbosity).toBe("compact");
     expect(legacyParsed.format).toBe("text");
 
     const { root, db, repo, pipeline, put } = createFixture();
@@ -422,7 +422,7 @@ describe("Cognitive Architecture Redesign", () => {
         config,
         {
           action: "catalog",
-          detail_level: "compact",
+          verbosity: "compact",
           format: "json",
           ingest_now: false,
         },
@@ -433,7 +433,7 @@ describe("Cognitive Architecture Redesign", () => {
         config,
         {
           action: "catalog",
-          detail_level: "compact",
+          verbosity: "compact",
           format: "text",
           ingest_now: false,
         },

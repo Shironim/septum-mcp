@@ -119,7 +119,7 @@ describe("Fase 3 & 4: workspace_revision, map sync, file-level map graph, read_s
         MapToolSchema.parse({
           action: "register",
           domain: "billing",
-          root: "src/billing",
+          domain_root: "src/billing",
           ingest_now: false,
           format: "json",
         }),
@@ -168,7 +168,7 @@ describe("Fase 3 & 4: workspace_revision, map sync, file-level map graph, read_s
         MapToolSchema.parse({
           action: "catalog",
           domain: "app",
-          detail_level: "compact",
+          verbosity: "compact",
           format: "json",
         }),
         root,
@@ -187,7 +187,7 @@ describe("Fase 3 & 4: workspace_revision, map sync, file-level map graph, read_s
         MapToolSchema.parse({
           action: "catalog",
           domain: "app",
-          detail_level: "compact",
+          verbosity: "compact",
           dependency_granularity: "file",
           format: "json",
         }),
@@ -361,13 +361,13 @@ describe("Fase 3 & 4: workspace_revision, map sync, file-level map graph, read_s
     try {
       await engine.registerDomain({
         domain: "store",
-        root: "src/store",
+        domain_root: "src/store",
         allowed_dependencies: [],
         forbidden_dependencies: [],
       });
       await engine.registerDomain({
         domain: "ui",
-        root: "src/ui",
+        domain_root: "src/ui",
         allowed_dependencies: ["store"],
         forbidden_dependencies: [],
       });

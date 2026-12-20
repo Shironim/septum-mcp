@@ -294,7 +294,7 @@ describe("septum P0 audit regressions", () => {
         await retrieveUniversalContext(
           repo,
           config,
-          { symbol: "Target", file_path: "pkg/main.go", budget_bytes: 1500 },
+          { symbol: "Target", file_path: "pkg/main.go", max_bytes: 1500 },
           target,
           root,
         )
@@ -311,7 +311,7 @@ describe("septum P0 audit regressions", () => {
           {
             symbol: "Target",
             file_path: "pkg/main.go",
-            budget_bytes: 1500,
+            max_bytes: 1500,
             continuation: "invalid-token",
           },
           target,
@@ -330,7 +330,7 @@ describe("septum P0 audit regressions", () => {
           {
             symbol: "Target",
             file_path: "pkg/main.go",
-            budget_bytes: 1500,
+            max_bytes: 1500,
             continuation: page1.continuation,
           },
           target,

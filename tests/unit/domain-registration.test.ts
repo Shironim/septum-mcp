@@ -48,7 +48,7 @@ describe("Domain Registration & Identifier Unification", () => {
       if (parsed.success) {
         expect(parsed.data.domain).toBe("orders");
         expect(parsed.data.name).toBe("orders");
-        expect(parsed.data.root).toBe("src/domains/orders");
+        expect(parsed.data.domain_root).toBe("src/domains/orders");
       }
     });
 
@@ -62,7 +62,7 @@ describe("Domain Registration & Identifier Unification", () => {
       if (parsed.success) {
         expect(parsed.data.domain).toBe("billing");
         expect(parsed.data.name).toBe("billing");
-        expect(parsed.data.root).toBe("src/domains/billing");
+        expect(parsed.data.domain_root).toBe("src/domains/billing");
       }
     });
 
@@ -75,7 +75,7 @@ describe("Domain Registration & Identifier Unification", () => {
       expect(parsed.success).toBe(true);
       if (parsed.success) {
         expect(parsed.data.domain).toBe("identity");
-        expect(parsed.data.root).toBe("src/domains/identity");
+        expect(parsed.data.domain_root).toBe("src/domains/identity");
       }
     });
 
@@ -109,7 +109,7 @@ describe("Domain Registration & Identifier Unification", () => {
       expect(parsed.success).toBe(false);
       if (!parsed.success) {
         const rootError = parsed.error.issues.find((i) =>
-          i.path.includes("root"),
+          i.path.includes("domain_root"),
         );
         expect(rootError).toBeDefined();
       }

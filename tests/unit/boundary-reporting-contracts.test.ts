@@ -407,13 +407,13 @@ describe("Septum v0.6.0 Audit Improvements", () => {
     try {
       await engine.registerDomain({
         domain: "core",
-        root: "src/core",
+        domain_root: "src/core",
         allowed_dependencies: ["legacy"],
         ingest_now: false,
       });
       await engine.registerDomain({
         domain: "legacy",
-        root: "src/legacy",
+        domain_root: "src/legacy",
         ingest_now: false,
       });
       await engine.sync();
@@ -540,7 +540,7 @@ describe("Septum v0.6.0 Audit Improvements", () => {
         "-e",
         `import { createSeptumEngine } from ${JSON.stringify(distEntry)};
          const engine = createSeptumEngine({ workspacePath: ${JSON.stringify(root)}, deferDiscovery: true });
-         await engine.registerDomain({ domain: "core", root: "src/core", ingest_now: true });
+         await engine.registerDomain({ domain: "core", domain_root: "src/core", ingest_now: true });
          const m = await engine.map();
          console.log(JSON.stringify({ rev: m.workspace_revision, status: m.status, domains: m.domains.length }));
          await engine.close();`,

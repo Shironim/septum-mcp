@@ -11,7 +11,7 @@ import {
   readVersionCache,
   writeVersionCache,
   type RuntimeVersionMeta,
-} from "../../src/utils/version-check.ts";
+} from "../../src/core/runtime/version-check.ts";
 import { SeptumDatabase } from "../../src/core/database/client.ts";
 import { SeptumRepository } from "../../src/core/database/repository.ts";
 import { ConfigLoader } from "../../src/core/config/loader.ts";

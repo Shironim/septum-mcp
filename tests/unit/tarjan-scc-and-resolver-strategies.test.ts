@@ -90,7 +90,8 @@ describe("Roadmap #3 & #4: Tarjan SCC BoundaryEvaluator & ImportResolver Strateg
         (v) => v.rule === "circular_dependency",
       );
       expect(cycleProposal).toHaveLength(1);
-      expect(cycleProposal[0]!.pre_existing).toBe(true);
+      // Proposing a new edge (c.ts -> b.ts) into an existing SCC is not tagged pre_existing
+      expect(cycleProposal[0]!.pre_existing).toBeUndefined();
       expect(cycleProposal[0]!.file).toBe("src/core/c.ts");
       expect(cycleProposal[0]!.message).toContain("src/core/c.ts ->");
     } finally {

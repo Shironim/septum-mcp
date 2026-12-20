@@ -373,7 +373,7 @@ export async function handleInfo() {
           {
             query: "serverInfo",
             file_path: "api/src/services/server.ts",
-            budget_bytes: 16384,
+            max_bytes: 16384,
           },
           root,
         );

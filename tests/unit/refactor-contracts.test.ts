@@ -289,7 +289,7 @@ test("language capability separates declarations from resolver and dispatch supp
   expect(getOperationCapabilities("main.rs")).toMatchObject({
     declarations: "partial",
     import_resolution: "partial",
-    deep_context: "unsupported",
+    deep_context: "bounded_references",
     runtime_dispatch: "unverified",
   });
   expect(getOperationCapabilities("main.ts").deep_context).toBe(

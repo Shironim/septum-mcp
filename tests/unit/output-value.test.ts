@@ -56,7 +56,7 @@ test("catalog pages preserve every file with explicit offsets", () =>
           config,
           {
             domain: "app",
-            detail_level: "full",
+            verbosity: "full",
             file_offset: offset,
             file_limit: 3,
             format: "json",
@@ -122,7 +122,7 @@ test("large declarations stay outside navigation output", () =>
       handleGetDomainCatalog(
         repo,
         config,
-        { domain: "app", detail_level: "full", format: "json" },
+        { domain: "app", verbosity: "full", format: "json" },
         root,
       ).content[0]!.text,
     );
@@ -203,7 +203,7 @@ test("navigation avoids declaration catalogs and returns a small scope without p
         handleGetDomainCatalog(
           repo,
           config,
-          { domain: "app", detail_level: "full", format: "json" },
+          { domain: "app", verbosity: "full", format: "json" },
           root,
         ).content[0]!.text,
       );

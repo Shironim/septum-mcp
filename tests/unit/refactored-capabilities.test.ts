@@ -352,7 +352,7 @@ class InvoiceRepository {
       // 1. Compact mode check
       const parsedCompact = GetDomainCatalogSchema.parse({
         domain: "core",
-        detail_level: "compact",
+        verbosity: "compact",
       });
       const compactRes = handleGetDomainCatalog(
         repo,
@@ -590,13 +590,13 @@ class InvoiceRepository {
         expect(SEPTUM_MAP_SKILL_TEMPLATE).toContain(tool);
       }
 
-      expect(SEPTUM_MAP_SKILL_TEMPLATE).toContain('detail_level: "compact"');
+      expect(SEPTUM_MAP_SKILL_TEMPLATE).toContain('verbosity: "compact"');
       expect(SEPTUM_MAP_SKILL_TEMPLATE).toContain("max_depth");
       expect(SEPTUM_MAP_SKILL_TEMPLATE).toContain("circular_dependency");
     });
 
     it("should include compact mode, max_depth, and circular_dependency in SEPTUM_RULES_TEMPLATE", async () => {
-      expect(SEPTUM_RULES_TEMPLATE).toContain('detail_level: "compact"');
+      expect(SEPTUM_RULES_TEMPLATE).toContain('verbosity: "compact"');
       expect(SEPTUM_RULES_TEMPLATE).toContain("max_depth");
       expect(SEPTUM_RULES_TEMPLATE).toContain("circular_dependency");
       expect(SEPTUM_RULES_TEMPLATE).toContain("inbound_callers");

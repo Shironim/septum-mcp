@@ -358,13 +358,13 @@ describe("SeptumTelemetry Engine", () => {
     expect(summary.context_savings_percent).toBe(90);
   });
 
-  it("preserves audit_architecture action and summary detail_level in telemetry and tool catalog", () => {
+  it("preserves audit_architecture action and summary verbosity in telemetry and tool catalog", () => {
     SeptumTelemetry.recordToolResponse(
       {
         tool: "septum_map",
         action: "audit_architecture",
         duration_ms: 12,
-        input: { action: "audit_architecture", detail_level: "summary" },
+        input: { action: "audit_architecture", verbosity: "summary" },
       },
       { content: [{ type: "text", text: '{"status":"success"}' }] },
       testDir,
@@ -376,15 +376,15 @@ describe("SeptumTelemetry Engine", () => {
     expect(entry.action).toBe("audit_architecture");
     expect(entry.input).toEqual({
       action: "audit_architecture",
-      detail_level: "summary",
+      verbosity: "summary",
     });
 
     const mapTool = TOOL_CATALOG.find((t) => t.name === "septum_map");
     const detailLevelSchema = (
       mapTool?.inputSchema as {
-        properties?: { detail_level?: { enum?: string[] } };
+        properties?: { verbosity?: { enum?: string[] } };
       }
-    )?.properties?.detail_level;
+    )?.properties?.verbosity;
     expect(detailLevelSchema?.enum).toEqual(["summary", "compact", "full"]);
   });
 });

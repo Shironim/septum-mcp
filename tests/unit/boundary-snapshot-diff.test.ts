@@ -438,14 +438,14 @@ describe("Boundary Baseline / Snapshot Policy Diff", () => {
     try {
       await engine.registerDomain({
         domain: "core",
-        root: "src/core",
+        domain_root: "src/core",
         allowed_dependencies: [],
         forbidden_dependencies: [],
         ingest_now: false,
       });
       await engine.registerDomain({
         domain: "app",
-        root: "src/app",
+        domain_root: "src/app",
         allowed_dependencies: [],
         forbidden_dependencies: ["core"],
         ingest_now: true,

@@ -60,7 +60,7 @@ describe("Goldilocks Context Repairs Suite", () => {
     );
     const json = JSON.parse(result.content[0]!.text);
     expect(json.status).toBe("success");
-    expect(json.budget_bytes).toBe(16 * 1024); // 16 KB default
+    expect(json.max_bytes).toBe(16 * 1024); // 16 KB default
   });
 
   it("B.3: getSymbolDetails omits raw relationships dump by default unless includeDependencies: true is passed", () => {

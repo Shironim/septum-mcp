@@ -139,7 +139,7 @@ describe("Architecture Audit Phase 1 Guards", () => {
         MapToolSchema.parse({
           action: "audit_architecture",
           format: "json",
-          detail_level: "compact",
+          verbosity: "compact",
           include_manifest_deps: false,
         }),
         root,
@@ -157,7 +157,7 @@ describe("Architecture Audit Phase 1 Guards", () => {
         MapToolSchema.parse({
           action: "audit_architecture",
           format: "json",
-          detail_level: "full",
+          verbosity: "full",
         }),
         root,
       );

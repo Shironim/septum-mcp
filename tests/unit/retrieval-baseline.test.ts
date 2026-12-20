@@ -315,7 +315,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     expect(context.output_bytes).toBe(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     );
-    expect(context.output_bytes).toBeLessThanOrEqual(context.budget_bytes);
+    expect(context.output_bytes).toBeLessThanOrEqual(context.max_bytes);
     expect(context.capability_limits).toContain("not calls");
     expect(await tool(args)).toEqual(context);
     await expectColdEquivalent();
@@ -487,9 +487,9 @@ describe("TypeScript selective retrieval manual oracle", () => {
       action: "context" as const,
       query: "submit",
       file_path: "src/submit.ts",
-      budget_bytes: 3500,
+      max_bytes: 3500,
     };
-    const complete = await tool({ ...base, budget_bytes: 65536 });
+    const complete = await tool({ ...base, max_bytes: 65536 });
     let continuation: string | undefined;
     const items: any[] = [];
     const snapshots: string[] = [];
@@ -507,7 +507,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       expect(page.output_bytes).toBe(
         Buffer.byteLength(JSON.stringify(result), "utf8"),
       );
-      expect(page.output_bytes).toBeLessThanOrEqual(base.budget_bytes);
+      expect(page.output_bytes).toBeLessThanOrEqual(base.max_bytes);
       expect(page.accounting.offset).toBe(items.length);
       items.push(...page.items);
       snapshots.push(page.snapshot_id);
@@ -525,7 +525,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       action: "context" as const,
       query: "submit",
       file_path: "src/submit.ts",
-      budget_bytes: 3500,
+      max_bytes: 3500,
     };
     const first = await tool(base);
     expect(first.continuation).toBeString();
@@ -533,7 +533,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       (
         await tool({
           ...base,
-          budget_bytes: 3501,
+          max_bytes: 3501,
           continuation: first.continuation,
         })
       ).status,
@@ -545,7 +545,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     expect(
       (await tool({ ...base, continuation: first.continuation })).status,
     ).toBe("stale_continuation");
-    const stale = await tool({ ...base, budget_bytes: 65536 });
+    const stale = await tool({ ...base, max_bytes: 65536 });
     expect(stale.freshness).toBe("stale");
     expect(stale.completeness).toBe("partial");
     expect(
@@ -602,7 +602,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     const args = SymbolToolSchema.parse({
       action: "context",
       query: "huge",
-      budget_bytes: 3500,
+      max_bytes: 3500,
     });
     const result = await handleSymbolTool(
       repo,
@@ -616,7 +616,8 @@ describe("TypeScript selective retrieval manual oracle", () => {
     expect(oversized.items[0].fragment.start_utf16).toBe(0);
     expect(oversized.items[0].source.text.length).toBeGreaterThan(0);
     expect(oversized.continuation).toBeString();
-    expect(oversized.accounting.omitted_after).toBe(1);
+    expect(oversized.accounting.omitted_after).toBe(0);
+    expect(oversized.accounting.next_source_offset).toBeGreaterThan(0);
     expect(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     ).toBeLessThanOrEqual(3500);
@@ -655,14 +656,14 @@ describe("TypeScript selective retrieval manual oracle", () => {
       SymbolToolSchema.parse({
         action: "inspect",
         query: "submit",
-        budget_bytes: 3500,
+        max_bytes: 3500,
       }).action,
     ).toBe("context");
     expect(() =>
       SymbolToolSchema.parse({
         action: "context",
         query: "submit",
-        budget_bytes: 2047,
+        max_bytes: 2047,
       }),
     ).toThrow();
   });
@@ -822,7 +823,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       action: "context",
       query: "submit",
       file_path: "src/submit.ts",
-      budget_bytes: 2 * 1024 * 1024,
+      max_bytes: 2 * 1024 * 1024,
     });
     expect(bounded.completeness).toBe("partial");
     expect(bounded.items).toHaveLength(256);
@@ -876,7 +877,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       file_path: "src/unresolved.ts",
     };
     const whole = await tool(query);
-    const base = { ...query, budget_bytes: whole.output_bytes - 20 };
+    const base = { ...query, max_bytes: whole.output_bytes - 20 };
     const first = await tool(base);
     expect(first.continuation).toBeString();
     put("src/missing.ts", "export default 1;\n");
@@ -942,7 +943,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
             ...base,
             action,
             include_source: true,
-            budget_bytes: 4096,
+            max_bytes: 4096,
           })
         ).status,
       ).toBe("invalid_context_options");
@@ -1020,11 +1021,11 @@ describe("TypeScript selective retrieval manual oracle", () => {
     );
     await pipeline.run(config);
 
-    // Also verify budget_bytes infers action="context" when action is omitted
+    // Also verify max_bytes infers action="context" when action is omitted
     const inferred = SymbolToolSchema.parse({
       query: "orchestrate",
       file_path: "src/orchestrator.ts",
-      budget_bytes: 65536,
+      max_bytes: 65536,
     });
     expect(inferred.action).toBe("context");
 
@@ -1071,7 +1072,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     const fixed = await tool({
       action: "context",
       query: "fixed",
-      budget_bytes: 65536,
+      max_bytes: 65536,
       max_depth: 3,
     });
     expect(
@@ -1089,7 +1090,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       const ctx = await tool({
         action: "context",
         query,
-        budget_bytes: 65536,
+        max_bytes: 65536,
         max_depth: 3,
       });
       const names = ctx.items
@@ -1118,7 +1119,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     const ctx = await tool({
       action: "context",
       query: "useFacade",
-      budget_bytes: 65536,
+      max_bytes: 65536,
     });
     const contracts = ctx.items.filter((i: any) => i.kind === "type_contract");
     expect(contracts.map((i: any) => i.name)).toEqual(["Facade", "Dependency"]);
@@ -1156,7 +1157,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       "constructorEscape",
       "shared",
     ]) {
-      const ctx = await tool({ action: "context", query, budget_bytes: 65536 });
+      const ctx = await tool({ action: "context", query, max_bytes: 65536 });
       expect(
         ctx.items
           .filter((i: any) => i.kind === "source")
@@ -1166,7 +1167,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     const isolated = await tool({
       action: "context",
       query: "isolated",
-      budget_bytes: 65536,
+      max_bytes: 65536,
     });
     expect(
       isolated.items
@@ -1187,7 +1188,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
     const base = {
       action: "context" as const,
       query: "entryLarge",
-      budget_bytes: 4096,
+      max_bytes: 4096,
     };
     const pieces: string[] = [];
     const names: string[] = [];
@@ -1207,7 +1208,7 @@ describe("TypeScript selective retrieval manual oracle", () => {
       if (page.accounting.source_offset > 0)
         expect(page.completeness).toBe("partial");
       expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(
-        base.budget_bytes,
+        base.max_bytes,
       );
       snapshot ??= page.snapshot_id;
       expect(page.snapshot_id).toBe(snapshot);

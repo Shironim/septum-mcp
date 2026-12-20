@@ -44,7 +44,7 @@ function catalog(full = false, registered = false, domain?: string) {
         repo,
         config,
         {
-          detail_level: full ? "full" : "compact",
+          verbosity: full ? "full" : "compact",
           domain,
           include_capabilities: true,
           format: "json",
@@ -225,6 +225,7 @@ describe("language capability contract", () => {
         "mcp-cli",
         "nestjs",
         "nextjs",
+        "nitro",
         "symfony",
       ]);
       expect(full.languages.every((l: any) => l.coverage !== "complete")).toBe(

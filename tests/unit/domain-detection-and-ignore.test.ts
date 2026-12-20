@@ -437,7 +437,7 @@ describe("Domain Detection & Ignore Standardization", () => {
   describe("3. Dynamic SSOT Versioning from package.json", () => {
     it("should dynamically derive version constants strictly from package.json without hardcoding", async () => {
       const { SEPTUM_VERSION, SEPTUM_CURRENT_VERSION, SEPTUM_PACKAGE_NAME } =
-        await import("../../src/utils/version-check.ts");
+        await import("../../src/core/runtime/version-check.ts");
       const { SEPTUM_VERSION: ROOT_VERSION } =
         await import("../../src/version.ts");
       const packageJson = JSON.parse(

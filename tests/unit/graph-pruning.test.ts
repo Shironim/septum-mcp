@@ -345,6 +345,7 @@ describe("refactoring preserves capabilities with bounded work", () => {
       "mcp-cli",
       "nestjs",
       "nextjs",
+      "nitro",
       "symfony",
     ]);
     put("src/example.py", "def entry():\n    return 1\n");

@@ -221,7 +221,7 @@ describe("Evaluation Fixes Regression Suite", () => {
           handleGetDomainCatalog(
             repo,
             config,
-            { domain: "app", detail_level: "compact", format: "json" },
+            { domain: "app", verbosity: "compact", format: "json" },
             root,
           ).content[0]!.text,
         );
@@ -239,7 +239,7 @@ describe("Evaluation Fixes Regression Suite", () => {
           handleGetDomainCatalog(
             repo,
             config,
-            { domain: "app", detail_level: "full", format: "json" },
+            { domain: "app", verbosity: "full", format: "json" },
             root,
           ).content[0]!.text,
         );

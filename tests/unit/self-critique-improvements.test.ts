@@ -413,7 +413,7 @@ describe("Self-critique improvements", () => {
         {
           query: "handleReq",
           file_path: "src/core/handler.ts",
-          budget_bytes: 16384,
+          max_bytes: 16384,
         },
         root,
       );
@@ -432,7 +432,7 @@ describe("Self-critique improvements", () => {
         {
           query: "handleReq",
           file_path: "src/core/handler.ts",
-          budget_bytes: 16384,
+          max_bytes: 16384,
           target_mode: "summary",
         },
         root,
@@ -544,7 +544,7 @@ describe("Self-critique improvements", () => {
         {
           query: "heavyTarget",
           file_path: "src/core/slice/heavy.ts",
-          budget_bytes: 2800,
+          max_bytes: 2800,
         },
         root,
       );
@@ -563,7 +563,7 @@ describe("Self-critique improvements", () => {
         {
           query: "heavyTarget",
           file_path: "src/core/slice/heavy.ts",
-          budget_bytes: 2800,
+          max_bytes: 2800,
           target_mode: "summary",
         },
         root,

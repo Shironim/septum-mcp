@@ -24,18 +24,18 @@ describe("Unified 4 MCP Tools Suite", () => {
     it("should parse default action as catalog", () => {
       const parsed = MapToolSchema.parse({});
       expect(parsed.action).toBe("catalog");
-      expect(parsed.detail_level).toBe("compact");
+      expect(parsed.verbosity).toBe("compact");
     });
 
     it("should infer register action when root is provided", () => {
       const parsed = MapToolSchema.parse({
         domain: "billing",
-        root: "src/billing",
+        domain_root: "src/billing",
         ingest_now: false,
       });
       expect(parsed.action).toBe("register");
       expect(parsed.domain).toBe("billing");
-      expect(parsed.root).toBe("src/billing");
+      expect(parsed.domain_root).toBe("src/billing");
     });
 
     it("should register domain via handleMapTool", async () => {
@@ -77,7 +77,7 @@ describe("Unified 4 MCP Tools Suite", () => {
         SymbolToolSchema.parse({
           action: "inspect",
           query: "OrderService",
-          budget_bytes: 4096,
+          max_bytes: 4096,
         }).action,
       ).toBe("context");
       expect(

@@ -117,7 +117,7 @@ describe("Audit fixes verification", () => {
     expect(SEPTUM_POST_WRITE_SCRIPT).toContain('mkdir -p "$ROOT_DIR/.septum"');
   });
 
-  it("exposes start_line/end_line on locate results and honors budget_bytes for non-TS context", async () => {
+  it("exposes start_line/end_line on locate results and honors max_bytes for non-TS context", async () => {
     const { root, put } = createTempProject();
     put(
       "src/worker.py",
@@ -166,7 +166,7 @@ describe("Audit fixes verification", () => {
               action: "context",
               query: "process_items",
               file_path: "src/worker.py",
-              budget_bytes: 2048,
+              max_bytes: 2048,
               format: "json",
             }),
             undefined,
