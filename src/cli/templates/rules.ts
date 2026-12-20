@@ -31,7 +31,7 @@ Use Septum to inspect indexed declarations, imports, domains and supported entry
 
 ## Language and workspace scope
 
-Declaration extraction and import resolution have separate language-specific limits. Python, Go, Rust, Ruby, Java and C# resolve supported local/manifest patterns; dynamic configuration, conditional builds, binary classpaths and runtime loading can remain unresolved or unsupported. Set \`workspace_path\` explicitly when selecting among repositories.
+Declaration extraction and import resolution have separate language-specific limits. Python (FastAPI \`@router.websocket\`), PHP (Laravel \`Route::match\`), TS/JS (NestJS \`@Sse()\` / \`@Version()\`, Nitro), Go, Rust, Ruby, Java and C# resolve supported local/manifest patterns; dynamic configuration, conditional builds, binary classpaths and runtime loading can remain unresolved or unsupported. Set \`workspace_path\` explicitly when selecting among repositories.
 
 Generated client hooks need client enablement and a matching tool payload. Their presence does not prove that an edit was intercepted.
 `;

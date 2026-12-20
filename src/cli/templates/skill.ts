@@ -21,7 +21,7 @@ Analysis tools default to \`format: "text"\`; pass \`format: "json"\` when struc
 | Follow TS references & contracts | \`septum_symbol\` (\`context\`, deep, \`target_mode?\`) | Hop-ordered (\`0 → 1 → 2\`) source/contracts, diagnostics, \`continuation\` |
 | Read bounded source or signature | \`septum_symbol\` (\`context\` source / \`read_slice\`) | Source/signature slice, \`STALE_SOURCE\`, \`next_start_line\` |
 | Inspect potential consumers | \`septum_symbol\` (\`impact\`) | \`call_sites\`, \`runtime_imports\`, \`type_only_imports\`, \`inbound_callers_complete\` |
-| Trace route/handler/job/CLI/event | \`septum_slice\` | \`exact\` catalog match (\`METHOD target\`), parent-attributed chain, Slice UI |
+| Trace route/handler/job/CLI/event | \`septum_slice\` | \`exact\` catalog match (\`METHOD target\`), parent-attributed chain, Slice UI (incl. Nitro, Laravel \`Route::match\`, FastAPI \`@router.websocket\`, NestJS \`@Sse()\` / \`@Version()\`) |
 | Check proposed/existing boundaries | \`septum_boundary\` (\`enforcement?\`) | \`approved\` / \`rejected\` / \`unknown\`, violations, baseline diffs, recovery hints |
 | Open Architecture UI | \`septum_app\` | Launches \`ui://septum/app.html\` panel |
 
